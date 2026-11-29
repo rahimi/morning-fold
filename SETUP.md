@@ -115,7 +115,7 @@ Show the user the default design before anything is published, and adapt it with
 
 ### 3b. The voice
 Only with `audio: on` (round 2).
-1. Install the audio extra: `python3 -m pip install -r engine/requirements-audio.txt`. Tell the user it installs phonemizer and the espeak-ng library, which are GPL-3.0-or-later, on this machine; the engine contains none of their code.
+1. Install the audio extra: `python3 engine/tools/speak.py install`. Tell the user it installs phonemizer and the espeak-ng library, which are GPL-3.0-or-later, on this machine; the engine contains none of their code.
 2. `python3 engine/tools/speak.py models --download <language>` fetches the voice model (about 120 MB for English, 330 MB for German) into `~/.cache/morning-fold/tts/` and verifies its checksums. It is never committed to the instance.
 3. `python3 engine/tools/speak.py sample --out .work/voices` renders 20 seconds per voice offered for the paper's language (English three, German one). Play them (`afplay` on macOS, `xdg-open` on Linux), or send the files in a remote session. Write the user's pick as `audio_voice`; the default needs no entry.
 4. Ask for the two or three names on the watch list the voice is most likely to get wrong. Write them to `data/pronunciation.json`, one hint each (`de`, `en` or `/ipa/`, see `engine/AUDIO.md`, "Pronunciation"). Play them: write a sentence with each name to `.work/names.md`, run `python3 engine/tools/speak.py synth .work/names.md --out .work/names.mp4`, and play it. Adjust the hints until the user is happy. With no hard names, write `{}`.
@@ -139,6 +139,7 @@ Aim for 4 to 10 article sources per beat that publish concrete facts, and a few 
 ## 5. The check
 - The model is in `model/` since step 2a; commit it with the instance.
 - `python3 engine/tools/instance.py check` must say `"ok": true`. Fix every problem; read the warnings.
+- `python3 engine/tools/instance.py hook` writes `.claude/settings.json`: in every cloud session its SessionStart hook installs what the engine needs and the environment's cached setup lacks (the audio extra too), so no engine change ever needs the environment's settings changed.
 - Commit: `git add -A && git commit -m "Set up the Morning Fold" && git push -u origin main`.
 
 ## 6. Optional: backfill
@@ -161,7 +162,7 @@ Before starting, ask: is their Claude plan Pro, Max, Team or Enterprise? Cloud r
 
 **The user does, one step at a time:**
 1. **Give the cloud access to the private repository.** Easiest: ask them to type `/web-setup` in this Claude Code session (it hands their GitHub login to claude.ai). If that isn't available, open `https://github.com/apps/claude` for them (`open <url>`): Install (or Configure), choose their account, "Only select repositories", pick the instance repository, Save.
-2. **Create the cloud environment.** Open `https://claude.ai/code` for them. Then, one at a time: click the environment selector (the first control in the row under the message box) → "New environment"; name it "Morning Fold"; **Network access: Full**; **Setup script**: paste (it is on the clipboard); **Environment variables**: `FOLD_AUDIO=1` when `audio: on` (the setup script then installs the audio extra), otherwise leave them empty; click "Add environment". `FOLD_PRELOAD_TTS=<language>` also fetches the voice model in the setup script instead of in each run; add it only if the setup script still finishes within the environment's time limit. To turn audio on later in an existing environment, add `FOLD_AUDIO=1` and paste the current `engine/tools/env_setup.sh` again as the setup script: a variable alone doesn't rebuild the cached setup. Ask them to confirm the name.
+2. **Create the cloud environment.** Open `https://claude.ai/code` for them. Then, one at a time: click the environment selector (the first control in the row under the message box) → "New environment"; name it "Morning Fold"; **Network access: Full**; **Setup script**: paste (it is on the clipboard); **Environment variables**: leave them empty; click "Add environment". Ask them to confirm the name.
 3. **The phone (optional, the best experience).** The edition arrives as a notification and opens on the phone. Install the Claude app (App Store or Google Play), sign in with the **same account** as claude.ai, and **allow notifications** when the app asks. If they missed that prompt: phone Settings → Notifications → Claude → Allow.
 
 **Then you again:**
@@ -171,7 +172,7 @@ Before starting, ask: is their Claude plan Pro, Max, Team or Enterprise? Cloud r
    - `environment_cached` is true. False means the setup script didn't run or wasn't cached: in step 2, check that the script was pasted whole.
    - The engine was there. If `engine/` failed to clone (the cloud's git proxy serves only repositories attached to the task), add the engine repository as a second repository on the task, or rely on RUN.md's download fallback; then note which one worked.
    - No source failed for network reasons, and the page was published.
-   - With `audio: on` (on a weekday): the run log's `audio` has `seconds`, and the cover shows "Listen". `skipped_reason: "audio extra not installed"` means `FOLD_AUDIO=1` is missing from the environment's variables.
+   - With `audio: on` (on a weekday): the run log's `audio` has `seconds`, and the cover shows "Listen". `skipped_reason: "audio extra not installed"`: the run log's `session_start` says whether the hook ran (`hook_ran`) and what the install did (`audio_extra`); a missing hook is `python3 engine/tools/instance.py hook`, committed.
    - On the phone: a notification arrived, and the link opens the edition. If not: same account in the app? Notifications allowed in the phone's settings?
    Fix and run again until all of these hold. Then tell them: runs approve their own tool use; if a run ever stops to ask, the question is on the task's page at claude.ai/code.
 
