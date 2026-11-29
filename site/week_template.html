@@ -1,14 +1,17 @@
 <!--
   The Morning Fold: week-ahead template. Build it with `python3 engine/tools/site.py template week`.
   CONTRACT: only the JSON block (script element with id "week") changes from week to week; its content is
-  a FICTIONAL SAMPLE (marked "sample": true; drop that key). Keep the CSS, the script and the reply block
-  between the REPLY markers as they are. Colours and fonts: the :root custom properties, overridable in the
+  a FICTIONAL SAMPLE (marked "sample": true; drop that key). Keep the CSS, the script, the reply block between the
+  REPLY markers and the audio block between the AUDIO markers as they are (tools/sync_snippets.py writes both; the
+  script moves the player into the header). Optional "questions": up to 3 {qid, text, options (up to 4; default
+  Yes and No)}, answered with one tap. Colours and fonts: the :root custom properties, overridable in the
   instance's site/theme.css.
 -->
 <title>{{MASTHEAD}}</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="fold:edition" content="YYYY-MM-DD">
 <meta name="fold:lang" content="{{LANG}}">
+<meta name="fold:telemetry" content="{{TELEMETRY}}">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,500;0,6..96,700;1,6..96,500&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
 /* Layout: the Sunday "Week ahead" edition. A planner, not a book: one scrolling page.
@@ -81,6 +84,40 @@ footer ul{margin:0;padding-left:18px}
 <style id="fold-theme"></style>
 
 <div class="wrap" id="app" aria-live="polite"></div>
+<!-- AUDIO:start -->
+<style>
+.listen{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.listen[hidden],.listen [hidden]{display:none}
+.listen button{font-family:var(--mono);font-size:12px;color:var(--page);background:var(--accent);border:0;border-radius:999px;padding:8px 16px;cursor:pointer}
+.listen button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.listen audio{width:100%;max-width:420px;height:36px}
+</style>
+<div class="listen" id="listen" hidden><button type="button" id="listen-play">▶ Listen</button><audio id="listen-audio" preload="none" controls hidden></audio></div>
+<script>
+(async function(){
+  const box=document.getElementById('listen');
+  if(!box||!window.claude||!claude.use) return;
+  const meta=n=>(document.querySelector(`meta[name="fold:${n}"]`)||{}).content||'';
+  const edition=meta('edition');
+  const [db,user]=await Promise.all([claude.use('db'),claude.use('user')]);
+  if(!db||!user||!(await user.isOwner())) return;
+  const audio=document.getElementById('listen-audio'), play=document.getElementById('listen-play');
+  const label=(()=>{ try{ return new Date(edition+'T12:00:00').toLocaleDateString(meta('lang')||undefined,{weekday:'long',day:'numeric',month:'long'}); }catch(e){ return edition; } })();
+  // The run uploads the episode as an asset and sets audio/<edition> = {url, seconds, ...}; it may arrive after the text.
+  db.collection('audio').doc(edition).onSnapshot(s=>{
+    const d=s.exists?s.data():null, url=d&&typeof d.url==='string'?d.url:'';
+    if(!(url.startsWith('/_blob/')||url.startsWith('https://'))){ box.hidden=true; return; }
+    if(audio.getAttribute('src')!==url) audio.src=url;
+    play.textContent=`▶ Listen · ${Math.max(1,Math.round((Number(d.seconds)||0)/60))} min`;
+    box.hidden=false;
+  },()=>{});
+  play.addEventListener('click',()=>{ play.hidden=true; audio.hidden=false; audio.play().catch(()=>{}); });
+  audio.addEventListener('play',()=>{
+    if('mediaSession' in navigator&&window.MediaMetadata) navigator.mediaSession.metadata=new MediaMetadata({title:label, artist:document.title, album:document.title});
+  });
+})();
+</script>
+<!-- AUDIO:end -->
 <div class="wrap" style="margin-top:22px">
 <!-- REPLY:start -->
 <style>
@@ -88,7 +125,7 @@ footer ul{margin:0;padding-left:18px}
 .reply[hidden]{display:none}
 .reply label{font-family:var(--mono);font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
 .reply textarea{font:inherit;font-size:16px;color:var(--ink);background:transparent;border:1px solid var(--rule);border-radius:4px;padding:10px;resize:vertical;min-height:4.5em;width:100%;box-sizing:border-box}
-.reply textarea:focus-visible,.reply button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.reply textarea:focus-visible,.reply button:focus-visible,.desk-opts button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .reply .bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .reply button{font-family:var(--mono);font-size:12px;color:var(--page);background:var(--accent);border:0;border-radius:999px;padding:9px 18px;cursor:pointer}
 .reply button:disabled{opacity:.45;cursor:default}
@@ -96,8 +133,15 @@ footer ul{margin:0;padding-left:18px}
 .reply ol{list-style:none;padding:0;margin:4px 0 0;display:flex;flex-direction:column;gap:8px;font-size:14px}
 .reply ol li{border-top:1px solid var(--rule);padding-top:8px}
 .reply .when{font-family:var(--mono);font-size:11px;color:var(--muted)}
-.reply .outcome{color:var(--muted);margin-top:2px}
-.reply .outcome b{font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+.desk-outcome{color:var(--muted);margin-top:2px;font-size:14px}
+.desk-outcome b{font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+ul.ask{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:10px}
+ul.ask li{display:flex;flex-direction:column;gap:6px}
+.react[hidden]{display:none}
+.desk-opts{display:flex;flex-wrap:wrap;gap:6px}
+.desk-opts button{font-family:var(--mono);font-size:11.5px;color:var(--accent);background:transparent;border:1px solid var(--rule);border-radius:999px;padding:6px 12px;cursor:pointer}
+.desk-opts button[aria-pressed="true"]{color:var(--page);background:var(--accent);border-color:var(--accent)}
+.desk-opts button:disabled{opacity:.45;cursor:default}
 </style>
 <section class="reply" id="reply" hidden aria-label="Reply to the editor">
   <label for="reply-text">Reply to the editor</label>
@@ -107,42 +151,117 @@ footer ul{margin:0;padding-left:18px}
 </section>
 <script>
 (async function(){
-  const box=document.getElementById('reply');
-  if(!box||!window.claude||!claude.use) return;
-  const edition=(document.querySelector('meta[name="fold:edition"]')||{}).content||'';
+  if(!window.claude||!claude.use) return;
+  const meta=n=>(document.querySelector(`meta[name="fold:${n}"]`)||{}).content||'';
+  const edition=meta('edition');
   const [db,user]=await Promise.all([claude.use('db'),claude.use('user')]);
   if(!db||!user||!(await user.isOwner())) return;
-  box.hidden=false;
-  const text=document.getElementById('reply-text'), send=document.getElementById('reply-send'),
-        status=document.getElementById('reply-status'), log=document.getElementById('reply-log');
-  const col=db.collection('replies');
-  text.addEventListener('input',()=>{ send.disabled=!text.value.trim(); });
-  send.addEventListener('click',async()=>{
-    const t=text.value.trim(); if(!t) return;
-    send.disabled=true; status.textContent='Sending…';
-    try{
-      await col.add({edition, text:t, sent_at:new Date().toISOString(), status:'new'});
-      text.value=''; status.textContent='Sent. Tomorrow’s run reads it.';
-    }catch(e){ status.textContent='Not sent. Try again in a moment.'; send.disabled=false; }
+  if(document.readyState==='loading') await new Promise(r=>document.addEventListener('DOMContentLoaded',r,{once:true}));   // the week page renders its questions later
+  const kind=document.getElementById('week')?'week-ahead':'issue';
+  const el=(tag,cls,text)=>{ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; };
+  const outcome=d=>{ const o=el('div','desk-outcome'); if(d&&d.status==='handled'&&d.outcome) o.append(el('b',null,'Editor '),document.createTextNode(d.outcome)); return o; };
+
+  // Reply box: free text for the next run (collection replies).
+  const box=document.getElementById('reply');
+  if(box){
+    box.hidden=false;
+    const text=document.getElementById('reply-text'), send=document.getElementById('reply-send'),
+          status=document.getElementById('reply-status'), log=document.getElementById('reply-log');
+    const col=db.collection('replies');
+    text.addEventListener('input',()=>{ send.disabled=!text.value.trim(); });
+    send.addEventListener('click',async()=>{
+      const t=text.value.trim(); if(!t) return;
+      send.disabled=true; status.textContent='Sending…';
+      try{
+        await col.add({edition, text:t, sent_at:new Date().toISOString(), status:'new'});
+        text.value=''; status.textContent='Sent. Tomorrow’s run reads it.';
+      }catch(e){ status.textContent='Not sent. Try again in a moment.'; send.disabled=false; }
+    });
+    const fmt=s=>{ try{return new Date(s).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});}catch(e){return '';} };
+    const timer=setTimeout(()=>{ if(!log.childElementCount) status.textContent='Earlier replies can’t be loaded right now.'; },10000);
+    col.orderBy('sent_at','desc').limit(5).onSnapshot(snap=>{
+      if(!snap.metadata.fromCache) clearTimeout(timer);
+      log.replaceChildren(...snap.docs.map(d=>{
+        const r=d.data()||{}, li=el('li');
+        li.append(el('div','when',fmt(r.sent_at)+(r.status==='handled'?' · handled':' · waiting for the next run')), el('div',null,r.text||''), outcome(r));
+        return li;
+      }));
+    },()=>{ clearTimeout(timer); });
+  }
+
+  // One-tap choices bound to one doc: tap a choice to send it, tap it again to take it back, tap another to change it.
+  function choices(host, ref, options, body){
+    const row=el('div','desk-opts');
+    let note=el('div','desk-outcome'), cur=null, busy=false;
+    const btns=options.map(([value,label])=>{
+      const b=el('button',null,label); b.type='button'; b.setAttribute('aria-pressed','false');
+      b.addEventListener('click',async()=>{
+        if(busy) return; busy=true; btns.forEach(x=>x.disabled=true);
+        try{ if(cur===value) await ref.delete(); else await ref.set({...body(value), edition, sent_at:new Date().toISOString(), status:'new'}); }
+        catch(e){ note.textContent='Not sent. Try again in a moment.'; }
+        busy=false; btns.forEach(x=>x.disabled=false);
+      });
+      return b;
+    });
+    row.append(...btns); host.append(row,note);
+    ref.onSnapshot(s=>{
+      const d=s.exists?s.data():null;
+      cur=d?(d.answer??d.reaction):null;
+      btns.forEach((b,i)=>b.setAttribute('aria-pressed',String(cur===options[i][0])));
+      const n=outcome(d); note.replaceWith(n); note=n;
+    },()=>{});
+  }
+
+  // Questions in the letter: <ul class="ask"><li data-qid="q1" data-options="Yes|No">…</li></ul> -> answers/<edition>:<qid>
+  document.querySelectorAll('ul.ask li[data-qid]').forEach(li=>{
+    const question=li.textContent.trim(), opts=(li.dataset.options||'Yes|No').split('|').map(s=>s.trim()).filter(Boolean);
+    choices(li, db.collection('answers').doc(`${edition}:${li.dataset.qid}`), opts.map(o=>[o,o]),
+      a=>({qid:li.dataset.qid, question, answer:a, options:opts}));
   });
-  const fmt=s=>{ try{return new Date(s).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});}catch(e){return '';} };
-  const timer=setTimeout(()=>{ if(!log.childElementCount) status.textContent='Earlier replies can’t be loaded right now.'; },10000);
-  col.orderBy('sent_at','desc').limit(5).onSnapshot(snap=>{
-    if(!snap.metadata.fromCache) clearTimeout(timer);
-    log.replaceChildren(...snap.docs.map(d=>{
-      const r=d.data()||{}, li=document.createElement('li');
-      const w=document.createElement('div'); w.className='when';
-      w.textContent=fmt(r.sent_at)+(r.status==='handled'?' · handled':' · waiting for the next run');
-      const p=document.createElement('div'); p.textContent=r.text||'';
-      li.append(w,p);
-      if(r.status==='handled'&&r.outcome){
-        const o=document.createElement('div'); o.className='outcome';
-        const b=document.createElement('b'); b.textContent='Editor ';
-        o.append(b, document.createTextNode(r.outcome)); li.append(o);
-      }
-      return li;
-    }));
-  },()=>{ clearTimeout(timer); });
+
+  // Reactions under My read (site.py puts one bar on every story page) -> reactions/<edition>:<page>
+  document.querySelectorAll('.react[data-page]').forEach(bar=>{
+    const page=bar.closest('section'), txt=s=>(((page&&page.querySelector(s))||{}).textContent||'').trim();
+    choices(bar, db.collection('reactions').doc(`${edition}:${bar.dataset.page}`),
+      [['more','More like this'],['less','Less of this'],['off','Something’s off']],
+      r=>({page:bar.dataset.page, headline:txt('h2'), kicker:txt('.kicker'), reaction:r}));
+    bar.hidden=false;
+  });
+
+  // Reading telemetry (reader.md telemetry: on): one coarse doc per edition, reading/<edition>, written while the page
+  // is visible at most every 30 s, and once as it is hidden. It holds first and last open, the number of opens, which
+  // pages were seen, whether the back page was reached, and whether the audio was started or finished and its
+  // furthest second. Nothing else: no time per page, no scroll positions, no device.
+  if(meta('telemetry')==='off') return;
+  const ref=db.collection('reading').doc(edition);
+  let snap=null; try{ snap=await ref.get(); }catch(e){}
+  const old=(snap&&snap.exists&&snap.data())||{}, now=new Date().toISOString();
+  const seen=new Set(old.pages_seen||[]), audio={started:false, finished:false, seconds:0, ...(old.audio||{})};
+  let back=!!old.reached_back_page, dirty=true, last=0;
+  const flush=async()=>{
+    if(!dirty) return; dirty=false; last=Date.now();
+    try{ await ref.set({edition, kind, opened_at:old.opened_at||now, last_open:now, opens:(old.opens||0)+1,
+      pages_seen:[...seen], reached_back_page:back, audio:{...audio}, updated_at:new Date().toISOString()}); }catch(e){ dirty=true; }
+  };
+  const mark=()=>{ dirty=true; if(!document.hidden&&Date.now()-last>=30000) flush(); };
+  const pages=[...document.querySelectorAll('main.book > section.page')];
+  const watch=pages.length?pages:[document.getElementById('reply')].filter(Boolean);
+  const io=new IntersectionObserver(es=>es.forEach(e=>{
+    if(!e.isIntersecting||document.hidden) return;
+    if(pages.length) seen.add(e.target.id);
+    if(e.target===watch[watch.length-1]) back=true;
+    mark();
+  }),{threshold:.6});
+  watch.forEach(p=>io.observe(p));
+  const a=document.querySelector('#listen audio');
+  if(a){
+    a.addEventListener('play',()=>{ audio.started=true; mark(); });
+    a.addEventListener('ended',()=>{ audio.finished=true; mark(); });
+    a.addEventListener('timeupdate',()=>{ const s=Math.floor(a.currentTime); if(s>audio.seconds){ audio.seconds=s; dirty=true; } });
+  }
+  setInterval(()=>{ if(!document.hidden&&Date.now()-last>=30000) flush(); },30000);
+  document.addEventListener('visibilitychange',()=>{ if(document.hidden) flush(); });
+  setTimeout(()=>{ if(!document.hidden) flush(); },2000);   // after the first page has been seen
 })();
 </script>
 <!-- REPLY:end -->
@@ -177,6 +296,7 @@ footer ul{margin:0;padding-left:18px}
     {"name": "Two large insurers report AI claims savings this year", "claim": "At least two of the ten largest insurers in the market publish a quantified saving from AI claims handling by 31 December 2026.", "p": 0.4, "history": [0.35, 0.4], "resolves": "2026-12-31", "why": "Sample: one insurer reported a figure this week."}
   ],
   "record": {"theses_resolved": 0, "signals_published": 0},
+  "questions": [{"qid": "q1", "text": "Keep the Sunday week-ahead?", "options": ["Yes", "No"]}],
   "sources": [
     {"title": "Every source the edition used", "url": "#"}
   ]
@@ -220,6 +340,7 @@ footer ul{margin:0;padding-left:18px}
       <p class="claim">${esc(t.claim)}</p>
       <div class="meta">${delta(t.history)}${spark(t.history)}<span>resolves ${esc(t.resolves)}</span></div>
       ${t.why?`<p class="why">${esc(t.why)}</p>`:''}</div>`).join('');
+  const asks = (W.questions||[]).map(q => `<li data-qid="${esc(q.qid)}" data-options="${esc((q.options||['Yes','No']).join('|'))}">${esc(q.text)}</li>`).join('');
   const sources = (W.sources||[]).map(s => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a></li>`).join('');
   document.getElementById('app').innerHTML = `
     <header><div class="mast"><span>${esc(W.title)} · ${esc(W.kind)}</span><span>${esc(W.issued)}${W.place?` · ${esc(W.place)}`:''}</span></div>
@@ -229,8 +350,11 @@ footer ul{margin:0;padding-left:18px}
       <div style="display:flex;flex-direction:column;gap:22px;min-width:0">
         <section aria-label="Watch list"><h2>Watch list</h2><ol class="watch">${watch}</ol></section>
         <section aria-label="Theses"><h2>Theses</h2>${theses}${record}</section>
+        ${asks?`<section aria-label="Questions"><h2>From the editor</h2><ul class="ask">${asks}</ul></section>`:''}
       </div>
     </div>
     ${sources?`<footer><span>Sources</span><ul>${sources}</ul></footer>`:''}`;
+  const listen = document.getElementById('listen');
+  if (listen) document.querySelector('#app header').append(listen);
 })();
 </script>

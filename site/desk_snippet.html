@@ -1,0 +1,145 @@
+<!-- The editor's desk: reply box, question buttons, story reactions, reading telemetry. Copied verbatim into both templates by tools/sync_snippets.py; edit here, then run it. -->
+<style>
+.reply{display:flex;flex-direction:column;gap:8px;border:1px solid var(--rule);border-radius:6px;padding:14px;margin-top:6px}
+.reply[hidden]{display:none}
+.reply label{font-family:var(--mono);font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+.reply textarea{font:inherit;font-size:16px;color:var(--ink);background:transparent;border:1px solid var(--rule);border-radius:4px;padding:10px;resize:vertical;min-height:4.5em;width:100%;box-sizing:border-box}
+.reply textarea:focus-visible,.reply button:focus-visible,.desk-opts button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.reply .bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.reply button{font-family:var(--mono);font-size:12px;color:var(--page);background:var(--accent);border:0;border-radius:999px;padding:9px 18px;cursor:pointer}
+.reply button:disabled{opacity:.45;cursor:default}
+.reply .status{font-size:14px;color:var(--muted);font-style:italic}
+.reply ol{list-style:none;padding:0;margin:4px 0 0;display:flex;flex-direction:column;gap:8px;font-size:14px}
+.reply ol li{border-top:1px solid var(--rule);padding-top:8px}
+.reply .when{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.desk-outcome{color:var(--muted);margin-top:2px;font-size:14px}
+.desk-outcome b{font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+ul.ask{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:10px}
+ul.ask li{display:flex;flex-direction:column;gap:6px}
+.react[hidden]{display:none}
+.desk-opts{display:flex;flex-wrap:wrap;gap:6px}
+.desk-opts button{font-family:var(--mono);font-size:11.5px;color:var(--accent);background:transparent;border:1px solid var(--rule);border-radius:999px;padding:6px 12px;cursor:pointer}
+.desk-opts button[aria-pressed="true"]{color:var(--page);background:var(--accent);border-color:var(--accent)}
+.desk-opts button:disabled{opacity:.45;cursor:default}
+</style>
+<section class="reply" id="reply" hidden aria-label="Reply to the editor">
+  <label for="reply-text">Reply to the editor</label>
+  <textarea id="reply-text" rows="3" placeholder="One line is enough. Tomorrow's run reads it."></textarea>
+  <div class="bar"><button id="reply-send" type="button" disabled>Send</button><span class="status" id="reply-status" role="status"></span></div>
+  <ol id="reply-log" aria-label="Your recent replies"></ol>
+</section>
+<script>
+(async function(){
+  if(!window.claude||!claude.use) return;
+  const meta=n=>(document.querySelector(`meta[name="fold:${n}"]`)||{}).content||'';
+  const edition=meta('edition');
+  const [db,user]=await Promise.all([claude.use('db'),claude.use('user')]);
+  if(!db||!user||!(await user.isOwner())) return;
+  if(document.readyState==='loading') await new Promise(r=>document.addEventListener('DOMContentLoaded',r,{once:true}));   // the week page renders its questions later
+  const kind=document.getElementById('week')?'week-ahead':'issue';
+  const el=(tag,cls,text)=>{ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; };
+  const outcome=d=>{ const o=el('div','desk-outcome'); if(d&&d.status==='handled'&&d.outcome) o.append(el('b',null,'Editor '),document.createTextNode(d.outcome)); return o; };
+
+  // Reply box: free text for the next run (collection replies).
+  const box=document.getElementById('reply');
+  if(box){
+    box.hidden=false;
+    const text=document.getElementById('reply-text'), send=document.getElementById('reply-send'),
+          status=document.getElementById('reply-status'), log=document.getElementById('reply-log');
+    const col=db.collection('replies');
+    text.addEventListener('input',()=>{ send.disabled=!text.value.trim(); });
+    send.addEventListener('click',async()=>{
+      const t=text.value.trim(); if(!t) return;
+      send.disabled=true; status.textContent='Sending…';
+      try{
+        await col.add({edition, text:t, sent_at:new Date().toISOString(), status:'new'});
+        text.value=''; status.textContent='Sent. Tomorrow’s run reads it.';
+      }catch(e){ status.textContent='Not sent. Try again in a moment.'; send.disabled=false; }
+    });
+    const fmt=s=>{ try{return new Date(s).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});}catch(e){return '';} };
+    const timer=setTimeout(()=>{ if(!log.childElementCount) status.textContent='Earlier replies can’t be loaded right now.'; },10000);
+    col.orderBy('sent_at','desc').limit(5).onSnapshot(snap=>{
+      if(!snap.metadata.fromCache) clearTimeout(timer);
+      log.replaceChildren(...snap.docs.map(d=>{
+        const r=d.data()||{}, li=el('li');
+        li.append(el('div','when',fmt(r.sent_at)+(r.status==='handled'?' · handled':' · waiting for the next run')), el('div',null,r.text||''), outcome(r));
+        return li;
+      }));
+    },()=>{ clearTimeout(timer); });
+  }
+
+  // One-tap choices bound to one doc: tap a choice to send it, tap it again to take it back, tap another to change it.
+  function choices(host, ref, options, body){
+    const row=el('div','desk-opts');
+    let note=el('div','desk-outcome'), cur=null, busy=false;
+    const btns=options.map(([value,label])=>{
+      const b=el('button',null,label); b.type='button'; b.setAttribute('aria-pressed','false');
+      b.addEventListener('click',async()=>{
+        if(busy) return; busy=true; btns.forEach(x=>x.disabled=true);
+        try{ if(cur===value) await ref.delete(); else await ref.set({...body(value), edition, sent_at:new Date().toISOString(), status:'new'}); }
+        catch(e){ note.textContent='Not sent. Try again in a moment.'; }
+        busy=false; btns.forEach(x=>x.disabled=false);
+      });
+      return b;
+    });
+    row.append(...btns); host.append(row,note);
+    ref.onSnapshot(s=>{
+      const d=s.exists?s.data():null;
+      cur=d?(d.answer??d.reaction):null;
+      btns.forEach((b,i)=>b.setAttribute('aria-pressed',String(cur===options[i][0])));
+      const n=outcome(d); note.replaceWith(n); note=n;
+    },()=>{});
+  }
+
+  // Questions in the letter: <ul class="ask"><li data-qid="q1" data-options="Yes|No">…</li></ul> -> answers/<edition>:<qid>
+  document.querySelectorAll('ul.ask li[data-qid]').forEach(li=>{
+    const question=li.textContent.trim(), opts=(li.dataset.options||'Yes|No').split('|').map(s=>s.trim()).filter(Boolean);
+    choices(li, db.collection('answers').doc(`${edition}:${li.dataset.qid}`), opts.map(o=>[o,o]),
+      a=>({qid:li.dataset.qid, question, answer:a, options:opts}));
+  });
+
+  // Reactions under My read (site.py puts one bar on every story page) -> reactions/<edition>:<page>
+  document.querySelectorAll('.react[data-page]').forEach(bar=>{
+    const page=bar.closest('section'), txt=s=>(((page&&page.querySelector(s))||{}).textContent||'').trim();
+    choices(bar, db.collection('reactions').doc(`${edition}:${bar.dataset.page}`),
+      [['more','More like this'],['less','Less of this'],['off','Something’s off']],
+      r=>({page:bar.dataset.page, headline:txt('h2'), kicker:txt('.kicker'), reaction:r}));
+    bar.hidden=false;
+  });
+
+  // Reading telemetry (reader.md telemetry: on): one coarse doc per edition, reading/<edition>, written while the page
+  // is visible at most every 30 s, and once as it is hidden. It holds first and last open, the number of opens, which
+  // pages were seen, whether the back page was reached, and whether the audio was started or finished and its
+  // furthest second. Nothing else: no time per page, no scroll positions, no device.
+  if(meta('telemetry')==='off') return;
+  const ref=db.collection('reading').doc(edition);
+  let snap=null; try{ snap=await ref.get(); }catch(e){}
+  const old=(snap&&snap.exists&&snap.data())||{}, now=new Date().toISOString();
+  const seen=new Set(old.pages_seen||[]), audio={started:false, finished:false, seconds:0, ...(old.audio||{})};
+  let back=!!old.reached_back_page, dirty=true, last=0;
+  const flush=async()=>{
+    if(!dirty) return; dirty=false; last=Date.now();
+    try{ await ref.set({edition, kind, opened_at:old.opened_at||now, last_open:now, opens:(old.opens||0)+1,
+      pages_seen:[...seen], reached_back_page:back, audio:{...audio}, updated_at:new Date().toISOString()}); }catch(e){ dirty=true; }
+  };
+  const mark=()=>{ dirty=true; if(!document.hidden&&Date.now()-last>=30000) flush(); };
+  const pages=[...document.querySelectorAll('main.book > section.page')];
+  const watch=pages.length?pages:[document.getElementById('reply')].filter(Boolean);
+  const io=new IntersectionObserver(es=>es.forEach(e=>{
+    if(!e.isIntersecting||document.hidden) return;
+    if(pages.length) seen.add(e.target.id);
+    if(e.target===watch[watch.length-1]) back=true;
+    mark();
+  }),{threshold:.6});
+  watch.forEach(p=>io.observe(p));
+  const a=document.querySelector('#listen audio');
+  if(a){
+    a.addEventListener('play',()=>{ audio.started=true; mark(); });
+    a.addEventListener('ended',()=>{ audio.finished=true; mark(); });
+    a.addEventListener('timeupdate',()=>{ const s=Math.floor(a.currentTime); if(s>audio.seconds){ audio.seconds=s; dirty=true; } });
+  }
+  setInterval(()=>{ if(!document.hidden&&Date.now()-last>=30000) flush(); },30000);
+  document.addEventListener('visibilitychange',()=>{ if(document.hidden) flush(); });
+  setTimeout(()=>{ if(!document.hidden) flush(); },2000);   // after the first page has been seen
+})();
+</script>

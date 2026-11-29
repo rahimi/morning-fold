@@ -10,13 +10,15 @@
       Today's issue: the template with its sample pages replaced by PAGES.html (the section elements, cover
       first, back page last). In PAGES.html, a line holding only the comment REPLY (written as an HTML
       comment) marks where the reply block goes on the back page; site.py puts the template's reply block
-      there. --date sets the edition meta. Then run check_issue.py on FILE.
+      there, the audio block after the cover's dateline, and a reaction bar on every story page (a page with
+      My read). It refuses letter questions that break the rules. --date sets the edition meta. Then run
+      check_issue.py on FILE.
 
   python3 tools/site.py template week --json WEEK.json --date YYYY-MM-DD --out FILE
       The week-ahead page: the template with its #week JSON replaced by WEEK.json (validated).
 
   python3 tools/site.py which
-      Which file each template, the reply snippet and the theme come from (engine or instance).
+      Which file each template, the snippets and the theme come from (engine or instance).
 
 Page structure and what may change are described in the templates' own comments and in RUN.md.
 """
@@ -27,6 +29,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paths  # noqa: E402
+import check_issue  # noqa: E402
 
 NAMES = {"issue": "issue_template.html", "week": "week_template.html"}
 
@@ -49,25 +52,43 @@ def render(kind):
 
 def fill(html):
     esc = lambda s: str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
-    for key, val in (("MASTHEAD", paths.cfg("masthead")), ("PLACE", paths.cfg("place")), ("LANG", paths.cfg("language"))):
+    for key, val in (("MASTHEAD", paths.cfg("masthead")), ("PLACE", paths.cfg("place")), ("LANG", paths.cfg("language")),
+                     ("TELEMETRY", paths.cfg("telemetry"))):
         html = html.replace("{{%s}}" % key, esc(val or ""))
     return html
 
 
 REPLY_RX = re.compile(r"<!-- REPLY:start -->.*?<!-- REPLY:end -->", re.S)
+AUDIO_RX = re.compile(r"<!-- AUDIO:start -->.*?<!-- AUDIO:end -->", re.S)
 MAIN_RX = re.compile(r'<main\b[^>]*class="book"[^>]*>')
 
 
 def with_body(html, body):
-    """Replaces everything inside the book with `body`, and the REPLY placeholder in it with the template's reply block."""
-    reply = REPLY_RX.search(html)
-    if not reply:
-        raise SystemExit("the template has no reply block (REPLY markers); run sync_reply.py")
+    """Replaces everything inside the book with `body`: the REPLY placeholder in it becomes the template's reply block,
+    the audio block goes after the cover's dateline, every story page gets its reaction bar."""
+    reply, audio = REPLY_RX.search(html), AUDIO_RX.search(html)
+    if not reply or not audio:
+        raise SystemExit("the template lacks the reply or the audio block (REPLY / AUDIO markers); run sync_snippets.py")
     if not REPLY_RX.search(body):
         body, n = re.subn(r"^[ \t]*<!--\s*REPLY\s*-->[ \t]*$", lambda m: reply.group(0), body, count=1, flags=re.M)
         if not n:
             raise SystemExit("the pages file has no reply placeholder: put a line holding only an HTML comment "
                              "with the word REPLY on the back page")
+    if not AUDIO_RX.search(body):
+        body, n = re.subn(r'<div class="dateline">.*?</div>', lambda m: m.group(0) + "\n" + audio.group(0), body, count=1, flags=re.S)
+        if not n:
+            raise SystemExit('the cover has no dateline (a div with class dateline): the audio block goes after it')
+    pieces, head = [], body[:check_issue.PAGE_RX.search(body).start()] if check_issue.PAGE_RX.search(body) else body
+    for tag, chunk in check_issue.pages_of(body):
+        if check_issue.READ_RX.search(chunk) and not check_issue.REACT_RX.search(chunk):
+            pid = re.search(r'\bid="([^"]*)"', tag)
+            at = chunk.find('<div class="folio"') if '<div class="folio"' in chunk else chunk.rfind("</section>")
+            chunk = chunk[:at] + f'<div class="react" data-page="{pid.group(1) if pid else ""}" hidden></div>\n    ' + chunk[at:]
+        pieces.append(chunk)
+    body = head + "".join(pieces)
+    bad = check_issue.question_problems(check_issue.asks_of(body))
+    if bad:
+        raise SystemExit("letter questions: " + "; ".join(bad))
     if re.search(r"<main\b|</main>", body):
         raise SystemExit("the pages file must hold only the page sections, not the book element itself")
     m = MAIN_RX.search(html)
@@ -95,7 +116,7 @@ def with_date(html, date):
 def main(args):
     if args[:1] == ["which"]:
         own = lambda n: "engine" if paths.site_file(n) == os.path.join(paths.ENGINE, "site", n) else "instance"
-        print({"home": paths.HOME, **{n: own(n) for n in list(NAMES.values()) + ["reply_snippet.html"]},
+        print({"home": paths.HOME, **{n: own(n) for n in list(NAMES.values()) + ["desk_snippet.html", "audio_snippet.html"]},
                "theme.css": "instance" if theme_css() else "none"})
         return
     if len(args) < 2 or args[0] != "template" or args[1] not in NAMES:
