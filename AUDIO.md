@@ -47,7 +47,8 @@ pause follows), paragraphs are separated by a blank line, nothing else. No lists
 3. Theses that moved this week or resolve this week.
 4. Close: "Everything else is in the calendar."
 
-Dates only where they carry meaning ("results on Thursday"), not for every calendar item.
+Dates only where they carry meaning ("results on Thursday"), not for every calendar item. A fictional sample: `examples/audio/week.json` (two of its three watch items carry a signal, so the audio is
+made) and `examples/audio/script-week-en.md`.
 
 ### Register
 

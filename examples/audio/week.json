@@ -1,0 +1,138 @@
+{
+ "note": "FICTIONAL example of .work/week.json (RUN.md, the week-ahead run). Two watch items carry a signal, so the Sunday audio is made (AUDIO.md); the third has none.",
+ "title": "The Morning Fold",
+ "place": "Port Aldine",
+ "kind": "Week ahead",
+ "issued": "Sunday, 1 March 2026",
+ "week_label": "2 – 8 March",
+ "lede": "Results week for two insurers, and the supervisor's roundtable on AI governance.",
+ "days": [
+  {
+   "date": "2026-03-02",
+   "items": [
+    {
+     "title": "Halcyon Mutual full-year results",
+     "kind": "results",
+     "why": "Watch for a quantified claims-automation figure."
+    }
+   ]
+  },
+  {
+   "date": "2026-03-03",
+   "items": [
+    {
+     "title": "Northmark Insurance Authority: AI governance roundtable",
+     "kind": "regulatory",
+     "confirmed": false,
+     "why": "Date from search only; where the inventory requirement may soften."
+    }
+   ]
+  },
+  {
+   "date": "2026-03-04",
+   "items": []
+  },
+  {
+   "date": "2026-03-05",
+   "items": [
+    {
+     "title": "Claims & Code conference, day one",
+     "kind": "conference",
+     "why": "Brightwater Re's chief underwriter speaks on AI pricing."
+    }
+   ]
+  },
+  {
+   "date": "2026-03-06",
+   "items": [
+    {
+     "title": "Corvane Insurance Group trading update",
+     "kind": "results",
+     "why": "First quarter under its new chief executive."
+    }
+   ]
+  },
+  {
+   "date": "2026-03-07",
+   "items": []
+  },
+  {
+   "date": "2026-03-08",
+   "items": []
+  }
+ ],
+ "later": [
+  {
+   "date": "16 Mar",
+   "title": "Claimwise user conference"
+  },
+  {
+   "date": "30 Apr",
+   "title": "Consultation on AI governance closes"
+  }
+ ],
+ "watch": [
+  {
+   "what": "Halcyon Mutual's results",
+   "signal": "A production claims-automation figure in the annual report, not only in the press release.",
+   "theses": [
+    "Two large insurers report AI claims savings this year"
+   ]
+  },
+  {
+   "what": "The supervisor's roundtable",
+   "signal": "Any mention that the model inventory becomes guidance instead of a rule.",
+   "theses": [
+    "The supervisor requires an AI model inventory"
+   ]
+  },
+  {
+   "what": "Claims and Code, day one",
+   "signal": "",
+   "theses": []
+  }
+ ],
+ "theses": [
+  {
+   "name": "Two large insurers report AI claims savings this year",
+   "claim": "At least two of the ten largest insurers in the market publish a quantified saving from AI claims handling by 31 December 2026.",
+   "p": 0.4,
+   "history": [
+    0.35,
+    0.4
+   ],
+   "resolves": "2026-12-31",
+   "why": "Halcyon Mutual's results on Monday may carry the first figure."
+  },
+  {
+   "name": "The supervisor requires an AI model inventory",
+   "claim": "The Northmark Insurance Authority makes an inventory of AI models that touch customers mandatory for insurers by 30 June 2027.",
+   "p": 0.5,
+   "history": [
+    0.5
+   ],
+   "resolves": "2027-06-30",
+   "why": "No new evidence this week."
+  }
+ ],
+ "record": {
+  "theses_resolved": 0,
+  "signals_published": 0
+ },
+ "questions": [
+  {
+   "qid": "week-ahead-keep",
+   "text": "Keep the Sunday week-ahead?",
+   "options": [
+    "Yes",
+    "No"
+   ]
+  }
+ ],
+ "sources": [
+  {
+   "title": "Northmark Insurance Authority: events",
+   "url": "https://example.com/northmark/events"
+  }
+ ]
+}
