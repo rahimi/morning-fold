@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from common import ENGINE, MODELS, run, tmp_home
 
@@ -32,9 +33,24 @@ class Script(unittest.TestCase):
             self.assertIn(want, probs)
         self.assertNotIn("'2026'", probs)                            # years stay
 
+    def test_digits_inside_hints_and_listed_names_pass(self):
+        md = "Die Nord 7 Re meldet, [3D Claims](en) auch."
+        self.assertTrue(speak.check(md, "de", 8)["problems"])                         # unlisted: the 7 is a digit
+        res = speak.check(md, "de", 8, {"Nord 7 Re": "en"})
+        self.assertEqual((res["problems"], res["pronunciations_applied"], res["hints_applied"]), ([], 1, 1))
+
+    def test_no_audio_extra_means_exit_3_and_no_download(self):
+        with mock.patch.object(speak.importlib.util, "find_spec", return_value=None), \
+                mock.patch.object(speak, "model_files") as fetch:
+            for cmd in (["models", "--download", "en"], ["synth", "x.md", "--out", "x.mp4"], ["sample", "--out", "d"]):
+                with self.assertRaises(SystemExit) as e:
+                    speak.main(cmd)
+                self.assertEqual(e.exception.code, 3, cmd)
+            fetch.assert_not_called()
+
     def test_check_refuses_a_long_script(self):
         res = speak.check("wort " * 1041, "de", 8)                  # 8 minutes x 130 words
-        self.assertTrue(any("1041 words, the limit is 1040" in p for p in res["problems"]))
+        self.assertEqual((res["words"], res["max_words"], len(res["problems"])), (1041, 1040, 1))
         self.assertFalse(speak.check("word " * 1200, "en", 8)["problems"])
 
     def test_clean_maps_short_u_umlaut_before_the_vocab_filter(self):
@@ -54,6 +70,10 @@ class Script(unittest.TestCase):
         for lang in ("en", "de"):
             r = run("speak.py", "check", os.path.join(ENGINE, "examples", "audio", f"script-{lang}.md"), "--lang", lang)
             self.assertEqual(r.returncode, 0, r.stdout)
+        bad = os.path.join(tempfile.mkdtemp(), "bad.md")
+        self.addCleanup(__import__("shutil").rmtree, os.path.dirname(bad), True)
+        open(bad, "w").write("Eine Geschichte mit 38 Prozent.")
+        self.assertEqual(run("speak.py", "check", bad, "--lang", "de").returncode, 1)
 
     def test_help_prints_the_gpl_note(self):
         self.assertIn("GPL-3.0-or-later", run("speak.py", "--help").stderr)
@@ -65,11 +85,12 @@ class Models(unittest.TestCase):
         from kokoro_onnx.config import DEFAULT_VOCAB
         speak.paths.WORK = tempfile.mkdtemp()          # a long espeak path gets its symlink here, not in the checkout
         self.addCleanup(__import__("shutil").rmtree, speak.paths.WORK, True)
-        self.assertIn("y", speak.phonemes("Hannover Rück", "de", DEFAULT_VOCAB, speak.g2p))
+        with mock.patch.dict(os.environ, {"ESPEAK_DATA_PATH": "no/such/dir"}):   # an inherited path that doesn't work
+            self.assertIn("y", speak.phonemes("Rückenwind Versicherung", "de", DEFAULT_VOCAB, speak.g2p))
 
     def test_one_sentence_per_language(self):
         home = tmp_home(self)
-        for lang, text in (("en", "Halcyon Mutual settles glass claims."), ("de", "Die Rück meldet fünf Abschlüsse.")):
+        for lang, text in (("en", "Halcyon Mutual settles glass claims."), ("de", "Die Rückenwind Versicherung meldet fünf Abschlüsse.")):
             md, out = os.path.join(home, f"s-{lang}.md"), os.path.join(home, f"s-{lang}.mp4")
             open(md, "w", encoding="utf-8").write(text)
             r = run("speak.py", "synth", md, "--lang", lang, "--out", out, home=home)

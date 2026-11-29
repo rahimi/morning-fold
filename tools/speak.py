@@ -17,13 +17,16 @@
 inside a German script), [text](/ipa/) exactly these phonemes. data/pronunciation.json {"term": "hint"}
 adds hints to unhinted text, longest term first, whole words only.
 
-Needs the audio extra: pip install -r requirements-audio.txt (only `check` runs without it).
+Needs the audio extra: pip install -r requirements-audio.txt (only `check` and `models` without --download run
+without it). Exit codes: 0 done; 1 the script has problems (printed as JSON), a wrong call, or synthesis failed;
+3 the audio extra is not installed (nothing downloaded, nothing spoken).
 Licence: the engine is MIT and contains none of the following, but the audio extra installs phonemizer and
 the espeak-ng library (both GPL-3.0-or-later) on this machine, and this tool calls them. Anyone who
 redistributes an environment image with the extra installed is bound by the GPL for those parts. The voice
 models are Apache-2.0 (model/TTS.json).
 """
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -42,9 +45,9 @@ HINT = re.compile(r"\[([^\[\]\n]+)\]\(([^()\n]+)\)")
 MARK = re.compile(r"\([a-z]{2}(?:-[a-z]+)?\)")                 # espeak's language-switch flags in its output
 YEAR = re.compile(r"(1[89]|2[01])\d\d")
 ABBR = {"de": ["z. B.", "d. h.", "u. a.", "s. o.", "Dr.", "Prof.", "Mio.", "Mrd.", "Nr.", "bzw.", "ca.", "vgl.",
-               "usw.", "etc.", "St.", "Hr.", "Fr."],
+               "usw.", "etc.", "St.", "Hr.", "Hrn.", "Fr."],
         "en": ["Dr.", "Mr.", "Mrs.", "Ms.", "Prof.", "St.", "Inc.", "Ltd.", "Co.", "e.g.", "i.e.", "vs.", "etc."]}
-SENTENCE_PAUSE, SECTION_PAUSE = 0.35, 0.9
+SENTENCE_PAUSE, SECTION_PAUSE = 0.12, 0.35      # the timing Ali approved by ear
 SAMPLE = {
     "en": "Good morning. This is your Morning Fold for Tuesday, the third of March. Halcyon Mutual says its claims "
           "assistant now settles simple glass claims without a handler, and the Northmark Insurance Authority wants "
@@ -58,6 +61,11 @@ SAMPLE = {
 
 def valid_hint(h):
     return h in ESPEAK or len(h) > 2 and h[0] == h[-1] == "/"
+
+
+def missing_extra():
+    """The audio extra's modules that are not installed (looked up, not imported)."""
+    return [m for m in ("kokoro_onnx", "phonemizer", "espeakng_loader", "av") if importlib.util.find_spec(m) is None]
 
 
 # ---------------------------------------------------------------- the script (pure functions, no model)
@@ -113,9 +121,17 @@ def pronounce(text, table):
     return "".join(out), n
 
 
-def check(md, lang, max_minutes):
-    """Problems that stop synthesis, plus counts."""
-    pars = paragraphs(md)
+def prepared(md, table):
+    """The script's paragraphs with the pronunciation list applied, and how many hints that added."""
+    done = [pronounce(p, table) for p in paragraphs(md)]
+    return [p for p, _ in done], sum(n for _, n in done)
+
+
+def check(md, lang, max_minutes, table=None):
+    """Problems that stop synthesis, plus counts. The pronunciation list is applied first, so a listed name with
+    digits in it is no problem: text inside hints is never checked for digits."""
+    hints = [m for p in paragraphs(md) for m in HINT.finditer(p)]
+    pars, applied = prepared(md, table or {})
     talk = [spoken(p) for p in pars]
     words = sum(len(re.findall(r"\w+", t)) for t in talk)
     limit = max_minutes * WPM.get(lang, 150)
@@ -124,7 +140,6 @@ def check(md, lang, max_minutes):
         problems.append(f"no voice model for language {lang!r} (model/TTS.json has {sorted(SPEC['languages'])})")
     if words > limit:
         problems.append(f"{words} words, the limit is {limit} ({max_minutes} minutes); cut the script")
-    hints = [m for p in pars for m in HINT.finditer(p)]
     for m in hints:
         if not valid_hint(m.group(2)):
             problems.append(f"unknown hint ({m.group(2)}) on {m.group(1)!r}: use de, en, en-us or /ipa/")
@@ -133,15 +148,16 @@ def check(md, lang, max_minutes):
         if bad:
             rest = HINT.sub("", p)
             problems.append(f"unbalanced or broken hint brackets near {rest[max(0, bad.start() - 20):bad.start() + 40]!r}")
-    for t in talk:
-        for d in re.findall(r"\d+(?:[.,:]\d+)*", t):
+    for p, t in zip(pars, talk):
+        for d in re.findall(r"\d+(?:[.,:]\d+)*", HINT.sub("", p)):
             if not YEAR.fullmatch(d):
                 problems.append(f"digits left in: {d!r} (spell numbers and dates for the ear; only years stay)")
         for w in BANNED.get(lang, []):
             if re.search(r"(?<!\w)" + re.escape(w) + r"(?!\w)", t, re.I):
                 problems.append(f"banned word {w!r} (AUDIO.md, Register)")
     return {"words": words, "max_words": limit, "paragraphs": len(pars),
-            "sentences": sum(len(sentences(p, lang)) for p in pars), "hints": len(hints), "problems": problems}
+            "sentences": sum(len(sentences(p, lang)) for p in pars), "hints_applied": len(hints),
+            "pronunciations_applied": applied, "problems": problems}
 
 
 def clean(ph, vocab):
@@ -207,8 +223,8 @@ def model_files(lang, download=False):
 def espeak_path():
     """espeak-ng ignores a data path longer than its buffer (about 160 characters) and falls back to a path baked in
     at build time; ESPEAK_DATA_PATH, relative where that is shorter, is what it then reads."""
-    if os.environ.get("ESPEAK_DATA_PATH"):
-        return
+    if os.path.exists(os.path.join(os.environ.get("ESPEAK_DATA_PATH") or "-", "phontab")):
+        return                    # an inherited path that works from here
     import espeakng_loader
     d = espeakng_loader.get_data_path()
     short = min(d, os.path.relpath(d), key=len)
@@ -271,30 +287,36 @@ def mux(samples, sr, out):
     """AAC 64 kbit/s mono in an MP4 with major brand isom (an .m4a brand is refused by the artifact upload)."""
     import av
     tmp = out + ".part"
-    with av.open(tmp, "w", format="mp4", options={"brand": "isom"}) as c:
-        st = c.add_stream("aac", rate=sr, layout="mono")
-        st.bit_rate = 64000
-        fr = av.AudioFrame.from_ndarray(samples.reshape(1, -1), format="fltp", layout="mono")
-        fr.sample_rate = sr
-        for pk in [*st.encode(fr), *st.encode(None)]:
-            c.mux(pk)
-    os.replace(tmp, out)
+    try:
+        with av.open(tmp, "w", format="mp4", options={"brand": "isom"}) as c:
+            st = c.add_stream("aac", rate=sr, layout="mono")
+            st.bit_rate = 64000
+            fr = av.AudioFrame.from_ndarray(samples.reshape(1, -1), format="fltp", layout="mono")
+            fr.sample_rate = sr
+            for pk in [*st.encode(fr), *st.encode(None)]:
+                c.mux(pk)
+        os.replace(tmp, out)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 def speak(md, lang, voice, threads, out, deadline=None):
+    """check, then synthesize and mux; the JSON synth prints."""
     t0 = time.time()
-    pars, applied = [], 0
     table = paths.load_json(os.path.join("data", "pronunciation.json"), {})
-    for p in paragraphs(md):
-        p, n = pronounce(p, table)
-        applied += n
-        pars.append(sentences(p, lang))
+    res = check(md, lang, paths.cfg("audio_max_minutes"), table)
+    if res["problems"]:
+        print(json.dumps({**res, "ok": False}, ensure_ascii=False, indent=1))
+        sys.exit(1)
+    pars = [sentences(p, lang) for p in prepared(md, table)[0]]
     samples, sr = synthesize(pars, lang, voice, threads, deadline)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     mux(samples, sr, out)
-    return {"seconds": round(len(samples) / sr, 1), "sentences": sum(map(len, pars)), "pronunciations_applied": applied,
+    return {"seconds": round(len(samples) / sr, 1), "words": res["words"], "sentences": sum(map(len, pars)),
+            "hints_applied": res["hints_applied"], "pronunciations_applied": res["pronunciations_applied"],
             "model": next(n for n in SPEC["languages"][lang]["files"] if n.endswith(".onnx")), "voice": voice,
-            "out": out, "took_s": round(time.time() - t0, 1)}
+            "took_s": round(time.time() - t0, 1), "out": out}
 
 
 # ---------------------------------------------------------------- command line
@@ -306,6 +328,17 @@ def main(args):
     lang = opt("--lang") or paths.cfg("language")
     voice = opt("--voice") or paths.cfg("audio_voice") or SPEC["languages"].get(lang, {}).get("voice")
     threads = int(opt("--threads") or max(1, (os.cpu_count() or 2) // 2))
+    if cmd == "check":
+        if len(args) < 2:
+            sys.exit(__doc__)
+        res = check(open(args[1], encoding="utf-8").read(), lang, paths.cfg("audio_max_minutes"),
+                    paths.load_json(os.path.join("data", "pronunciation.json"), {}))
+        print(json.dumps({**res, "ok": not res["problems"]}, ensure_ascii=False, indent=1))
+        sys.exit(1 if res["problems"] else 0)
+    if (cmd != "models" or opt("--download")) and missing_extra():
+        print(f"audio extra not installed (missing {', '.join(missing_extra())}): "
+              "pip install -r requirements-audio.txt", file=sys.stderr)
+        sys.exit(3)
     if cmd == "models":
         if opt("--download"):
             model_files(opt("--download"), download=True)
@@ -316,30 +349,16 @@ def main(args):
                        for n, f in spec["files"].items() for p in [os.path.join(CACHE, lg, n)]}
         print(json.dumps({"cache": CACHE, "files": res, "license": {lg: s["license"] for lg, s in SPEC["languages"].items()}}, indent=1))
         return
+    if not opt("--out") or cmd == "synth" and len(args) < 2:
+        sys.exit(__doc__)
     if cmd == "sample":
-        if not opt("--out"):
-            sys.exit("sample needs --out DIR")
-        made = []
-        for v in [opt("--voice")] if opt("--voice") else SPEC["languages"][lang]["voices"]:
-            dst = os.path.join(opt("--out"), f"{lang}-{v}.mp4")
-            made.append(speak(SAMPLE[lang], lang, v, threads, dst))
+        made = [speak(SAMPLE[lang], lang, v, threads, os.path.join(opt("--out"), f"{lang}-{v}.mp4"))
+                for v in ([opt("--voice")] if opt("--voice") else SPEC["languages"][lang]["voices"])]
         print(json.dumps(made, ensure_ascii=False, indent=1))
         return
-    if len(args) < 2:
-        sys.exit(__doc__)
-    md = open(args[1], encoding="utf-8").read()
-    res = check(md, lang, paths.cfg("audio_max_minutes"))
-    if cmd == "check" or res["problems"]:
-        print(json.dumps({**res, "ok": not res["problems"]}, ensure_ascii=False, indent=1))
-        sys.exit(1 if res["problems"] else 0)
-    if not opt("--out"):
-        sys.exit("synth needs --out EPISODE.mp4")
-    deadline = time.time() + 60 * paths.cfg("audio_timeout_minutes")
-    made = speak(md, lang, voice, threads, opt("--out"), deadline)
-    print(json.dumps({"seconds": made["seconds"], "words": res["words"], "sentences": made["sentences"],
-                      "hints_applied": res["hints"], "pronunciations_applied": made["pronunciations_applied"],
-                      "model": made["model"], "voice": voice, "took_s": made["took_s"], "out": made["out"]}, indent=1))
-
+    made = speak(open(args[1], encoding="utf-8").read(), lang, voice, threads, opt("--out"),
+                 time.time() + 60 * paths.cfg("audio_timeout_minutes"))
+    print(json.dumps(made, ensure_ascii=False, indent=1))
 
 if __name__ == "__main__":
     main(sys.argv[1:])
