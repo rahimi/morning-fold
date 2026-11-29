@@ -41,6 +41,25 @@ class Snippets(unittest.TestCase):
         cover = first["issue_template.html"]
         self.assertLess(cover.index('class="dateline"'), cover.index("<!-- AUDIO:start -->"))
 
+    def test_broken_markers_stop_the_sync_and_nothing_is_written(self):
+        for bad, mark in (("<!-- AUDIO:end -->", "AUDIO"), ("<!-- REPLY:start -->", "REPLY")):
+            home = tmp_home(self)
+            site = os.path.join(home, "site")
+            for t in TEMPLATES:
+                shutil.copy(os.path.join(SITE, t), site)
+            week = os.path.join(site, "week_template.html")
+            broken = open(week, encoding="utf-8").read().replace(bad, "", 1)
+            open(week, "w", encoding="utf-8").write(broken)
+            issue = os.path.join(site, "issue_template.html")
+            open(issue, "a", encoding="utf-8").write("\n<!-- untouched -->\n")       # synced first, if anything were written
+            before = open(issue, encoding="utf-8").read()
+            r = run("sync_snippets.py", "--instance", home=home)
+            self.assertEqual(r.returncode, 1, mark)
+            self.assertIn("week_template.html", r.stderr)
+            self.assertIn(f"the {mark} markers are broken", r.stderr)
+            self.assertEqual(open(week, encoding="utf-8").read(), broken)
+            self.assertEqual(open(issue, encoding="utf-8").read(), before)
+
 
 class OldReplySnippet(unittest.TestCase):
     def test_a_custom_reply_snippet_stops_the_sync(self):

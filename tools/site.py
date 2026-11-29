@@ -17,6 +17,9 @@
   python3 tools/site.py template week --json WEEK.json --date YYYY-MM-DD --out FILE
       The week-ahead page: the template with its #week JSON replaced by WEEK.json (validated).
 
+  --engine-template (with any of the above): build from the engine's template even when the instance has its own
+      in site/ (theme.css still applies); for a run whose override site.py refuses as broken. Moves nothing.
+
   python3 tools/site.py which
       Which file each template, the snippets and the theme come from (engine or instance).
 
@@ -39,8 +42,13 @@ def theme_css():
     return open(p, encoding="utf-8").read().strip() if os.path.exists(p) else ""
 
 
-def render(kind):
-    html = open(paths.site_file(NAMES[kind]), encoding="utf-8").read()
+def template_file(kind, engine_only=False):
+    """The template site.py builds from: the instance's override, else (or with --engine-template) the engine's."""
+    return os.path.join(paths.ENGINE, "site", NAMES[kind]) if engine_only else paths.site_file(NAMES[kind])
+
+
+def render(kind, engine_only=False):
+    html = open(template_file(kind, engine_only), encoding="utf-8").read()
     css = theme_css()
     html, n = re.subn(r'<style id="fold-theme">.*?</style>',
                       lambda m: f'<style id="fold-theme">\n{css}\n</style>' if css else '<style id="fold-theme"></style>',
@@ -74,12 +82,11 @@ def snippet_problem(html):
     a, b = html.count("<!-- AUDIO:start -->"), html.count("<!-- AUDIO:end -->")
     desk = check_issue.DESK in html
     if (a, b) not in ((0, 0), (1, 1)) or a and not AUDIO_RX.search(html):
-        return f"broken AUDIO markers ({a} start, {b} end; expected one pair, start first): run sync_snippets.py --instance"
+        return f"broken AUDIO markers: {a} start, {b} end; expected one pair, start first"
     if desk and not a:
-        return "the desk block (data-desk) is there but the AUDIO pair is not: run sync_snippets.py --instance"
+        return "the desk block (data-desk) is there but the AUDIO pair is not"
     if a and not desk:
-        return ("the AUDIO pair is there but the desk block (data-desk) is not: copy engine/site/desk_snippet.html "
-                "over an old site/desk_snippet.html, then run sync_snippets.py --instance")
+        return "the AUDIO pair is there but the desk block (data-desk) is not"
     return None
 
 
@@ -142,11 +149,15 @@ def main(args):
         return
     if len(args) < 2 or args[0] != "template" or args[1] not in NAMES:
         sys.exit(__doc__)
-    html, src = render(args[1]), paths.site_file(NAMES[args[1]])
+    eng_only = "--engine-template" in args
+    html, src = render(args[1], eng_only), template_file(args[1], eng_only)
     engine = src == os.path.join(paths.ENGINE, "site", NAMES[args[1]])
     broken = snippet_problem(html)
+    if broken and engine:
+        raise SystemExit(f"the engine's own template is broken ({broken}): run tools/sync_snippets.py")
     if broken:
-        raise SystemExit(("the engine's own template: " if engine else src + ": ") + broken)
+        raise SystemExit(f"site/{NAMES[args[1]]} is broken ({broken}); build this run with --engine-template, "
+                         f"then fix or delete the file")
     if check_issue.is_old(html):      # neither block: only an instance override from before 0.4.0 may build, with a warning
         if engine:
             raise SystemExit("the engine's own template has no AUDIO/desk block (markers broken?): run tools/sync_snippets.py")
