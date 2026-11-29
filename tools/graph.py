@@ -1039,15 +1039,17 @@ def cmd_audit(args):
                 for n in nodes.values() if n["type"] == "Source"]
     rules = [{"id": n["id"], "name": n["name"], "text": n.get("text"), "created": n.get("created")}
              for n in nodes.values() if n["type"] == "Rule"]
-    # a list longer than its cap shows the next slice each week, in the list's own order, so items a pass leaves
-    # open don't hide the rest; `capped` gives the full length of each list that is a slice
+    # a list longer than its cap keeps its first half (the most likely first) and fills the rest with the next slice
+    # of the remainder each week, in the list's own order, so items a pass leaves open don't hide the rest for good;
+    # `capped` gives the full length of each list that is a slice
     week, capped = today.toordinal() // 7, {}
 
     def window(name, xs, cap):
         if len(xs) <= cap:
             return xs
-        capped[name], keep = len(xs), {(week * cap + i) % len(xs) for i in range(cap)}
-        return [x for i, x in enumerate(xs) if i in keep]
+        head, m, w = cap // 2, len(xs) - cap // 2, cap - cap // 2
+        capped[name], keep = len(xs), {head + (week * w + i) % m for i in range(w)}
+        return xs[:head] + [x for i, x in enumerate(xs) if i in keep]
     out({"verify_weak_facts": window("verify_weak_facts", weak, 60), "weak_count": len(weak),
          "possible_duplicates": window("possible_duplicates", dup, 40), "duplicates_count": len(dup),
          "unlinked_group_pairs": window("unlinked_group_pairs", group, 30), "group_pairs_count": len(group),
