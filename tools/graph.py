@@ -1142,6 +1142,7 @@ def cmd_score(args):
         theses["mean_final_brier"] = round(sum(r["final_brier"] for r in resolved) / len(resolved), 4)
         theses["mean_time_avg_brier"] = round(sum(r["time_avg_brier"] for r in resolved) / len(resolved), 4)
     sig = {"open": [], "confirmed": [], "refuted": [], "expired": []}
+    week_ago = str(datetime.date.fromisoformat(today) - datetime.timedelta(days=7))
     for n in nodes.values():
         if n["type"] != "Signal":
             continue
@@ -1156,6 +1157,8 @@ def cmd_score(args):
             row["age_days"] = _days(pub, today)
             if row["age_days"] > 90:
                 st = "expired"
+            elif row["age_days"] >= 7:      # searched once a week: due unless checked (last_checked) in the last 7 days
+                row.update(last_checked=pr.get("last_checked"), due=not week_ago < str(pr.get("last_checked") or "")[:10] <= today)
         sig.setdefault(st, []).append(row)
     leads = [r["lead_days"] for r in sig["confirmed"] if "lead_days" in r]
     decided = len(sig["confirmed"]) + len(sig["refuted"]) + len(sig["expired"])
@@ -1244,7 +1247,7 @@ def cmd_help(args):
         "node_shapes": {
             "Rule": "name = the lesson in a few words, text = the rule and why, props {origin, helpful, harmful}",
             "Thesis": "name, text = claim, props {claim, probability, resolves, status: open|resolved_true|resolved_false|withdrawn, origin: reader|editor, history: [{date, probability, why}]}",
-            "Signal": "name = the claim, text = what was seen where, props {published, kind, status: open|confirmed|refuted, confirmed_on, confirmed_by}",
+            "Signal": "name = the claim, text = what was seen where, props {published, kind, status: open|confirmed|refuted, confirmed_on, confirmed_by, last_checked}",
             "Source": "props {url, feed, kind, group, lang, cadence, status, last_read, failures, failed_on, stories} (fetch.py sources sets last_read, failures, failed_on; audit counts its articles of the last 30 days)",
             "Story": "name = headline, text = deck, props {date, issue, kicker, position}; edges CITES articles, ABOUT entities",
             "Issue": "name, props {number, date, kind: issue|week-ahead, url}; edges CONTAINS stories",
