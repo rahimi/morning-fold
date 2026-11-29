@@ -91,6 +91,17 @@ class Script(unittest.TestCase):
         open(bad, "w").write("Eine Geschichte mit 38 Prozent.")
         self.assertEqual(run("speak.py", "check", bad, "--lang", "de").returncode, 1)
 
+    def test_language_base_and_max_minutes(self):
+        self.assertEqual([speak.base_lang(x) for x in ("en-GB", "EN", "de_AT", "de")], ["en", "en", "de", "de"])
+        md = os.path.join(tempfile.mkdtemp(), "week.md")
+        self.addCleanup(__import__("shutil").rmtree, os.path.dirname(md), True)
+        open(md, "w").write("word " * 301)                          # 2 minutes x 150 words = 300
+        self.assertEqual(run("speak.py", "check", md, "--lang", "en-GB").returncode, 0)
+        r = run("speak.py", "check", md, "--lang", "en-GB", "--max-minutes", "2")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("2 minutes", r.stdout)
+        self.assertNotEqual(run("speak.py", "check", md, "--max-minutes", "0").returncode, 0)
+
     def test_help_prints_the_gpl_note(self):
         self.assertIn("GPL-3.0-or-later", run("speak.py", "--help").stderr)
 

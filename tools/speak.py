@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """The audio edition: a script written for the ear (AUDIO.md), spoken locally into one MP4.
 
-  python3 tools/speak.py check SCRIPT.md [--lang en|de]
+  python3 tools/speak.py check SCRIPT.md [--lang en|de] [--max-minutes N]
       Validates without speaking: length (audio_max_minutes), hints, brackets, digits left in, banned words;
       warns (exit 0) about IPA hint phonemes the voice lacks, when the audio extra is installed.
-  python3 tools/speak.py synth SCRIPT.md [--lang en|de] [--voice V] [--threads N] --out EPISODE.mp4
+  python3 tools/speak.py synth SCRIPT.md [--lang en|de] [--voice V] [--threads N] [--max-minutes N] --out EPISODE.mp4
       Speaks the script (after `check`), one sentence per call, into AAC in an MP4 (brand isom). Prints
       JSON {seconds, words, sentences, hints_applied, pronunciations_applied, model, voice, took_s}.
   python3 tools/speak.py sample [--lang en|de] [--voice V] --out DIR
@@ -13,7 +13,8 @@
       Status of the pinned voice models (model/TTS.json); --download fetches one language's files into
       $MORNING_FOLD_TTS_CACHE (default ~/.cache/morning-fold/tts/) and verifies every sha256.
 
---lang defaults to reader.md's language, --voice to audio_voice (else the language's default in TTS.json),
+--lang defaults to reader.md's language (its base: en-GB is en), --max-minutes to audio_max_minutes (the Sunday
+week-ahead passes 2), --voice to audio_voice (else the language's default in TTS.json),
 --threads to half the CPUs. Hints in a script: [text](de) German rules, [text](en) English sounds (also
 inside a German script), [text](/ipa/) exactly these phonemes. data/pronunciation.json {"term": "hint"}
 adds hints to unhinted text, longest term first, whole words only.
@@ -58,6 +59,11 @@ SAMPLE = {
           "[Northmark](en) will von jedem Versicherer wissen, welche Modelle Kunden berühren. Unsere Einschätzung "
           "folgt im ersten Thema.",
 }
+
+
+def base_lang(lang):
+    """reader.md's language -> the voice models' key: en-GB, EN, en_US -> en."""
+    return re.split(r"[-_]", str(lang or ""))[0].lower()
 
 
 def valid_hint(h):
@@ -328,11 +334,11 @@ def mux(samples, sr, out):
             os.remove(tmp)
 
 
-def speak(md, lang, voice, threads, out, deadline=None):
+def speak(md, lang, voice, threads, out, deadline=None, max_minutes=None):
     """check, then synthesize and mux; the JSON synth prints."""
     t0 = time.time()
     table = paths.load_json(os.path.join("data", "pronunciation.json"), {})
-    res = check(md, lang, paths.cfg("audio_max_minutes"), table)
+    res = check(md, lang, max_minutes or paths.cfg("audio_max_minutes"), table)
     if res["problems"]:
         print(json.dumps({**res, "ok": False}, ensure_ascii=False, indent=1))
         sys.exit(1)
@@ -352,13 +358,17 @@ def main(args):
         sys.exit(__doc__)
     opt = lambda k, d=None: args[args.index(k) + 1] if k in args and args.index(k) + 1 < len(args) else d
     cmd = args[0]
-    lang = opt("--lang") or paths.cfg("language")
+    lang = base_lang(opt("--lang") or paths.cfg("language"))
+    mins = opt("--max-minutes")
+    if mins is not None and not (mins.isdigit() and int(mins) >= 1):
+        sys.exit("--max-minutes must be a whole number of at least 1")
+    mins = int(mins) if mins else paths.cfg("audio_max_minutes")
     voice = opt("--voice") or paths.cfg("audio_voice") or SPEC["languages"].get(lang, {}).get("voice")
     threads = int(opt("--threads") or max(1, (os.cpu_count() or 2) // 2))
     if cmd == "check":
         if len(args) < 2:
             sys.exit(__doc__)
-        res = check(open(args[1], encoding="utf-8").read(), lang, paths.cfg("audio_max_minutes"),
+        res = check(open(args[1], encoding="utf-8").read(), lang, mins,
                     paths.load_json(os.path.join("data", "pronunciation.json"), {}))
         print(json.dumps({**res, "ok": not res["problems"]}, ensure_ascii=False, indent=1))
         sys.exit(1 if res["problems"] else 0)
@@ -384,7 +394,7 @@ def main(args):
         print(json.dumps(made, ensure_ascii=False, indent=1))
         return
     made = speak(open(args[1], encoding="utf-8").read(), lang, voice, threads, opt("--out"),
-                 time.time() + 60 * paths.cfg("audio_timeout_minutes"))
+                 time.time() + 60 * paths.cfg("audio_timeout_minutes"), mins)
     print(json.dumps(made, ensure_ascii=False, indent=1))
 
 if __name__ == "__main__":

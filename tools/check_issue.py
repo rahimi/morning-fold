@@ -200,7 +200,7 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     week = "--week" in args
     args = [a for a in args if a != "--week"]
-    if not args:
+    if not args or {"-h", "--help"} & set(args):
         sys.exit(__doc__)
     html = open(args[0], encoding="utf-8").read()
     problems, pages = (check_week if week else check)(html, args[1] if len(args) > 1 else None)

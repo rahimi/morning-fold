@@ -50,10 +50,30 @@ class Check(unittest.TestCase):
         self.assertTrue(any("no voice model for language 'fr'" in w for w in res["warnings"]))
         self.assertTrue(any("pronunciation.json is missing" in w for w in res["warnings"]))
 
+    def test_a_regional_language_has_its_voice(self):
+        home = tmp_home(self)
+        set_keys(home, language="en-GB")
+        self.assertFalse([w for w in check(home)[1]["warnings"] if "voice model" in w])
+
     def test_bad_pronunciation_hint(self):
         home = tmp_home(self)
         json.dump({"Corvane": "fr"}, open(os.path.join(home, "data", "pronunciation.json"), "w"))
         self.assertTrue(any("pronunciation.json" in p for p in check(home)[1]["problems"]))
+
+
+class Update(unittest.TestCase):
+    def test_none_is_no_instance_change(self):
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+        import instance
+        secs = ["## 0.3.2\n\n### What changes in your paper\n- x\n\n### Instance changes\n- None.\n",
+                "## 0.3.1\n\n### Instance changes\nNone\n", "## 0.3.0\n\n### What changes in your paper\n- y\n",
+                "## 0.4.0\n\n### Instance changes\n1. **Re-declare** the page.\n2. Pronunciation.\n"]
+        self.assertEqual(instance.instance_steps(secs[:3]), [])
+        self.assertEqual(instance.instance_steps(secs), ["1. **Re-declare** the page.\n2. Pronunciation."])
+        real = open(os.path.join(os.path.dirname(instance.__file__), "..", "CHANGELOG.md"), encoding="utf-8").read()
+        parts = [p for p in re.split(r"(?m)^(?=## )", real) if p.startswith("## 0.3")]
+        self.assertEqual(instance.instance_steps(parts), [])          # the shipped 0.3.x sections migrate nothing
 
 
 if __name__ == "__main__":

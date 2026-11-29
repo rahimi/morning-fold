@@ -104,6 +104,11 @@ class Issue(unittest.TestCase):
         for cls, hit in (("read", True), ("x read", True), ("read y", True), ("read-more", False), ("thread", False)):
             self.assertEqual(bool(check_issue.READ_RX.search(f'<div class="{cls}">')), hit, cls)
 
+    def test_check_issue_help_prints_usage(self):
+        r = run("check_issue.py", "--help")
+        self.assertIn("check_issue.py --week", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
     def test_question_rules(self):
         self.assertEqual(check_issue.question_problems([("q1", ["Yes", "No"])]), [])
         self.assertTrue(check_issue.question_problems([("q%d" % i, ["Yes"]) for i in range(4)]))

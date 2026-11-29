@@ -3,8 +3,8 @@
   CONTRACT: only the JSON block (script element with id "week") changes from week to week; its content is
   a FICTIONAL SAMPLE (marked "sample": true; drop that key). Keep the CSS, the script, the reply block between the
   REPLY markers and the audio block between the AUDIO markers as they are (tools/sync_snippets.py writes both; the
-  script moves the player into the header). Optional "questions": up to 3 {qid, text, options (up to 4; default
-  Yes and No)}, answered with one tap. Colours and fonts: the :root custom properties, overridable in the
+  script moves the player into the header). Optional "questions": up to 3 {qid (the Question's ledger slug), text, options
+  (up to 4; default Yes and No)}; the page adds the answer buttons. Colours and fonts: the :root custom properties, overridable in the
   instance's site/theme.css.
 -->
 <title>{{MASTHEAD}}</title>
@@ -214,7 +214,7 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
     },()=>{});
   }
 
-  // Questions in the letter: <ul class="ask"><li data-qid="q1" data-options="Yes|No">…</li></ul> -> answers/<edition>:<qid>
+  // Questions in the letter: <ul class="ask"><li data-qid="audio-keep" data-options="Yes|No">…</li></ul> -> answers/<edition>:<qid>
   document.querySelectorAll('ul.ask li[data-qid]').forEach(li=>{
     const question=li.textContent.trim(), opts=(li.dataset.options||'Yes|No').split('|').map(s=>s.trim()).filter(Boolean);
     choices(li, db.collection('answers').doc(`${edition}:${li.dataset.qid}`), opts.map(o=>[o,o]),
@@ -298,7 +298,7 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
     {"name": "Two large insurers report AI claims savings this year", "claim": "At least two of the ten largest insurers in the market publish a quantified saving from AI claims handling by 31 December 2026.", "p": 0.4, "history": [0.35, 0.4], "resolves": "2026-12-31", "why": "Sample: one insurer reported a figure this week."}
   ],
   "record": {"theses_resolved": 0, "signals_published": 0},
-  "questions": [{"qid": "q1", "text": "Keep the Sunday week-ahead?", "options": ["Yes", "No"]}],
+  "questions": [{"qid": "week-ahead-keep", "text": "Keep the Sunday week-ahead?", "options": ["Yes", "No"]}],
   "sources": [
     {"title": "Every source the edition used", "url": "#"}
   ]
