@@ -39,12 +39,13 @@ Three short rounds, one message each. Propose a default for every question, so "
 9. Name of the paper (default "The Morning Fold"), tone (plain, dry, opinionated?), and should "My read" give advice or stay analysis?
 10. **Engine problems**: "Send engine problems the paper finds to the engine's maintainer? Generic, leak-checked text only, to a server the maintainer runs." Propose yes: `engine_feedback: relay`; no: `off`.
 11. **Look**: tell them the paper starts in the default design and that you will show it in step 3a before anything is published. Ask now only whether they already have a colour or font in mind.
+12. **Audio**: "A spoken edition of each weekday issue, about eight minutes, plus two minutes on Sunday, made on the run's own machine and played from the page?" Propose yes when the language is English or German (`audio: on`, voice chosen in step 3b). For any other language there is no voice yet: say so and set `audio: off`.
 
 **Round 3: sources and forecasts**
-12. Sources you already trust or read: sites, newsletters with a web archive, regulators, company newsrooms, registers or databases.
-13. **Podcasts**, as their own question: which professional podcasts in your field are must-hears (group "trade": relevant episodes read in full), and which shows do you listen to anyway, on any topic (group "heard": only episodes touching your beats, for the "You heard it" column)?
-14. **Recommendations**: do you want me to search for feeds, sites and podcasts you haven't named? If yes, step 4 starts with that search and you pick from a shortlist.
-15. Two or three things you expect to happen in your field in the next 6 to 18 months (these become the first theses: named forecasts with a date and a probability).
+13. Sources you already trust or read: sites, newsletters with a web archive, regulators, company newsrooms, registers or databases.
+14. **Podcasts**, as their own question: which professional podcasts in your field are must-hears (group "trade": relevant episodes read in full), and which shows do you listen to anyway, on any topic (group "heard": only episodes touching your beats, for the "You heard it" column)?
+15. **Recommendations**: do you want me to search for feeds, sites and podcasts you haven't named? If yes, step 4 starts with that search and you pick from a shortlist.
+16. Two or three things you expect to happen in your field in the next 6 to 18 months (these become the first theses: named forecasts with a date and a probability).
 
 ## 2. Create the private instance
 The instance is a **sibling** of the engine checkout, never inside it: `cd` to the engine's parent folder (or wherever the user keeps code) first.
@@ -94,10 +95,16 @@ Use `engine/examples/instance/` (a fictional reader) as the **format** reference
 | `engine_feedback` | engine problems a run finds: `off` tells the reader only; `relay` sends them to the maintainer's relay (no login; generic, leak-checked text); `issue` files them on the engine's GitHub; `pr` also opens a pull request for small fixes (`issue` and `pr` need `gh` logged in; without it, use `relay`). Issues and pull requests are public: two gates check every text, but can't make it risk-free | off |
 | `feedback_relay` | the relay's URL (`relay/` in the engine) | the maintainer's |
 | `engine_updates` | engine releases the dreaming run installs: `auto` the newest release (major ones too), `rc` also release candidates, `off` none (`instance.py update`, see "Later: engine updates") | auto |
+| `audio`, `audio_voice` | the spoken edition (`on` or `off`, `engine/AUDIO.md`; English and German only); the voice, `""` = the language's default (`af_heart`, `martin`) | on, "" |
+| `audio_max_minutes`, `audio_keep_days`, `audio_timeout_minutes` | longest script; days an episode stays on the page; minutes after which synthesis is abandoned | 8, 14, 10 |
+| `tts_engine` | the speech backend in `speak.py` | kokoro |
+| `telemetry` | `on`: the page keeps one coarse reading record per edition (step 9); any other value: none | on |
+| `theses_board` | `moved`: the back page lists the theses that moved and one "Unchanged" line; `full`: every open thesis | moved |
+| `name_search_day`, `name_search_window_days` | the weekday the issue run searches the web for every watched name (`""` skips it); how many days back | Mon, 14 |
 
 Runs merge only `main` and branches named like the cloud's session branches (`claude/<name>-<suffix>`, `main-<suffix>`, the suffix six lower-case letters and digits) that change `runs/` or `graph/`; they delete such a branch once `main` holds it and its suffix has a digit. Any other branch is listed as skipped and never merged. Don't give your own branches such names.
 
-Values are `key: value` lines; lists and quoted strings are JSON (`issue_days: ["Mon", "Wed", "Fri"]`). `python3 engine/tools/instance.py check` validates all of it. The tools read `locale`, `timezone`, `quiet_window`, `profile`, `watch`, `regions`, the ranking keys, `podcast_budget_weekday` and the masthead/place/language (templates); the rest (story bar, issue size, schedule, `name`) is read by the editor from `graph.py brief`. Set `quiet_window` to the scheduled run's start time through `publish_by` plus 30 minutes (step 8).
+Values are `key: value` lines; lists and quoted strings are JSON (`issue_days: ["Mon", "Wed", "Fri"]`). `python3 engine/tools/instance.py check` validates all of it. The tools read `locale`, `timezone`, `quiet_window`, `profile`, `watch`, `regions`, the ranking keys, `podcast_budget_weekday`, the audio keys, `telemetry` and the masthead/place/language (templates); the rest (story bar, issue size, schedule, `name`) is read by the editor from `graph.py brief`. Set `quiet_window` to the scheduled run's start time through `publish_by` plus 30 minutes (step 8).
 
 ### 3a. Look and feel
 Show the user the default design before anything is published, and adapt it with them.
@@ -105,6 +112,13 @@ Show the user the default design before anything is published, and adapt it with
 2. Propose the default as it is, and say what can change: accent colour, paper and page colours, ink, and the display, body and mono fonts (any Google Font). The page has a light and a dark version; show both.
 3. For changes, write only the changed tokens to `site/theme.css` (token names: the template's `:root`; format: the example's `site/theme.css`, including its two dark-mode blocks; a font needs an `@import` of the web font at the top). Re-render and show again until they say it's right. The default with no theme.css is a fine answer.
 4. Changes to structure (sections, layout) are "Overriding templates" below; offer them only if the user asks.
+
+### 3b. The voice
+Only with `audio: on` (round 2).
+1. Install the audio extra: `python3 -m pip install -r engine/requirements-audio.txt`. Tell the user it installs phonemizer and the espeak-ng library, which are GPL-3.0-or-later, on this machine; the engine contains none of their code.
+2. `python3 engine/tools/speak.py models --download <language>` fetches the voice model (about 120 MB for English, 330 MB for German) into `~/.cache/morning-fold/tts/` and verifies its checksums. It is never committed to the instance.
+3. `python3 engine/tools/speak.py sample --out .work/voices` renders 20 seconds per voice offered for the paper's language (English three, German one). Play them (`afplay` on macOS, `xdg-open` on Linux), or send the files in a remote session. Write the user's pick as `audio_voice`; the default needs no entry.
+4. Ask for the two or three names on the watch list the voice is most likely to get wrong. Write them to `data/pronunciation.json`, one hint each (`de`, `en` or `/ipa/`, see `engine/AUDIO.md`, "Pronunciation"). Play them: write a sentence with each name to `.work/names.md`, run `python3 engine/tools/speak.py synth .work/names.md --out .work/names.mp4`, and play it. Adjust the hints until the user is happy. With no hard names, write `{}`.
 
 ## 4. Find and test sources
 **Recommendations first**, if the user asked for them (round 3): per beat, search with WebSearch for trade press, regulators' and associations' news pages, newsrooms of watched companies, research publishers and event calendars; for podcasts, `python3 engine/tools/fetch.py podcast-find "<topic>"` plus WebSearch. Present a shortlist grouped by beat: name, what it covers, how often it publishes, one recent headline or episode as evidence, feed yes/no. Only what the user picks goes in. Then add the sources they named themselves.
@@ -132,7 +146,7 @@ If the user wants the paper to start with a memory (people moves, deals, what wa
 
 ## 7. The first issue
 Run an issue by following `engine/RUN.md` ("The issue run") in this session, start to finish, so the user sees it work. Differences on the first run:
-- There is no artifact yet. Publish the checked page as a **new** artifact with the Artifact tool. The reply box needs the page to declare two capabilities: the database (for the `replies` collection, readable and writable by the owner only) and viewer identity (so only the owner sees the box). The declaration a working Morning Fold uses is `{"db": {"rules": [{"path": "", "read": "owner", "write": "owner"}]}, "user": {}}`; load the `artifact-capabilities` skill first and adjust if its current contract differs. Only this first publish passes `capabilities`; every later run publishes to the same URL without them, so the declaration is kept.
+- There is no artifact yet. Publish the checked page as a **new** artifact with the Artifact tool. The page needs three capabilities: the database (replies, answers, reactions, reading records and the audio docs, readable and writable by the owner only), viewer identity (so only the owner sees the box and the buttons) and assets (the audio episodes the run uploads). The declaration a working Morning Fold uses is `{"db":{"rules":[{"path":"","read":"owner","write":"owner"}]},"user":{},"assets":{}}`; load the `artifact-capabilities` skill first and adjust if its current contract differs. Only this first publish passes `capabilities`; every later run publishes to the same URL without them, so the declaration is kept.
 - Write the artifact's URL into `reader.md` as `artifact_url`, commit, push.
 - Show the user the page, the Reply box on the back page, and ask for their first reactions there.
 
@@ -147,16 +161,17 @@ Before starting, ask: is their Claude plan Pro, Max, Team or Enterprise? Cloud r
 
 **The user does, one step at a time:**
 1. **Give the cloud access to the private repository.** Easiest: ask them to type `/web-setup` in this Claude Code session (it hands their GitHub login to claude.ai). If that isn't available, open `https://github.com/apps/claude` for them (`open <url>`): Install (or Configure), choose their account, "Only select repositories", pick the instance repository, Save.
-2. **Create the cloud environment.** Open `https://claude.ai/code` for them. Then, one at a time: click the environment selector (the first control in the row under the message box) → "New environment"; name it "Morning Fold"; **Network access: Full**; **Setup script**: paste (it is on the clipboard); leave environment variables empty; click "Add environment". Ask them to confirm the name.
+2. **Create the cloud environment.** Open `https://claude.ai/code` for them. Then, one at a time: click the environment selector (the first control in the row under the message box) → "New environment"; name it "Morning Fold"; **Network access: Full**; **Setup script**: paste (it is on the clipboard); **Environment variables**: `FOLD_AUDIO=1` when `audio: on` (the setup script then installs the audio extra), otherwise leave them empty; click "Add environment". `FOLD_PRELOAD_TTS=<language>` also fetches the voice model in the setup script instead of in each run; add it only if the setup script still finishes within the environment's time limit. Ask them to confirm the name.
 3. **The phone (optional, the best experience).** The edition arrives as a notification and opens on the phone. Install the Claude app (App Store or Google Play), sign in with the **same account** as claude.ai, and **allow notifications** when the app asks. If they missed that prompt: phone Settings → Notifications → Claude → Allow.
 
 **Then you again:**
 4. **Create the scheduled task** with the `schedule` skill (`/schedule`), or the scheduled-task tools if this session has them. Repository: their instance. Environment: the one from step 2 (look its id up; never invent one). Prompt: `Follow engine/RUN.md.` Schedule: the cron prepared above. Turn push notifications on if they set up the phone. If a tool asks the user to approve, tell them in one line what they are approving.
-5. **Run it once now** (run-now), and explain the reply loop (step 9) while it works. Then `git pull` and read the run log in `runs/`. Check:
+5. **Run it once now** (run-now), and explain the page (step 9) while it works. Then `git pull` and read the run log in `runs/`. Check:
    - On the day of the first issue (step 7) the edition is already out, so this run only checks and writes `runs/<date>-check.json`; that is the log to read. To test publishing too, start it with a prompt that asks for a second edition, or wait for the first scheduled run.
    - `environment_cached` is true. False means the setup script didn't run or wasn't cached: in step 2, check that the script was pasted whole.
    - The engine was there. If `engine/` failed to clone (the cloud's git proxy serves only repositories attached to the task), add the engine repository as a second repository on the task, or rely on RUN.md's download fallback; then note which one worked.
    - No source failed for network reasons, and the page was published.
+   - With `audio: on` (on a weekday): the run log's `audio` has `seconds`, and the cover shows "Listen". `skipped_reason: "audio extra not installed"` means `FOLD_AUDIO=1` is missing from the environment's variables.
    - On the phone: a notification arrived, and the link opens the edition. If not: same account in the app? Notifications allowed in the phone's settings?
    Fix and run again until all of these hold. Then tell them: runs approve their own tool use; if a run ever stops to ask, the question is on the task's page at claude.ai/code.
 
@@ -166,22 +181,27 @@ with `CRON_TZ=<their timezone>` on the line above where the cron supports it (ot
 
 Install the dependencies on that computer once (step 0), and run the line once by hand before leaving it alone.
 
-## 9. Explain the reply loop to the user
-Every edition's back page has **Reply to the editor**. Whatever they type there (one line is enough) is stored with the page. The next run reads new replies first and acts on them: a preference becomes a lasting rule, a new interest goes into `reader.md`, a correction gets checked, a question gets answered in the next letter to the editor, and a thesis can be added, rephrased or dropped. Under each reply the page then shows one line saying what changed. Only the page's owner sees the box.
+## 9. Explain the page to the user
+- **Reply to the editor**, on every edition's back page. Whatever they type there (one line is enough) is stored with the page. The next run reads new replies first and acts on them: a preference becomes a lasting rule, a new interest goes into `reader.md`, a correction gets checked, a question gets answered in the next letter to the editor, and a thesis can be added, rephrased or dropped.
+- **Questions:** the letter asks at most three, each with buttons (Yes · No, or up to four fixed answers). One tap answers; a second tap on the same button takes it back. The paper never asks a question a third time.
+- **Reactions** under each story's My read: More like this · Less of this · Something's off. "Something's off" makes the next run re-check the story's claim and answer in the letter. More and Less are only counted; when three point the same way, the paper asks before it changes anything.
+- Under each reply, answer and reaction the page shows one line saying what changed. Only the page's owner sees the box and the buttons.
+- **Audio** (with `audio: on`): "▶ Listen · N min" on the cover once the episode is ready, usually a few minutes after the text. None on Saturday; on Sunday only when the week has at least two things to watch. Episodes are deleted after `audio_keep_days` (14).
+- **Reading telemetry** (with `telemetry: on`, the default): the page keeps one record per edition in its own database, readable only by the owner, with exactly these fields: `edition`, `kind`, `opened_at` and `last_open` (first and last open), `opens` (how often), `pages_seen` (which page ids), `reached_back_page`, `audio` (`started`, `finished`, and `seconds`, the furthest second played), `updated_at`. Nothing else: no time per page, no scroll positions, nothing about the device. It never changes what the paper prints; it only lets the paper ask, for example whether to keep the audio. `telemetry: off` (any value but `on`) stops it from the next edition on; records already stored stay in the page's database.
 
 ## Later: engine updates
 The instance runs the engine's latest release tag, never `main`. The dreaming run keeps it current (`engine_updates`): `instance.py update` moves `engine/` to the newest release, self-tests it with the new tools and returns to the previous commit on a failure; the run commits the pointer and tells the reader what changes. By hand, from the instance root:
 ```bash
 python3 engine/tools/instance.py update --check     # what would change: changelog and instance_changes
 python3 engine/tools/instance.py update             # needs_migration: make the instance_changes, then update --verify
-python3 engine/tools/sync_reply.py --instance       # only if the instance overrides whole templates in site/
+python3 engine/tools/sync_snippets.py --instance    # only if the instance overrides whole templates in site/
 git add engine && git commit -m "Engine <current> → <target>" && git push
 ```
 An instance whose engine predates releases (its `instance.py` has no `update`) takes its first release by hand: `git -C engine fetch --tags && git -C engine checkout <latest vX.Y.Z>`, then `instance.py check` and the commit above. To undo an update: `git revert --no-edit` that commit, then `git submodule update engine`; `update` then skips that release and takes the next newer one.
 
 ## Overriding templates
 - Colours and fonts: `site/theme.css` (tokens only). The tools pour it into the template's `fold-theme` slot.
-- Anything more: copy `engine/site/issue_template.html` (or the week template, or `reply_snippet.html`) into the instance's `site/` and edit it there. The instance file wins over the engine's, file by file (`python3 engine/tools/site.py which`). Keep the contract described at the top of each template: sample pages inside `<main>` marked `data-sample`, the REPLY markers, the theme slot. You then own that copy: engine improvements to the template no longer reach it until you merge them by hand.
+- Anything more: copy `engine/site/issue_template.html` (or the week template, `desk_snippet.html` or `audio_snippet.html`) into the instance's `site/` and edit it there. The instance file wins over the engine's, file by file (`python3 engine/tools/site.py which`). Keep the contract described at the top of each template: sample pages inside `<main>` marked `data-sample`, the REPLY and AUDIO markers, the theme slot. After editing a snippet, `python3 engine/tools/sync_snippets.py --instance` copies it into the instance's templates. You then own that copy: engine improvements to the template no longer reach it until you merge them by hand.
 
 ## Contributing to the engine
 Engine changes (a tool fix, a better method in RUN.md, a template improvement) go to the engine repository, never with content:
