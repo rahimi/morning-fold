@@ -1,7 +1,8 @@
 # The audio edition (tools/speak.py), optional: install only when reader.md has audio: on.
 # phonemizer and the espeak-ng library inside espeakng-loader are GPL-3.0-or-later; the engine contains none of
 # their code, but anyone redistributing an environment with these installed is bound by the GPL for those parts.
-# Keep in step with the FOLD_AUDIO block of tools/env_setup.sh. Also needs requirements.txt (numpy, onnxruntime, av).
+# Install with `python3 tools/speak.py install`: it reads these pins, adds numpy, onnxruntime and av from
+# requirements.txt, and installs kokoro-onnx without its Requires-Python check (it runs on 3.14).
 kokoro-onnx==0.6.1
 phonemizer>=3.4
 espeakng-loader>=0.2.4
