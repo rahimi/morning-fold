@@ -68,6 +68,21 @@ AUDIO_RX = re.compile(r"<!-- AUDIO:start -->.*?<!-- AUDIO:end -->", re.S)
 MAIN_RX = re.compile(r'<main\b[^>]*class="book"[^>]*>')
 
 
+def snippet_problem(html):
+    """A template that is neither old (no AUDIO pair and no desk block: a warning) nor complete (one AUDIO pair and
+    the desk block) is broken, in the engine or an instance override."""
+    a, b = html.count("<!-- AUDIO:start -->"), html.count("<!-- AUDIO:end -->")
+    desk = check_issue.DESK in html
+    if (a, b) not in ((0, 0), (1, 1)) or a and not AUDIO_RX.search(html):
+        return f"broken AUDIO markers ({a} start, {b} end; expected one pair, start first): run sync_snippets.py --instance"
+    if desk and not a:
+        return "the desk block (data-desk) is there but the AUDIO pair is not: run sync_snippets.py --instance"
+    if a and not desk:
+        return ("the AUDIO pair is there but the desk block (data-desk) is not: copy engine/site/desk_snippet.html "
+                "over an old site/desk_snippet.html, then run sync_snippets.py --instance")
+    return None
+
+
 def with_body(html, body):
     """Replaces everything inside the book with `body`: the REPLY placeholder in it becomes the template's reply block,
     the audio block goes after the cover's dateline, every story page gets its reaction bar."""
@@ -127,9 +142,13 @@ def main(args):
         return
     if len(args) < 2 or args[0] != "template" or args[1] not in NAMES:
         sys.exit(__doc__)
-    html = render(args[1])
-    if check_issue.is_old(html):      # the engine's own template must have both blocks; an instance override may lack them
-        if paths.site_file(NAMES[args[1]]) == os.path.join(paths.ENGINE, "site", NAMES[args[1]]):
+    html, src = render(args[1]), paths.site_file(NAMES[args[1]])
+    engine = src == os.path.join(paths.ENGINE, "site", NAMES[args[1]])
+    broken = snippet_problem(html)
+    if broken:
+        raise SystemExit(("the engine's own template: " if engine else src + ": ") + broken)
+    if check_issue.is_old(html):      # neither block: only an instance override from before 0.4.0 may build, with a warning
+        if engine:
             raise SystemExit("the engine's own template has no AUDIO/desk block (markers broken?): run tools/sync_snippets.py")
         sys.stderr.write("warning: " + check_issue.OLD + "\n")
     opt = lambda k: args[args.index(k) + 1] if k in args else None

@@ -2,7 +2,8 @@
 """The audio edition: a script written for the ear (AUDIO.md), spoken locally into one MP4.
 
   python3 tools/speak.py check SCRIPT.md [--lang en|de]
-      Validates without speaking: length (audio_max_minutes), hints, brackets, digits left in, banned words.
+      Validates without speaking: length (audio_max_minutes), hints, brackets, digits left in, banned words;
+      warns (exit 0) about IPA hint phonemes the voice lacks, when the audio extra is installed.
   python3 tools/speak.py synth SCRIPT.md [--lang en|de] [--voice V] [--threads N] --out EPISODE.mp4
       Speaks the script (after `check`), one sentence per call, into AAC in an MP4 (brand isom). Prints
       JSON {seconds, words, sentences, hints_applied, pronunciations_applied, model, voice, took_s}.
@@ -61,6 +62,17 @@ SAMPLE = {
 
 def valid_hint(h):
     return h in ESPEAK or len(h) > 2 and h[0] == h[-1] == "/"
+
+
+def kokoro_vocab():
+    """The phonemes the voice can say: kokoro-onnx's own config.json, read without importing the extra (a model may
+    carry its own vocab; this is the package's). None when the extra is not installed."""
+    spec = importlib.util.find_spec("kokoro_onnx")
+    try:
+        loc = list(spec.submodule_search_locations or []) if spec else []
+        return set(json.load(open(os.path.join(loc[0], "config.json"), encoding="utf-8"))["vocab"]) if loc else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def missing_extra():
@@ -127,9 +139,10 @@ def prepared(md, table):
     return [p for p, _ in done], sum(n for _, n in done)
 
 
-def check(md, lang, max_minutes, table=None):
-    """Problems that stop synthesis, plus counts. The pronunciation list is applied first, so a listed name with
-    digits in it is no problem: text inside hints is never checked for digits."""
+def check(md, lang, max_minutes, table=None, vocab=False):
+    """Problems that stop synthesis, warnings that don't, plus counts. The pronunciation list is applied first, so a
+    listed name with digits in it is no problem: text inside hints is never checked for digits. vocab: the voice's
+    phonemes (default: kokoro_vocab(); None skips the IPA warning)."""
     hints = [m for p in paragraphs(md) for m in HINT.finditer(p)]
     pars, applied = prepared(md, table or {})
     talk = [spoken(p) for p in pars]
@@ -157,15 +170,27 @@ def check(md, lang, max_minutes, table=None):
         for w in BANNED.get(lang, []):
             if re.search(r"(?<!\w)" + re.escape(w) + r"(?!\w)", t, re.I):
                 problems.append(f"banned word {w!r} (AUDIO.md, Register)")
+    vocab = kokoro_vocab() if vocab is False else vocab
+    warnings = []
+    for m in (m for p in pars for m in HINT.finditer(p) if m.group(2).startswith("/")) if vocab else ():
+        lost = sorted(set(clean_marks(m.group(2).strip("/"))) - set(vocab) - {" "})
+        w = f"IPA hint on {m.group(1)!r}: the voice has no {' '.join(lost)} and drops it; use phonemes it has"
+        if lost and w not in warnings:
+            warnings.append(w)
     return {"words": words, "max_words": limit, "paragraphs": len(pars),
             "sentences": sum(len(sentences(p, lang)) for p in pars), "hints_applied": len(hints),
-            "pronunciations_applied": applied, "problems": problems}
+            "pronunciations_applied": applied, "problems": problems, "warnings": warnings}
+
+
+def clean_marks(ph):
+    """espeak's switch flags stripped, ʏ -> y (Kokoro has no ʏ): what clean() does before it filters by the vocab."""
+    return MARK.sub("", ph).replace("ʏ", "y")
 
 
 def clean(ph, vocab):
     """espeak output -> what the model can say: switch flags stripped, ʏ -> y (Kokoro has no ʏ), then the vocab
     filter. The order matters: filtering first silently drops every short ü."""
-    ph = MARK.sub("", ph).replace("ʏ", "y")
+    ph = clean_marks(ph)
     return re.sub(r"\s+", " ", "".join(c for c in ph if c in vocab)).strip()
 
 

@@ -62,6 +62,18 @@ class Script(unittest.TestCase):
         self.assertEqual(speak.clean("ʁˈʏk", vocab), "ʁˈyk")         # filtering first would give ʁˈk
         self.assertEqual(speak.clean("(en)kˈyk(de) ʁ", vocab), "kˈyk ʁ")
 
+    def test_check_warns_about_ipa_the_voice_lacks(self):
+        md = "Die [Corvane](/kˈɔːɹveɪn/) und [Rück](/ʁˈʏk/) und [Ojo](/oʘo/) mit Solberg."
+        res = speak.check(md, "de", 8, {"Solberg": "/sˈɔlbɛɐ̯k/"}, vocab=set("kˈɔːɹveɪnʁyoslbɛɐ "))
+        self.assertEqual(res["problems"], [])                         # a warning, never a refusal
+        self.assertEqual(len(res["warnings"]), 2, res["warnings"])     # ʘ, and the list's ̯ ; ʏ becomes y: no warning
+        self.assertIn("ʘ", " ".join(res["warnings"]))
+        self.assertIn("'Solberg'", " ".join(res["warnings"]))
+        self.assertEqual(speak.check(md, "de", 8, vocab=None)["warnings"], [])            # no extra: skipped
+        with mock.patch.object(speak.importlib.util, "find_spec", return_value=None):
+            self.assertIsNone(speak.kokoro_vocab())
+            self.assertEqual(speak.check(md, "de", 8)["warnings"], [])
+
     def test_phonemes_route_hints(self):
         calls = []
         g2p = lambda t, l: calls.append((t.strip(), l)) or "a"

@@ -67,6 +67,20 @@ class Issue(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("engine's own template", r.stderr)
 
+    def test_a_half_migrated_override_fails_the_build(self):
+        tpl = open(os.path.join(ENGINE, "site", "issue_template.html"), encoding="utf-8").read()
+        old = open(os.path.join(FIXTURES, "issue_template_0.3.html"), encoding="utf-8").read()
+        audio = re.search(r"<!-- AUDIO:start -->.*?<!-- AUDIO:end -->", tpl, re.S).group(0)
+        for broken, why in ((tpl.replace("<!-- AUDIO:end -->", "", 1), "broken AUDIO markers"),
+                            (tpl.replace(audio, ""), "AUDIO pair is not"),
+                            (old.replace("</main>", audio + "\n</main>", 1), "desk block (data-desk) is not")):
+            home = tmp_home(self)
+            open(os.path.join(home, "site", "issue_template.html"), "w", encoding="utf-8").write(broken)
+            r = run("site.py", "template", "issue", home=home)
+            self.assertNotEqual(r.returncode, 0, why)
+            self.assertIn(why, r.stderr)
+            self.assertIn("issue_template.html", r.stderr)
+
     def test_half_an_audio_pair_fails_the_check(self):
         r, html = self.build(open(os.path.join(FIXTURES, "pages.html"), encoding="utf-8").read())
         self.assertTrue(check_issue.marker_problems(html.replace("<!-- AUDIO:end -->", "")))
