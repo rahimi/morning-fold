@@ -13,7 +13,8 @@ the audio keeps what a listener on the way to work needs and leaves the rest on 
   issue day; the dreaming run makes none.
 - Sunday (`week_ahead_day`): the week-ahead audio, about two minutes. **Skip it when fewer than two watch items
   carry a real signal** (a non-empty `signal` that says what would count); the page then shows no player.
-- Only with `audio: on` and a voice model for reader.md's `language` (`model/TTS.json`: English and German).
+- Only with `audio: on`, a voice model for the base of reader.md's `language` (`en-GB` is `en`; `model/TTS.json`:
+  English and German) and the audio extra installed. RUN.md step 7a checks all of it before a script is written.
 - The text edition never waits for the audio. When the script fails `check`, synthesis fails, or it runs past
   `audio_timeout_minutes`, there is no audio that day (RUN.md says what to log and when to tell the reader).
 
@@ -94,6 +95,7 @@ setup with the two or three hardest names on the watch list. A fictional sample:
 ```bash
 python3 engine/tools/speak.py check .work/audio-script.md               # length, hints, digits, register
 python3 engine/tools/speak.py synth .work/audio-script.md --out .work/audio-<date>.mp4
+# Sunday: add --max-minutes 2 to both
 ```
 
 `synth` checks first, then speaks one sentence at a time (a short pause between sentences, a longer one between
