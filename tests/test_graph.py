@@ -31,6 +31,8 @@ class Graph(unittest.TestCase):
         row = run_json("graph.py", "watchlist", home=home)[0]
         self.assertEqual((row["name_searched"], row["name_search_hits"]), ("2026-03-02", 3))
         self.assertIn("error", run_json("graph.py", "searched", "Brightwater Re", home=home))
+        self.assertIn("error", run_json("graph.py", "searched", "Claimwise", "--hits", "many", home=home))
+        self.assertIn("error", run_json("graph.py", "searched", "Claimwise", "--date", home=home))
 
     def test_brief_questions_answers_reactions(self):
         home = tmp_home(self)

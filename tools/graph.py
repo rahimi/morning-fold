@@ -1157,13 +1157,16 @@ def cmd_searched(args):
     i = resolve(nodes, args[0])
     if not i:
         return out({"error": "not found; a watch name the graph lacks needs its node first (upsert)"})
-    d = args[args.index("--date") + 1] if "--date" in args else now()[:10]
+    val = lambda k: args[args.index(k) + 1] if args.index(k) + 1 < len(args) else ""
+    d = val("--date") if "--date" in args else now()[:10]
     if not re.fullmatch(r"\d{4}-\d\d-\d\d", d):
         return out({"error": "--date must be YYYY-MM-DD"})
+    if "--hits" in args and not val("--hits").isdigit():
+        return out({"error": "--hits must be a whole number"})
     pr = nodes[i].setdefault("props", {})
     pr["name_searched"] = d
     if "--hits" in args:
-        pr["name_search_hits"] = int(args[args.index("--hits") + 1])
+        pr["name_search_hits"] = int(val("--hits"))
     nodes[i]["updated"] = now()
     save(nodes, edges)
     out({"id": i, "name_searched": d, "name_search_hits": pr.get("name_search_hits")})
