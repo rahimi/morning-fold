@@ -67,7 +67,7 @@ Nobody is awake to approve anything, so never use the WebFetch tool:
 - WebSearch (mode "extended" for fresh or niche news) is always available for searching beyond the registry. A good recurring site becomes a new `Source` with status "candidate" (and an entry in `sources.json`, so a rebuilt graph keeps it).
 
 ## Podcasts
-Podcasts are `Source` nodes with `props.kind` "podcast". `fetch.py sources` reads their feeds with the other sources and lists unread episodes of the last three weeks with duration and whether the publisher provides a transcript: trade episodes under `podcasts` (ranked like articles), heard episodes apart under `heard` (never in `top`). There are two groups (`props.group`):
+Podcasts are `Source` nodes with `props.kind` "podcast". `fetch.py sources` reads their feeds with the other sources and lists unread episodes of the last three weeks with duration and whether the publisher provides a transcript: trade episodes under `podcasts` (ranked like articles), heard episodes apart under `heard` (never in `top`). On dreaming and week-ahead days use `sources --peek`: it lists the same but leaves the undated-link baseline for the next issue run. There are two groups (`props.group`):
 - **trade**: the beats' professional podcasts. Read relevant episodes in full, like articles; skip off-topic series.
 - **heard**: shows the reader listens to anyway. Take only episodes whose title or show notes touch a beat, an open thesis or a watched company or person; typically none to two a week. They feed **You heard it** (see the issue run), rarely a story. Never politics unless a beat is politics.
 

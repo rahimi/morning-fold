@@ -3,7 +3,7 @@
 
 Needs network access in the task's cloud environment ("Full", or "Custom" with these domains).
 
-  python3 tools/fetch.py sources [--due] [--status active,seed,candidate] [--top 30] [--no-baseline]
+  python3 tools/fetch.py sources [--due] [--status active,seed,candidate] [--top 30] [--no-baseline] [--peek]
       Fetches every matching Source in parallel (RSS/Atom feed when there is one, else the listing page),
       drops items already in the graph, folds near-copies of the same story across sites into one item,
       scores every item for relevance to this reader (embeddings against the beats, open theses and known
@@ -12,6 +12,7 @@ Needs network access in the task's cloud environment ("Full", or "Custom" with t
       not news: they are listed under `upcoming`, not ranked. Episodes of the reader's own shows (podcast group heard)
       are ranked among themselves under `heard`, never in `top`. --no-baseline: a source read for the first time
       keeps its undated links as today's news instead of setting them aside as backlog (first issue only).
+      --peek: reads and lists the same, but leaves data/first_seen.json as it is (runs that publish no issue).
       Each Source read gets last_read (today) and failures (days failed in a row, 0 on success) in the graph.
 
   python3 tools/fetch.py article <url> [<url> ...]
@@ -505,7 +506,8 @@ def cmd_sources(args):
                 res["undated_backlog_dropped"] = dropped
             if baseline and dropped:
                 res["baseline"] = True
-    save_first_seen(fs, today)
+    if "--peek" not in args:      # undated links seen on a day without an issue stay news for the next issue
+        save_first_seen(fs, today)
     outage = bool(results) and not any(r["ok"] for r in results)     # nothing read at all: our network, not the sources
     import fcntl
     if results:                # sources were read, so graph/ exists; graph.py's write lock: reporters may be writing
@@ -986,7 +988,7 @@ def cmd_podcast_find(args):
 
 
 if __name__ == "__main__":
-    cmds = {"sources": (cmd_sources, "--due --status --top --no-baseline"), "article": (cmd_article, ""),
+    cmds = {"sources": (cmd_sources, "--due --status --top --no-baseline --peek"), "article": (cmd_article, ""),
             "transcribe": (cmd_transcribe, "--budget-minutes"), "events": (cmd_events, ""), "check": (cmd_check, ""),
             "rank": (cmd_rank, "--top"), "podcast-find": (cmd_podcast_find, "--limit")}
     c, args = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
