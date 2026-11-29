@@ -1,0 +1,83 @@
+"""tools/speak.py: the script's pure functions without a model; with FOLD_TEST_MODELS=1 one real sentence per language."""
+import os
+import sys
+import tempfile
+import unittest
+
+from common import ENGINE, MODELS, run, tmp_home
+
+sys.path.insert(0, os.path.join(ENGINE, "tools"))
+import speak  # noqa: E402
+
+
+class Script(unittest.TestCase):
+    def test_paragraphs_drop_markup_and_split_headings(self):
+        self.assertEqual(speak.paragraphs("# Thema eins\nDer **erste** Satz.\nNoch einer.\n\n- Punkt"),
+                         ["Thema eins", "Der erste Satz. Noch einer.", "Punkt"])
+
+    def test_sentences_keep_german_abbreviations_and_hints(self):
+        s = speak.sentences("Das gilt z. B. für Dr. Ada Brant. Sie sagt [St. Gallen Re](en) zu. Gut!", "de")
+        self.assertEqual(s, ["Das gilt z. B. für Dr. Ada Brant.", "Sie sagt [St. Gallen Re](en) zu.", "Gut!"])
+
+    def test_pronunciation_longest_first_whole_words_not_inside_hints(self):
+        table = {"Corvane": "en", "Corvane Insurance": "/kˈɔːɹveɪn/", "Solberg": "de"}
+        text, n = speak.pronounce("Corvane Insurance and Corvanes, not [Solberg](en), but Solberg.", table)
+        self.assertEqual(text, "[Corvane Insurance](/kˈɔːɹveɪn/) and Corvanes, not [Solberg](en), but [Solberg](de).")
+        self.assertEqual(n, 2)
+
+    def test_check_finds_each_problem(self):
+        md = "Die [Halcyon](fr) meldet 38 Prozent im Jahr 2026. Meine Lesart: [kaputt.\n\nEine Geschichte."
+        probs = " | ".join(speak.check(md, "de", 8)["problems"])
+        for want in ("unknown hint (fr)", "unbalanced", "'38'", "Meine Lesart", "Geschichte"):
+            self.assertIn(want, probs)
+        self.assertNotIn("'2026'", probs)                            # years stay
+
+    def test_check_refuses_a_long_script(self):
+        res = speak.check("wort " * 1041, "de", 8)                  # 8 minutes x 130 words
+        self.assertTrue(any("1041 words, the limit is 1040" in p for p in res["problems"]))
+        self.assertFalse(speak.check("word " * 1200, "en", 8)["problems"])
+
+    def test_clean_maps_short_u_umlaut_before_the_vocab_filter(self):
+        vocab = set("ʁyk ˈ")                                          # like Kokoro's: y is in it, ʏ is not
+        self.assertEqual(speak.clean("ʁˈʏk", vocab), "ʁˈyk")         # filtering first would give ʁˈk
+        self.assertEqual(speak.clean("(en)kˈyk(de) ʁ", vocab), "kˈyk ʁ")
+
+    def test_phonemes_route_hints(self):
+        calls = []
+        g2p = lambda t, l: calls.append((t.strip(), l)) or "a"
+        speak.phonemes("Die [Halcyon](en) und [Rück](de) mit [x](/ʁyk/).", "de", set("aʁyk "), g2p)
+        self.assertIn(("Halcyon", "en-us"), calls)                    # variant B: (en) is English sounds
+        self.assertIn(("Rück", "de"), calls)
+        self.assertNotIn(("x", "de"), calls)                          # IPA passes through
+
+    def test_cli_check_on_the_sample_scripts(self):
+        for lang in ("en", "de"):
+            r = run("speak.py", "check", os.path.join(ENGINE, "examples", "audio", f"script-{lang}.md"), "--lang", lang)
+            self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_help_prints_the_gpl_note(self):
+        self.assertIn("GPL-3.0-or-later", run("speak.py", "--help").stderr)
+
+
+@unittest.skipUnless(MODELS, "FOLD_TEST_MODELS=1 runs the voice models")
+class Models(unittest.TestCase):
+    def test_rueck_has_y(self):
+        from kokoro_onnx.config import DEFAULT_VOCAB
+        speak.paths.WORK = tempfile.mkdtemp()          # a long espeak path gets its symlink here, not in the checkout
+        self.addCleanup(__import__("shutil").rmtree, speak.paths.WORK, True)
+        self.assertIn("y", speak.phonemes("Hannover Rück", "de", DEFAULT_VOCAB, speak.g2p))
+
+    def test_one_sentence_per_language(self):
+        home = tmp_home(self)
+        for lang, text in (("en", "Halcyon Mutual settles glass claims."), ("de", "Die Rück meldet fünf Abschlüsse.")):
+            md, out = os.path.join(home, f"s-{lang}.md"), os.path.join(home, f"s-{lang}.mp4")
+            open(md, "w", encoding="utf-8").write(text)
+            r = run("speak.py", "synth", md, "--lang", lang, "--out", out, home=home)
+            self.assertEqual(r.returncode, 0, r.stderr[-800:])
+            import json
+            self.assertGreater(json.loads(r.stdout)["seconds"], 0)
+            self.assertIn(b"ftypisom", open(out, "rb").read(32))
+
+
+if __name__ == "__main__":
+    unittest.main()

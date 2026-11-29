@@ -1,0 +1,68 @@
+"""site.py builds an issue from a pages file; check_issue.py accepts it and refuses broken ones."""
+import json
+import os
+import re
+import sys
+import unittest
+
+from common import ENGINE, FIXTURES, run, tmp_home
+
+sys.path.insert(0, os.path.join(ENGINE, "tools"))
+import check_issue  # noqa: E402
+
+
+class Issue(unittest.TestCase):
+    def build(self, pages):
+        home = tmp_home(self)
+        src, out = os.path.join(home, "pages.html"), os.path.join(home, "issue.html")
+        open(src, "w", encoding="utf-8").write(pages)
+        r = run("site.py", "template", "issue", "--body", src, "--date", "2026-03-04", "--out", out, home=home)
+        return r, (open(out, encoding="utf-8").read() if r.returncode == 0 else "")
+
+    def test_fixture_builds_and_passes(self):
+        r, html = self.build(open(os.path.join(FIXTURES, "pages.html"), encoding="utf-8").read())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for tag, chunk in check_issue.pages_of(html):
+            self.assertEqual(len(check_issue.REACT_RX.findall(chunk)), 1 if check_issue.READ_RX.search(chunk) else 0, tag)
+        for m in ("REPLY", "AUDIO"):
+            self.assertEqual(html.count(f"<!-- {m}:start -->"), 1)
+        cover = check_issue.pages_of(html)[0][1]
+        self.assertLess(cover.index('class="dateline"'), cover.index("<!-- AUDIO:start -->"))
+        self.assertIn('<meta name="fold:telemetry" content="on">', html)
+        self.assertEqual(check_issue.check(html, "2026-03-04")[0], [])
+
+    def test_duplicate_qid_is_refused(self):
+        pages = open(os.path.join(FIXTURES, "pages.html"), encoding="utf-8").read().replace('data-qid="q2"', 'data-qid="q1"')
+        r, _ = self.build(pages)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("unique", r.stderr)
+
+    def test_question_rules(self):
+        self.assertEqual(check_issue.question_problems([("q1", ["Yes", "No"])]), [])
+        self.assertTrue(check_issue.question_problems([("q%d" % i, ["Yes"]) for i in range(4)]))
+        self.assertTrue(check_issue.question_problems([("q1", list("abcde"))]))
+        self.assertTrue(check_issue.question_problems([("", ["Yes"])]))
+
+    def test_story_page_without_a_bar_fails_the_check(self):
+        r, html = self.build(open(os.path.join(FIXTURES, "pages.html"), encoding="utf-8").read())
+        broken = re.sub(r'<div class="react"[^>]*></div>', "", html)
+        self.assertTrue(any("reaction bars" in p for p in check_issue.check(broken, "2026-03-04")[0]))
+
+
+class Week(unittest.TestCase):
+    def test_week_page_with_questions_passes(self):
+        home = tmp_home(self)
+        tpl = run("site.py", "template", "week", home=home, check=True).stdout
+        w = json.loads(re.search(r'<script type="application/json" id="week">(.*?)</script>', tpl, re.S).group(1))
+        w.pop("sample")
+        src, out = os.path.join(home, "week.json"), os.path.join(home, "week.html")
+        json.dump(w, open(src, "w", encoding="utf-8"))
+        run("site.py", "template", "week", "--json", src, "--date", "2026-03-01", "--out", out, home=home, check=True)
+        self.assertEqual(check_issue.check_week(open(out, encoding="utf-8").read(), "2026-03-01")[0], [])
+        w["questions"] = [{"qid": "q%d" % i, "text": "?"} for i in range(4)]
+        json.dump(w, open(src, "w", encoding="utf-8"))
+        run("site.py", "template", "week", "--json", src, "--date", "2026-03-01", "--out", out, home=home, check=True)
+        self.assertTrue(any("at most 3" in p for p in check_issue.check_week(open(out, encoding="utf-8").read())[0]))
+
+if __name__ == "__main__":
+    unittest.main()

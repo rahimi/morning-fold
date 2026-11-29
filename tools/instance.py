@@ -30,7 +30,7 @@
       tag (a development commit) stays where it is. Prints JSON: current and target version, update (true/false),
       changelog (the CHANGELOG.md sections in between) and instance_changes (their "Instance changes" steps).
       --check: only reports. Otherwise checks the target out and self-tests it with the new tools (instance.py
-      check, graph.py brief, fetch.py --help, site.py template issue): on a failure it checks the previous
+      check, graph.py brief, fetch.py --help, site.py template issue, the engine's tests/): on a failure it checks the previous
       commit out again and exits 1 with the failures. When instance_changes are listed it stops after the
       checkout with needs_migration: make those changes in the instance, then run update --verify, which
       self-tests and on a failure returns to the previous commit (undo your changes then: git checkout -- <files>).
@@ -411,9 +411,10 @@ def report(res, code=0):
 
 def self_test(prev, res):
     failures = []
-    for c in (["instance.py", "check"], ["graph.py", "brief"], ["fetch.py", "--help"], ["site.py", "template", "issue"]):
-        r = subprocess.run([sys.executable, os.path.join(paths.ENGINE, "tools", c[0]), *c[1:]], cwd=paths.HOME,
-                           capture_output=True, text=True)
+    for c in (["instance.py", "check"], ["graph.py", "brief"], ["fetch.py", "--help"], ["site.py", "template", "issue"],
+              ["-m", "unittest", "discover", "-s", os.path.join(paths.ENGINE, "tests")]):     # the engine's own tests
+        r = subprocess.run([sys.executable, *(c if c[0] == "-m" else [os.path.join(paths.ENGINE, "tools", c[0]), *c[1:]])],
+                           cwd=paths.HOME, capture_output=True, text=True)
         if r.returncode:
             failures.append({"run": " ".join(c), "exit": r.returncode, "output": (r.stdout + r.stderr)[-1500:]})
     if failures:

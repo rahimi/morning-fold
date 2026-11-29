@@ -1,0 +1,23 @@
+{
+ "number": 2,
+ "date": "2026-03-04",
+ "kind": "issue",
+ "note": "FICTIONAL example: the issue record with letter questions and the folded thesis board (0.4.0).",
+ "stories": [
+  {"kicker": "People moves · Claims", "headline": "Corvane names a claims chief from Claimwise",
+   "deck": "The insurer hires its vendor's head of delivery to run claims operations.",
+   "body": ["Corvane Insurance Group hired Claimwise's head of delivery, Tomas Ferreira, to run claims operations."],
+   "my_read": "An insurer hiring from its vendor usually means the vendor's product is staying.",
+   "sources": ["https://example.com/policy-desk/corvane-claims-chief"],
+   "score": {"impact": 2, "novelty": 3, "origins": 2, "depth": 1, "total": 8}}
+ ],
+ "in_brief": [],
+ "theses": [
+  {"name": "Two large insurers report AI claims savings this year", "p": 0.35, "move": "→", "moved": false},
+  {"name": "The supervisor requires an AI model inventory", "p": 0.5, "move": "→", "moved": false}
+ ],
+ "heard": [],
+ "letter": {"text": "Nothing moved on the board today, so it shows as one line.",
+            "questions": [{"qid": "q1", "text": "Was the people-moves story worth a full page?", "options": ["Yes", "No"]},
+                          {"qid": "q2", "text": "When should the paper search every watched name?", "options": ["Mondays", "Fridays", "Never"]}]}
+}
