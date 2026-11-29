@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import unittest
 
@@ -54,6 +55,32 @@ class Issue(unittest.TestCase):
         c = run("check_issue.py", out, "2026-03-04", home=home)
         self.assertEqual(c.returncode, 0, c.stdout)
         self.assertIn("sync_snippets.py --instance", c.stderr)
+
+    def test_a_broken_engine_template_fails_loudly(self):
+        eng = os.path.join(tmp_home(self) + "-engine")
+        for d in ("tools", "site", "model"):
+            shutil.copytree(os.path.join(ENGINE, d), os.path.join(eng, d), ignore=shutil.ignore_patterns("*.onnx*", "__pycache__"))
+        tpl = os.path.join(eng, "site", "issue_template.html")
+        open(tpl, "w", encoding="utf-8").write(open(tpl, encoding="utf-8").read().replace("<!-- AUDIO:start -->", "<!-- AUDIO:strat -->"))
+        r = subprocess.run([sys.executable, os.path.join(eng, "tools", "site.py"), "template", "issue"], capture_output=True,
+                           text=True, env={**os.environ, "MORNING_FOLD_HOME": os.path.join(os.path.dirname(eng), "instance")})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("engine's own template", r.stderr)
+
+    def test_half_an_audio_pair_fails_the_check(self):
+        r, html = self.build(open(os.path.join(FIXTURES, "pages.html"), encoding="utf-8").read())
+        self.assertTrue(check_issue.marker_problems(html.replace("<!-- AUDIO:end -->", "")))
+        self.assertEqual(check_issue.marker_problems(html), [])
+
+    def test_bars_survive_a_css_whitespace_change_in_an_override(self):
+        home = tmp_home(self)
+        tpl = open(os.path.join(ENGINE, "site", "issue_template.html"), encoding="utf-8").read().replace(".desk-opts{", ".desk-opts {")
+        open(os.path.join(home, "site", "issue_template.html"), "w", encoding="utf-8").write(tpl)
+        src, out = os.path.join(home, "pages.html"), os.path.join(home, "issue.html")
+        shutil.copy(os.path.join(FIXTURES, "pages.html"), src)
+        r = run("site.py", "template", "issue", "--body", src, "--date", "2026-03-04", "--out", out, home=home, check=True)
+        self.assertNotIn("warning", r.stderr)
+        self.assertEqual(open(out, encoding="utf-8").read().count('<div class="react"'), 1)
 
     def test_snippet_records_reading_only_when_the_page_says_on(self):
         desk = open(os.path.join(ENGINE, "site", "desk_snippet.html"), encoding="utf-8").read()

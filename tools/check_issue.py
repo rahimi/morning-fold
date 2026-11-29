@@ -23,22 +23,22 @@ WATCH = {"main", "section", "div", "ul", "ol", "li", "nav", "p"}
 
 PAGE_RX = re.compile(r'<section\b[^>]*\bclass="[^"]*\bpage\b[^"]*"[^>]*>')
 READ_RX = re.compile(r'class="(?:[^"]*\s)?read(?:\s[^"]*)?"')      # the class token read, not read-more
-DESK = ".desk-opts{"     # in the 0.4.0 desk snippet's CSS: the reply block also wires reactions and questions
-OLD = ("this page comes from a template override older than 0.4.0 (no audio block or no reactions): "
-       "run sync_snippets.py --instance to get reactions and audio")
+DESK = "data-desk"       # on the desk snippet's reply section: the reply block also wires reactions and questions
+OLD = "this template has no AUDIO/desk block: run sync_snippets.py --instance to get reactions and audio"
 
 
 def is_old(html):
-    return "<!-- AUDIO:start -->" not in html or DESK not in html
+    return not re.search(r"<!-- AUDIO:start -->.*?<!-- AUDIO:end -->", html, re.S) or DESK not in html
 
 
 def marker_problems(html):
-    """REPLY markers exactly once; AUDIO markers exactly once, or absent in a page from an old override (a warning)."""
+    """One REPLY marker pair; one AUDIO pair, or none in a page from an instance override without it (a warning).
+    A half pair is always a problem."""
     p = []
     for mk in ("REPLY", "AUDIO"):
-        for m in ("<!-- %s:start -->" % mk, "<!-- %s:end -->" % mk):
-            if html.count(m) != 1 and not (mk == "AUDIO" and html.count(m) == 0):
-                p.append("%s appears %d times, expected once" % (m, html.count(m)))
+        a, b = html.count("<!-- %s:start -->" % mk), html.count("<!-- %s:end -->" % mk)
+        if (a, b) != (1, 1) and not (mk == "AUDIO" and (a, b) == (0, 0)):
+            p.append("%s markers: %d start, %d end; expected one pair" % (mk, a, b))
     return p
 REACT_RX = re.compile(r'<div class="react"')
 

@@ -240,7 +240,7 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
 .desk-opts button[aria-pressed="true"]{color:var(--page);background:var(--accent);border-color:var(--accent)}
 .desk-opts button:disabled{opacity:.45;cursor:default}
 </style>
-<section class="reply" id="reply" hidden aria-label="Reply to the editor">
+<section class="reply" id="reply" data-desk hidden aria-label="Reply to the editor">
   <label for="reply-text">Reply to the editor</label>
   <textarea id="reply-text" rows="3" placeholder="One line is enough. Tomorrow's run reads it."></textarea>
   <div class="bar"><button id="reply-send" type="button" disabled>Send</button><span class="status" id="reply-status" role="status"></span></div>

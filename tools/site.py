@@ -74,9 +74,7 @@ def with_body(html, body):
     reply, audio = REPLY_RX.search(html), AUDIO_RX.search(html)
     if not reply:
         raise SystemExit("the template has no reply block (REPLY markers); run sync_snippets.py")
-    desk = check_issue.DESK in reply.group(0)
-    if not (audio and desk):     # an override older than 0.4.0 still builds, without the player and the reactions
-        sys.stderr.write("warning: " + check_issue.OLD + "\n")
+    desk = check_issue.DESK in reply.group(0)      # without it (an old instance override): no reaction bars
     if not REPLY_RX.search(body):
         body, n = re.subn(r"^[ \t]*<!--\s*REPLY\s*-->[ \t]*$", lambda m: reply.group(0), body, count=1, flags=re.M)
         if not n:
@@ -130,6 +128,10 @@ def main(args):
     if len(args) < 2 or args[0] != "template" or args[1] not in NAMES:
         sys.exit(__doc__)
     html = render(args[1])
+    if check_issue.is_old(html):      # the engine's own template must have both blocks; an instance override may lack them
+        if paths.site_file(NAMES[args[1]]) == os.path.join(paths.ENGINE, "site", NAMES[args[1]]):
+            raise SystemExit("the engine's own template has no AUDIO/desk block (markers broken?): run tools/sync_snippets.py")
+        sys.stderr.write("warning: " + check_issue.OLD + "\n")
     opt = lambda k: args[args.index(k) + 1] if k in args else None
     if opt("--body"):
         html = with_body(html, open(opt("--body"), encoding="utf-8").read())
