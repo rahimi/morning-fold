@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 300,
+            "command": "[ \"$CLAUDE_CODE_REMOTE\" = \"true\" ] || exit 0; cd \"$CLAUDE_PROJECT_DIR\" || exit 0; [ -e engine/.git ] || git submodule update --init -q engine; bash engine/tools/session_start.sh; exit 0"
+          }
+        ]
+      }
+    ]
+  }
+}

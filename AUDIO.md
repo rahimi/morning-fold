@@ -106,6 +106,6 @@ reader to choose.
 
 The voice models are pinned by sha256 in `model/TTS.json` and downloaded on first use into
 `$MORNING_FOLD_TTS_CACHE` (default `~/.cache/morning-fold/tts/`): `speak.py models` shows their state. The audio
-needs the optional extra `requirements-audio.txt` (`FOLD_AUDIO=1` in the cloud environment). It installs
-phonemizer and espeak-ng, which are GPL-3.0-or-later; the engine itself contains none of their code
-(`speak.py --help`).
+needs the optional extra `requirements-audio.txt` (`speak.py install`; in the cloud the paper's SessionStart hook
+installs it). It installs phonemizer and espeak-ng, which are GPL-3.0-or-later; the engine itself contains none of
+their code (`speak.py --help`).

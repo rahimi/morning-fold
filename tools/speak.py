@@ -12,6 +12,10 @@
   python3 tools/speak.py models [--download en|de]
       Status of the pinned voice models (model/TTS.json); --download fetches one language's files into
       $MORNING_FOLD_TTS_CACHE (default ~/.cache/morning-fold/tts/) and verifies every sha256.
+  python3 tools/speak.py install
+      Installs the audio extra with this Python's pip: the pins in requirements-audio.txt and what they need from
+      requirements.txt (numpy, onnxruntime, av); kokoro-onnx without its dependency and Python-version checks,
+      since its Requires-Python excludes 3.14, where it runs. Exit 0 when the extra is there afterwards, else 3.
 
 --lang defaults to reader.md's language (its base: en-GB is en), --max-minutes to audio_max_minutes (the Sunday
 week-ahead passes 2), --voice to audio_voice (else the language's default in TTS.json),
@@ -19,8 +23,7 @@ week-ahead passes 2), --voice to audio_voice (else the language's default in TTS
 inside a German script), [text](/ipa/) exactly these phonemes. data/pronunciation.json {"term": "hint"}
 adds hints to unhinted text, longest term first, whole words only.
 
-Needs the audio extra: pip install -r requirements-audio.txt (only `check` and `models` without --download run
-without it). Exit codes: 0 done; 1 the script has problems (printed as JSON), a wrong call, or synthesis failed;
+Needs the audio extra: speak.py install (only `check` and `models` without --download run without it). Exit codes: 0 done; 1 the script has problems (printed as JSON), a wrong call, or synthesis failed;
 3 the audio extra is not installed (nothing downloaded, nothing spoken).
 Licence: the engine is MIT and contains none of the following, but the audio extra installs phonemizer and
 the espeak-ng library (both GPL-3.0-or-later) on this machine, and this tool calls them. Anyone who
@@ -32,12 +35,14 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paths  # noqa: E402
 
+EXTRA = ("kokoro_onnx", "phonemizer", "espeakng_loader", "av")      # the audio extra's modules
 SPEC = json.load(open(os.path.join(paths.ENGINE, "model", "TTS.json"), encoding="utf-8"))
 CACHE = os.path.abspath(os.path.expanduser(os.environ.get("MORNING_FOLD_TTS_CACHE") or "~/.cache/morning-fold/tts"))
 WPM = {"en": 150, "de": 130}
@@ -83,7 +88,29 @@ def kokoro_vocab():
 
 def missing_extra():
     """The audio extra's modules that are not installed (looked up, not imported)."""
-    return [m for m in ("kokoro_onnx", "phonemizer", "espeakng_loader", "av") if importlib.util.find_spec(m) is None]
+    return [m for m in EXTRA if importlib.util.find_spec(m) is None]
+
+
+def extra_requirements():
+    """(plain, no_deps): the pip arguments for the audio extra. requirements-audio.txt holds the versions; kokoro-onnx's
+    own dependencies (numpy, onnxruntime) and av come from requirements.txt."""
+    def read(name):
+        return [ln.split("#")[0].strip() for ln in open(os.path.join(paths.ENGINE, name), encoding="utf-8")
+                if ln.split("#")[0].strip()]
+    name = lambda r: re.split(r"[<>=!~;\[ ]", r)[0].lower()
+    audio = read("requirements-audio.txt")
+    core = [r for r in read("requirements.txt") if name(r) in ("numpy", "onnxruntime", "av")]
+    return [r for r in audio if name(r) != "kokoro-onnx"] + core, [r for r in audio if name(r) == "kokoro-onnx"]
+
+
+def install():
+    """Installs the audio extra into this Python; returns what is still missing afterwards."""
+    pip = [sys.executable, "-m", "pip", "install", "-q"] + ([] if sys.prefix != sys.base_prefix else ["--break-system-packages"])
+    plain, no_deps = extra_requirements()
+    if subprocess.run(pip + plain).returncode == 0:
+        subprocess.run(pip + ["--no-deps", "--ignore-requires-python"] + no_deps)
+    probe = "import importlib.util as u, sys; print(' '.join(m for m in sys.argv[1:] if u.find_spec(m) is None))"
+    return subprocess.run([sys.executable, "-c", probe, *EXTRA], capture_output=True, text=True).stdout.split()
 
 
 # ---------------------------------------------------------------- the script (pure functions, no model)
@@ -354,8 +381,13 @@ def speak(md, lang, voice, threads, out, deadline=None, max_minutes=None):
 
 # ---------------------------------------------------------------- command line
 def main(args):
-    if not args or args[0] not in ("check", "synth", "sample", "models") or {"-h", "--help"} & set(args):
+    if not args or args[0] not in ("check", "synth", "sample", "models", "install") or {"-h", "--help"} & set(args) \
+            or args[0] == "install" and len(args) > 1:
         sys.exit(__doc__)
+    if args[0] == "install":
+        left = install()
+        print(json.dumps({"missing": left, "ok": not left}))
+        sys.exit(3 if left else 0)
     opt = lambda k, d=None: args[args.index(k) + 1] if k in args and args.index(k) + 1 < len(args) else d
     cmd = args[0]
     lang = base_lang(opt("--lang") or paths.cfg("language"))
@@ -374,7 +406,7 @@ def main(args):
         sys.exit(1 if res["problems"] else 0)
     if (cmd != "models" or opt("--download")) and missing_extra():
         print(f"audio extra not installed (missing {', '.join(missing_extra())}): "
-              "pip install -r requirements-audio.txt", file=sys.stderr)
+              "python3 engine/tools/speak.py install", file=sys.stderr)
         sys.exit(3)
     if cmd == "models":
         if opt("--download"):
