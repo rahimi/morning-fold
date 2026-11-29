@@ -67,6 +67,20 @@ class Issue(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("engine's own template", r.stderr)
 
+    def test_a_half_migrated_override_fails_the_build(self):
+        tpl = open(os.path.join(ENGINE, "site", "issue_template.html"), encoding="utf-8").read()
+        old = open(os.path.join(FIXTURES, "issue_template_0.3.html"), encoding="utf-8").read()
+        audio = re.search(r"<!-- AUDIO:start -->.*?<!-- AUDIO:end -->", tpl, re.S).group(0)
+        for broken, why in ((tpl.replace("<!-- AUDIO:end -->", "", 1), "broken AUDIO markers"),
+                            (tpl.replace(audio, ""), "AUDIO pair is not"),
+                            (old.replace("</main>", audio + "\n</main>", 1), "desk block (data-desk) is not")):
+            home = tmp_home(self)
+            open(os.path.join(home, "site", "issue_template.html"), "w", encoding="utf-8").write(broken)
+            r = run("site.py", "template", "issue", home=home)
+            self.assertNotEqual(r.returncode, 0, why)
+            self.assertIn(why, r.stderr)
+            self.assertIn("issue_template.html", r.stderr)
+
     def test_half_an_audio_pair_fails_the_check(self):
         r, html = self.build(open(os.path.join(FIXTURES, "pages.html"), encoding="utf-8").read())
         self.assertTrue(check_issue.marker_problems(html.replace("<!-- AUDIO:end -->", "")))
@@ -89,6 +103,32 @@ class Issue(unittest.TestCase):
     def test_read_class_is_matched_as_a_token(self):
         for cls, hit in (("read", True), ("x read", True), ("read y", True), ("read-more", False), ("thread", False)):
             self.assertEqual(bool(check_issue.READ_RX.search(f'<div class="{cls}">')), hit, cls)
+
+    def test_check_issue_help_prints_usage(self):
+        r = run("check_issue.py", "--help")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("check_issue.py --week", r.stdout)
+        r = run("check_issue.py", "no-such-page.html")
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual(r.stderr.strip(), "no such page file: no-such-page.html")
+
+    def test_engine_template_flag_builds_past_a_broken_override_and_moves_nothing(self):
+        home = tmp_home(self)
+        tpl = os.path.join(home, "site", "issue_template.html")
+        broken = open(os.path.join(ENGINE, "site", "issue_template.html"), encoding="utf-8").read().replace("<!-- AUDIO:end -->", "", 1)
+        open(tpl, "w", encoding="utf-8").write(broken)
+        src, out = os.path.join(home, "pages.html"), os.path.join(home, "issue.html")
+        shutil.copy(os.path.join(FIXTURES, "pages.html"), src)
+        r = run("site.py", "template", "issue", "--body", src, "--date", "2026-03-04", "--out", out, home=home)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("site/issue_template.html is broken", r.stderr)
+        self.assertIn("--engine-template", r.stderr)
+        self.assertNotIn("sync_snippets", r.stderr)
+        run("site.py", "template", "issue", "--body", src, "--date", "2026-03-04", "--out", out, "--engine-template",
+            home=home, check=True)
+        self.assertEqual(check_issue.check(open(out, encoding="utf-8").read(), "2026-03-04")[0], [])
+        self.assertEqual(open(tpl, encoding="utf-8").read(), broken)
 
     def test_question_rules(self):
         self.assertEqual(check_issue.question_problems([("q1", ["Yes", "No"])]), [])

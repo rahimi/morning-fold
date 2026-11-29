@@ -92,7 +92,7 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
     },()=>{});
   }
 
-  // Questions in the letter: <ul class="ask"><li data-qid="q1" data-options="Yes|No">…</li></ul> -> answers/<edition>:<qid>
+  // Questions in the letter: <ul class="ask"><li data-qid="audio-keep" data-options="Yes|No">…</li></ul> -> answers/<edition>:<qid>
   document.querySelectorAll('ul.ask li[data-qid]').forEach(li=>{
     const question=li.textContent.trim(), opts=(li.dataset.options||'Yes|No').split('|').map(s=>s.trim()).filter(Boolean);
     choices(li, db.collection('answers').doc(`${edition}:${li.dataset.qid}`), opts.map(o=>[o,o]),

@@ -2,6 +2,23 @@
 
 What each engine release changes in a reader's paper, newest first. Instances take the latest release tag (`reader.md`'s `engine_updates`); the dreaming run installs it and tells the reader the first section below. "Instance changes" lists what an instance must change by hand or by the run before the release works; most releases have none.
 
+## 0.4.0
+
+### What changes in your paper
+- **An audio edition.** Each weekday issue also comes as an episode of about eight minutes, written for the ear and spoken on the run's own machine; "Listen" appears on the cover a few minutes after the text. Sunday gets a two-minute week ahead when the week has at least two things to watch. No audio on Saturday. English and German only for now. The text never waits for the audio. Reply "no audio" to turn it off.
+- **Answer with one tap.** The letter's questions have buttons (Yes · No, or a few fixed answers), and the next run acts on the answer. The paper never asks the same question a third time.
+- **React to a story.** Under each My read: More like this · Less of this · Something's off. "Something's off" makes the next run re-check the story and answer in the letter. More and Less are counted; when three point the same way, the paper asks you before it changes anything.
+- **The theses board shows what moved.** Theses whose probability or evidence changed are listed in full; the rest share one "Unchanged" line. Reply "show all theses" to get the full list back. The Sunday page keeps the full board.
+- **A weekly search for every watched name.** On Mondays the paper searches the web for each company and person you watch, so news that only ran in paywalled trade press is at least seen.
+- **Reading telemetry.** The page notes, once per edition, when you opened it, which pages you saw, whether you reached the back page and whether you played the audio; nothing finer, and only you can read it. It never changes what is printed; it only lets the paper ask, for example whether to keep the audio. Reply "no telemetry" to turn it off.
+
+### Instance changes
+1. **Re-declare the page's capabilities, once** (the audio upload needs `assets`). With the Artifact tool, `read` the page at `reader.md`'s `artifact_url`. Its result has a header line "Stored for the live version … capabilities …" and the stored declaration as JSON inside an `<artifact-stored-declaration>` tag. If that declaration already has `assets`, skip this step. If the read shows no stored declaration, stop and ask the reader; never publish a default. Otherwise publish the file the read saved back to the same `url`, unchanged, with `capabilities` = that declaration plus `"assets": {}`, every other key and rule kept verbatim (for a paper set up as SETUP.md says, that is `{"db":{"rules":[{"path":"","read":"owner","write":"owner"}]},"user":{},"assets":{}}`). Then check the reply box still works: as owner, `write_db` `set` collection `replies`, doc_id `_migration_probe`, data `{"status": "probe"}`, then `write_db` `delete` of it; both must succeed. And `read_db` `list` collection `replies` with `as_level: "view"` must return nothing. Never pass `capabilities` again.
+2. **Pronunciation list:** when `data/pronunciation.json` is missing, create it as `{}` (`engine/AUDIO.md`, "Pronunciation").
+3. **Template overrides:** when the instance has `site/issue_template.html` or `site/week_template.html`, run `python3 engine/tools/sync_snippets.py --instance` (it replaces `sync_reply.py`, which still works for this release). When the instance has `site/reply_snippet.html`, first copy `engine/site/desk_snippet.html` to `site/desk_snippet.html`, carry its edits over and delete `site/reply_snippet.html`; the reply snippet is no longer read. An override keeps its own CSS: the "Unchanged" thesis line and the Sunday page's questions look plain until you merge them from the engine's templates by hand.
+4. **Audio in the cloud environment** (the reader's clicks, `engine/SETUP.md` step 8): at claude.ai/code, add `FOLD_AUDIO=1` to the environment's variables, and paste the current `engine/tools/env_setup.sh` again as its setup script, so the cached setup is rebuilt with the audio extra. Until then the audio is skipped; the reader hears about it once, then in the Saturday message.
+5. Optional, in `reader.md`: `audio_voice` (the default needs no entry), `name_search_day` when Monday is wrong, `telemetry: off`, `theses_board: full`. A paper in a language other than English or German sets `audio: off`.
+
 ## 0.3.2
 
 ### What changes in your paper

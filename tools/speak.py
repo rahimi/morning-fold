@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """The audio edition: a script written for the ear (AUDIO.md), spoken locally into one MP4.
 
-  python3 tools/speak.py check SCRIPT.md [--lang en|de]
-      Validates without speaking: length (audio_max_minutes), hints, brackets, digits left in, banned words.
-  python3 tools/speak.py synth SCRIPT.md [--lang en|de] [--voice V] [--threads N] --out EPISODE.mp4
+  python3 tools/speak.py check SCRIPT.md [--lang en|de] [--max-minutes N]
+      Validates without speaking: length (audio_max_minutes), hints, brackets, digits left in, banned words;
+      warns (exit 0) about IPA hint phonemes the voice lacks, when the audio extra is installed.
+  python3 tools/speak.py synth SCRIPT.md [--lang en|de] [--voice V] [--threads N] [--max-minutes N] --out EPISODE.mp4
       Speaks the script (after `check`), one sentence per call, into AAC in an MP4 (brand isom). Prints
       JSON {seconds, words, sentences, hints_applied, pronunciations_applied, model, voice, took_s}.
   python3 tools/speak.py sample [--lang en|de] [--voice V] --out DIR
@@ -12,7 +13,8 @@
       Status of the pinned voice models (model/TTS.json); --download fetches one language's files into
       $MORNING_FOLD_TTS_CACHE (default ~/.cache/morning-fold/tts/) and verifies every sha256.
 
---lang defaults to reader.md's language, --voice to audio_voice (else the language's default in TTS.json),
+--lang defaults to reader.md's language (its base: en-GB is en), --max-minutes to audio_max_minutes (the Sunday
+week-ahead passes 2), --voice to audio_voice (else the language's default in TTS.json),
 --threads to half the CPUs. Hints in a script: [text](de) German rules, [text](en) English sounds (also
 inside a German script), [text](/ipa/) exactly these phonemes. data/pronunciation.json {"term": "hint"}
 adds hints to unhinted text, longest term first, whole words only.
@@ -59,8 +61,24 @@ SAMPLE = {
 }
 
 
+def base_lang(lang):
+    """reader.md's language -> the voice models' key: en-GB, EN, en_US -> en."""
+    return re.split(r"[-_]", str(lang or ""))[0].lower()
+
+
 def valid_hint(h):
     return h in ESPEAK or len(h) > 2 and h[0] == h[-1] == "/"
+
+
+def kokoro_vocab():
+    """The phonemes the voice can say: kokoro-onnx's own config.json, read without importing the extra (a model may
+    carry its own vocab; this is the package's). None when the extra is not installed."""
+    spec = importlib.util.find_spec("kokoro_onnx")
+    try:
+        loc = list(spec.submodule_search_locations or []) if spec else []
+        return set(json.load(open(os.path.join(loc[0], "config.json"), encoding="utf-8"))["vocab"]) if loc else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def missing_extra():
@@ -127,9 +145,10 @@ def prepared(md, table):
     return [p for p, _ in done], sum(n for _, n in done)
 
 
-def check(md, lang, max_minutes, table=None):
-    """Problems that stop synthesis, plus counts. The pronunciation list is applied first, so a listed name with
-    digits in it is no problem: text inside hints is never checked for digits."""
+def check(md, lang, max_minutes, table=None, vocab=False):
+    """Problems that stop synthesis, warnings that don't, plus counts. The pronunciation list is applied first, so a
+    listed name with digits in it is no problem: text inside hints is never checked for digits. vocab: the voice's
+    phonemes (default: kokoro_vocab(); None skips the IPA warning)."""
     hints = [m for p in paragraphs(md) for m in HINT.finditer(p)]
     pars, applied = prepared(md, table or {})
     talk = [spoken(p) for p in pars]
@@ -157,15 +176,27 @@ def check(md, lang, max_minutes, table=None):
         for w in BANNED.get(lang, []):
             if re.search(r"(?<!\w)" + re.escape(w) + r"(?!\w)", t, re.I):
                 problems.append(f"banned word {w!r} (AUDIO.md, Register)")
+    vocab = kokoro_vocab() if vocab is False else vocab
+    warnings = []
+    for m in (m for p in pars for m in HINT.finditer(p) if m.group(2).startswith("/")) if vocab else ():
+        lost = sorted(set(clean_marks(m.group(2).strip("/"))) - set(vocab) - {" "})
+        w = f"IPA hint on {m.group(1)!r}: the voice has no {' '.join(lost)} and drops it; use phonemes it has"
+        if lost and w not in warnings:
+            warnings.append(w)
     return {"words": words, "max_words": limit, "paragraphs": len(pars),
             "sentences": sum(len(sentences(p, lang)) for p in pars), "hints_applied": len(hints),
-            "pronunciations_applied": applied, "problems": problems}
+            "pronunciations_applied": applied, "problems": problems, "warnings": warnings}
+
+
+def clean_marks(ph):
+    """espeak's switch flags stripped, ʏ -> y (Kokoro has no ʏ): what clean() does before it filters by the vocab."""
+    return MARK.sub("", ph).replace("ʏ", "y")
 
 
 def clean(ph, vocab):
     """espeak output -> what the model can say: switch flags stripped, ʏ -> y (Kokoro has no ʏ), then the vocab
     filter. The order matters: filtering first silently drops every short ü."""
-    ph = MARK.sub("", ph).replace("ʏ", "y")
+    ph = clean_marks(ph)
     return re.sub(r"\s+", " ", "".join(c for c in ph if c in vocab)).strip()
 
 
@@ -303,11 +334,11 @@ def mux(samples, sr, out):
             os.remove(tmp)
 
 
-def speak(md, lang, voice, threads, out, deadline=None):
+def speak(md, lang, voice, threads, out, deadline=None, max_minutes=None):
     """check, then synthesize and mux; the JSON synth prints."""
     t0 = time.time()
     table = paths.load_json(os.path.join("data", "pronunciation.json"), {})
-    res = check(md, lang, paths.cfg("audio_max_minutes"), table)
+    res = check(md, lang, max_minutes or paths.cfg("audio_max_minutes"), table)
     if res["problems"]:
         print(json.dumps({**res, "ok": False}, ensure_ascii=False, indent=1))
         sys.exit(1)
@@ -327,13 +358,17 @@ def main(args):
         sys.exit(__doc__)
     opt = lambda k, d=None: args[args.index(k) + 1] if k in args and args.index(k) + 1 < len(args) else d
     cmd = args[0]
-    lang = opt("--lang") or paths.cfg("language")
+    lang = base_lang(opt("--lang") or paths.cfg("language"))
+    mins = opt("--max-minutes")
+    if mins is not None and not (mins.isdigit() and int(mins) >= 1):
+        sys.exit("--max-minutes must be a whole number of at least 1")
+    mins = int(mins) if mins else paths.cfg("audio_max_minutes")
     voice = opt("--voice") or paths.cfg("audio_voice") or SPEC["languages"].get(lang, {}).get("voice")
     threads = int(opt("--threads") or max(1, (os.cpu_count() or 2) // 2))
     if cmd == "check":
         if len(args) < 2:
             sys.exit(__doc__)
-        res = check(open(args[1], encoding="utf-8").read(), lang, paths.cfg("audio_max_minutes"),
+        res = check(open(args[1], encoding="utf-8").read(), lang, mins,
                     paths.load_json(os.path.join("data", "pronunciation.json"), {}))
         print(json.dumps({**res, "ok": not res["problems"]}, ensure_ascii=False, indent=1))
         sys.exit(1 if res["problems"] else 0)
@@ -359,7 +394,7 @@ def main(args):
         print(json.dumps(made, ensure_ascii=False, indent=1))
         return
     made = speak(open(args[1], encoding="utf-8").read(), lang, voice, threads, opt("--out"),
-                 time.time() + 60 * paths.cfg("audio_timeout_minutes"))
+                 time.time() + 60 * paths.cfg("audio_timeout_minutes"), mins)
     print(json.dumps(made, ensure_ascii=False, indent=1))
 
 if __name__ == "__main__":

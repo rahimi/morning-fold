@@ -65,15 +65,17 @@ You need: a Claude plan with Claude Code cloud sessions (Pro, Max, Team or Enter
 |---|---|
 | `SETUP.md` | how Claude sets up a new reader's instance |
 | `RUN.md` | the run method every scheduled run follows (issue, week-ahead, dreaming) |
+| `AUDIO.md` | how the audio edition's script is written and spoken (`speak.py`) |
 | `BACKFILL.md` | one-off job that gives a new paper its history |
 | `FEEDBACK.md` | how runs report engine problems to the maintainer (opt-in, `engine_feedback`) |
 | `relay/` | the maintainer's feedback relay (a Cloudflare Worker) |
 | `CHANGELOG.md` | what each release changes in a reader's paper; instances take the latest release tag (`engine_updates`) |
 | `RELEASING.md` | how the maintainer cuts a release |
-| `tools/` | `graph.py` (memory), `fetch.py` (reading, ranking, transcripts), `passages.py` (archive search), `backfill.py`, `check_issue.py`, `site.py`, `sync_reply.py`, `instance.py`, `get_model.py`, `paths.py` |
-| `site/` | default issue and week-ahead templates, reply box |
+| `tools/` | `graph.py` (memory), `fetch.py` (reading, ranking, transcripts), `passages.py` (archive search), `backfill.py`, `check_issue.py`, `site.py`, `sync_snippets.py`, `speak.py` (the audio edition), `instance.py`, `get_model.py`, `paths.py` |
+| `site/` | default issue and week-ahead templates; the desk snippet (reply box, question buttons, reactions, reading telemetry) and the audio player |
 | `examples/instance/` | a complete fictional instance (insurance and AI reader) |
-| `model/MODEL.json` | provenance and checksums of the embedding model |
+| `model/MODEL.json`, `model/TTS.json` | provenance and checksums of the embedding model and the voice models |
+| `tests/` | the engine's tests: `python3 -m unittest discover tests` |
 
 Requirements: Python 3.10+, `pip install -r requirements.txt` (for the scheduled cloud run: `tools/env_setup.sh`, the environment's setup script; SETUP.md step 8), Claude Code with the Artifact tools. The embedding model is downloaded on setup, not stored here: `python3 tools/get_model.py` fetches [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) (int8 ONNX conversion by [Xenova](https://huggingface.co/Xenova/multilingual-e5-small), pinned revision, checksums verified), Licence: **MIT** (base model intfloat/multilingual-e5-small); the Xenova ONNX conversion declares no separate licence.
 
@@ -98,3 +100,5 @@ git add engine && git commit -m "Engine v0.1.0 → $(git -C engine describe --ta
 ## Licence
 
 MIT, see [LICENSE](LICENSE).
+
+The audio edition is an optional extra (`requirements-audio.txt`, installed only when a paper has audio on). It pulls in phonemizer and the espeak-ng library, both GPL-3.0-or-later; `speak.py` imports phonemizer directly when it speaks a script. The engine contains none of their code. Anyone who redistributes an environment image with the extra installed is bound by the GPL for those parts. The voice models are Apache-2.0 (`model/TTS.json`).

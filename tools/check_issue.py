@@ -13,6 +13,7 @@ that break the rules (at most 3, unique qids, at most 4 options each), a wrong
 edition date, the template's sample pages (data-sample) or unfilled
 {{PLACEHOLDERS}} still in the page.
 """
+import os
 import re
 import sys
 from html.parser import HTMLParser
@@ -200,8 +201,13 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     week = "--week" in args
     args = [a for a in args if a != "--week"]
+    if {"-h", "--help"} & set(args):
+        print(__doc__.strip())
+        sys.exit(0)
     if not args:
         sys.exit(__doc__)
+    if not os.path.isfile(args[0]):
+        sys.exit(f"no such page file: {args[0]}")
     html = open(args[0], encoding="utf-8").read()
     problems, pages = (check_week if week else check)(html, args[1] if len(args) > 1 else None)
     if is_old(html):

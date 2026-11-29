@@ -18,7 +18,7 @@
     there. It stays hidden until the run has stored that edition's audio.
   - A story page is a page with a My read block (class read); site.py adds its reaction bar (class react) before
     the folio. Do not write one yourself.
-  - Questions in the letter: a list with class ask, one item per question with data-qid (unique, e.g. q1) and,
+  - Questions in the letter: a list with class ask, one item per question with data-qid (the Question's slug, unique in the paper's ledger, e.g. audio-keep) and,
     when the answers are not yes or no, data-options with up to 4 answers separated by bars. At most 3.
   - Theses: the moved ones as items; the rest in one item with class still ("Unchanged: name p% · ...").
 
@@ -211,10 +211,10 @@ p{margin:0;max-width:62ch}
     </ul>
     <div class="kicker" style="margin-top:12px">Back page</div>
     <h2>Letter to the editor</h2>
-    <p>A short letter to the reader; questions with fixed answers go in the list below, one tap each.</p>
+    <p>A short letter to the reader. Each question below reads as a plain question; the page adds the answer buttons.</p>
     <ul class="ask">
-      <li data-qid="q1">Was the regulation story worth a full page?</li>
-      <li data-qid="q2" data-options="Mondays|Fridays|Never">When should the paper search every watched name?</li>
+      <li data-qid="regulation-full-page">Was the regulation story worth a full page?</li>
+      <li data-qid="name-search-day" data-options="Mondays|Fridays|Never">When should the paper search every watched name?</li>
     </ul>
 <!-- REPLY:start -->
 <style>
@@ -310,7 +310,7 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
     },()=>{});
   }
 
-  // Questions in the letter: <ul class="ask"><li data-qid="q1" data-options="Yes|No">…</li></ul> -> answers/<edition>:<qid>
+  // Questions in the letter: <ul class="ask"><li data-qid="audio-keep" data-options="Yes|No">…</li></ul> -> answers/<edition>:<qid>
   document.querySelectorAll('ul.ask li[data-qid]').forEach(li=>{
     const question=li.textContent.trim(), opts=(li.dataset.options||'Yes|No').split('|').map(s=>s.trim()).filter(Boolean);
     choices(li, db.collection('answers').doc(`${edition}:${li.dataset.qid}`), opts.map(o=>[o,o]),

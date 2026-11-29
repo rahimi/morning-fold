@@ -62,6 +62,18 @@ class Script(unittest.TestCase):
         self.assertEqual(speak.clean("ʁˈʏk", vocab), "ʁˈyk")         # filtering first would give ʁˈk
         self.assertEqual(speak.clean("(en)kˈyk(de) ʁ", vocab), "kˈyk ʁ")
 
+    def test_check_warns_about_ipa_the_voice_lacks(self):
+        md = "Die [Corvane](/kˈɔːɹveɪn/) und [Rück](/ʁˈʏk/) und [Ojo](/oʘo/) mit Solberg."
+        res = speak.check(md, "de", 8, {"Solberg": "/sˈɔlbɛɐ̯k/"}, vocab=set("kˈɔːɹveɪnʁyoslbɛɐ "))
+        self.assertEqual(res["problems"], [])                         # a warning, never a refusal
+        self.assertEqual(len(res["warnings"]), 2, res["warnings"])     # ʘ, and the list's ̯ ; ʏ becomes y: no warning
+        self.assertIn("ʘ", " ".join(res["warnings"]))
+        self.assertIn("'Solberg'", " ".join(res["warnings"]))
+        self.assertEqual(speak.check(md, "de", 8, vocab=None)["warnings"], [])            # no extra: skipped
+        with mock.patch.object(speak.importlib.util, "find_spec", return_value=None):
+            self.assertIsNone(speak.kokoro_vocab())
+            self.assertEqual(speak.check(md, "de", 8)["warnings"], [])
+
     def test_phonemes_route_hints(self):
         calls = []
         g2p = lambda t, l: calls.append((t.strip(), l)) or "a"
@@ -78,6 +90,17 @@ class Script(unittest.TestCase):
         self.addCleanup(__import__("shutil").rmtree, os.path.dirname(bad), True)
         open(bad, "w").write("Eine Geschichte mit 38 Prozent.")
         self.assertEqual(run("speak.py", "check", bad, "--lang", "de").returncode, 1)
+
+    def test_language_base_and_max_minutes(self):
+        self.assertEqual([speak.base_lang(x) for x in ("en-GB", "EN", "de_AT", "de")], ["en", "en", "de", "de"])
+        md = os.path.join(tempfile.mkdtemp(), "week.md")
+        self.addCleanup(__import__("shutil").rmtree, os.path.dirname(md), True)
+        open(md, "w").write("word " * 301)                          # 2 minutes x 150 words = 300
+        self.assertEqual(run("speak.py", "check", md, "--lang", "en-GB").returncode, 0)
+        r = run("speak.py", "check", md, "--lang", "en-GB", "--max-minutes", "2")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("2 minutes", r.stdout)
+        self.assertNotEqual(run("speak.py", "check", md, "--max-minutes", "0").returncode, 0)
 
     def test_help_prints_the_gpl_note(self):
         self.assertIn("GPL-3.0-or-later", run("speak.py", "--help").stderr)

@@ -216,7 +216,7 @@ def cmd_check(args):
             warnings.append(f"audio is on but the audio extra is not installed (missing {', '.join(speak.missing_extra())}): "
                             "pip install -r engine/requirements-audio.txt, or FOLD_AUDIO=1 in the cloud environment")
         voices = speak.SPEC["languages"]
-        if paths.cfg("language") not in voices:
+        if speak.base_lang(paths.cfg("language")) not in voices:
             warnings.append(f"reader.md: audio is on but there is no voice model for language {paths.cfg('language')!r} "
                             f"(model/TTS.json has {sorted(voices)}); set audio: off")
         pron = os.path.join(home, "data", "pronunciation.json")
@@ -412,6 +412,12 @@ def report(res, code=0):
     sys.exit(code)
 
 
+def instance_steps(secs):
+    """The "Instance changes" of each CHANGELOG section; a section that says only "None." has none."""
+    found = [m.group(1).strip() for s in secs if (m := re.search(r"(?ms)^### Instance changes\s*$(.*?)(?=^##|\Z)", s))]
+    return [x for x in found if x and not re.fullmatch(r"(?:[-*]\s*)?none\.?", x, re.I)]
+
+
 def self_test(prev, res):
     failures, tests = [], os.path.join(paths.ENGINE, "tests")
     for c in (["instance.py", "check"], ["graph.py", "brief"], ["fetch.py", "--help"], ["site.py", "template", "issue"]) \
@@ -456,7 +462,7 @@ def cmd_update(args):
     secs = [s.strip() for s in re.split(r"(?m)^(?=## )", git("show", target + ":CHANGELOG.md") or "")
             if (m := re.match(r"## v?(\d+)\.(\d+)\.(\d+)", s)) and (base := tuple(map(int, m.groups()))) <= version(target)[:3]
             and (not cur or (*base, True) > cur[:4])]
-    steps = [m.group(1).strip() for s in secs if (m := re.search(r"(?ms)^### Instance changes\s*$(.*?)(?=^##|\Z)", s))]
+    steps = instance_steps(secs)
     res.update(update=True, changelog="\n\n".join(secs), instance_changes=steps)
     if "--check" in args:
         report(res)
