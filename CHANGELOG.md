@@ -2,6 +2,19 @@
 
 What each engine release changes in a reader's paper, newest first. Instances take the latest release tag (`reader.md`'s `engine_updates`); the dreaming run installs it and tells the reader the first section below. "Instance changes" lists what an instance must change by hand or by the run before the release works; most releases have none.
 
+## 0.3.2
+
+### What changes in your paper
+- Engine problems are sent to the engine only when they still happen on the engine your paper runs now; one already fixed by an update stays in the run log. Every run log notes the engine version, and each engine problem the version it was seen on.
+- Publishing reads the page first, so the first publish of a run is no longer refused.
+- The Saturday and Sunday runs list podcast episodes with `fetch.py sources --peek`, which leaves the record of undated links alone: a link first seen at the weekend is still news on Monday.
+- A cloud session asking for a commit while reporters are still writing is answered at the end of the step, with one commit where the run's steps say.
+- Early signals are searched once a week instead of every day: `score` marks the ones due (`last_checked` older than 7 days).
+- The Saturday memory pass sees a different part of each long list every week, so items it leaves open no longer hide the rest; `capped` gives each such list's full length.
+
+### Instance changes
+- None.
+
 ## 0.3.1
 
 ### What changes in your paper
