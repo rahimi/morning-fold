@@ -10,6 +10,6 @@ The Northmark Insurance Authority holds its roundtable on Tuesday. What would co
 
 # The theses
 
-Two large insurers report AI claims savings this year stands at forty percent, and Monday's results may move it.
+The paper gives forty percent to its forecast that two large insurers report AI claims savings this year. Monday's results may move it.
 
 Everything else is in the calendar.
