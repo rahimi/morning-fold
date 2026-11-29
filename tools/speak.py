@@ -54,7 +54,7 @@ YEAR = re.compile(r"(1[89]|2[01])\d\d")
 ABBR = {"de": ["z. B.", "d. h.", "u. a.", "s. o.", "Dr.", "Prof.", "Mio.", "Mrd.", "Nr.", "bzw.", "ca.", "vgl.",
                "usw.", "etc.", "St.", "Hr.", "Hrn.", "Fr."],
         "en": ["Dr.", "Mr.", "Mrs.", "Ms.", "Prof.", "St.", "Inc.", "Ltd.", "Co.", "e.g.", "i.e.", "vs.", "etc."]}
-SENTENCE_PAUSE, SECTION_PAUSE = 0.12, 0.35      # the timing Ali approved by ear
+SENTENCE_PAUSE, SECTION_PAUSE = 0.12, 0.35      # the timing approved by ear in listening tests
 SAMPLE = {
     "en": "Good morning. This is your Morning Fold for Tuesday, the third of March. Halcyon Mutual says its claims "
           "assistant now settles simple glass claims without a handler, and the Northmark Insurance Authority wants "
