@@ -39,6 +39,10 @@ class Script(unittest.TestCase):
         res = speak.check(md, "de", 8, {"Nord 7 Re": "en"})
         self.assertEqual((res["problems"], res["pronunciations_applied"], res["hints_applied"]), ([], 1, 1))
 
+    def test_a_script_without_words_is_a_check_failure(self):
+        for md in ("", "# \n\n—\n"):
+            self.assertTrue(speak.check(md, "en", 8)["problems"], repr(md))
+
     def test_no_audio_extra_means_exit_3_and_no_download(self):
         with mock.patch.object(speak.importlib.util, "find_spec", return_value=None), \
                 mock.patch.object(speak, "model_files") as fetch:

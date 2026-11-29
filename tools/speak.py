@@ -138,6 +138,8 @@ def check(md, lang, max_minutes, table=None):
     problems = []
     if lang not in SPEC["languages"]:
         problems.append(f"no voice model for language {lang!r} (model/TTS.json has {sorted(SPEC['languages'])})")
+    if not words:
+        problems.append("nothing to say: the script has no words")
     if words > limit:
         problems.append(f"{words} words, the limit is {limit} ({max_minutes} minutes); cut the script")
     for m in hints:
