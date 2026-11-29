@@ -43,7 +43,7 @@ ALL_RELS = {r for v in RELS.values() for r in v}
 
 CORE_TYPES = ["Company", "Fund", "Person", "Deal", "Event", "Source", "Article",
               "Thesis", "Story", "Issue", "Rule", "Reader", "Topic", "Signal",
-              "Regulator", "Policy", "Project"]
+              "Regulator", "Policy", "Project", "Question"]
 ACTOR_TYPES = ("Company", "Fund", "Person", "Regulator", "Policy", "Project")   # real-world entities worth watching
 
 
@@ -768,11 +768,33 @@ def cmd_brief(args):
         if also:
             ed["also_noted"] = [a if isinstance(a, str) else (a.get("headline") or a.get("text") or "")[:160] for a in also]
         printed.append(ed)
+    month_ago = (datetime.date.fromisoformat(today) - datetime.timedelta(days=30)).isoformat()
+    def qline(q):     # asked twice without an answer: unanswered, never asked again (RUN.md, the questions ledger)
+        p = q.get("props", {})
+        st = "unanswered" if len(p.get("asked", [])) >= 2 else "open"
+        return {"id": q["id"], "qid": p.get("qid"), "question": q["name"], "why": (q.get("text") or "")[:200],
+                "options": p.get("options"), "asked": p.get("asked", []), "status": st}
+    questions = [n for n in nodes.values() if n["type"] == "Question"]
+    reactions = {"by_kicker": collections.defaultdict(collections.Counter), "by_entity": collections.defaultdict(collections.Counter)}
+    for st in nodes.values():
+        r = st.get("props", {}).get("reactions") if st["type"] == "Story" else None
+        if not r or (st["props"].get("date") or "") < month_ago:
+            continue
+        about = [nodes[e["dst"]]["name"] for e in edges.values() if e["src"] == st["id"] and e["rel"] == "ABOUT" and e["dst"] in nodes]
+        for key, bucket in [(st["props"].get("kicker"), "by_kicker")] + [(a, "by_entity") for a in about]:
+            if key:
+                reactions[bucket][key].update({k: v for k, v in r.items() if k in ("more", "less", "off") and v})
     out({"today": today, "last_issue": last and {"number": last.get("props", {}).get("number"), "date": since},
          "reader": ({"file": rd["path"], "settings": rd["meta"], "text": rd["text"]} if rd["path"]
                     else {"text": reader_node.get("text"), "beats": reader_node.get("props", {}).get("beats")}),
          "printed_last_7_days": printed,
          "rules": rules, "open_theses": [tline(t) for t in theses],
+         "open_questions": [qline(q) for q in questions if q.get("props", {}).get("status", "open") == "open"],
+         "recent_answers": [{"qid": q["props"].get("qid"), "question": q["name"], "answer": q["props"].get("answer"),
+                             "answered_on": q["props"].get("answered_on"), "acted": q["props"].get("acted")}
+                            for q in questions if q.get("props", {}).get("status") == "answered"
+                            and (q["props"].get("answered_on") or "") >= month_ago],
+         "reactions_30d": {b: {k: dict(c) for k, c in v.items()} for b, v in reactions.items()},
          "facts_since_last_issue": recent[:40], "facts_since_count": len(recent),
          "most_connected": watched, "sources": dict(src),
          "graph": {"nodes": len(nodes), "edges": len(edges)}})
@@ -1107,6 +1129,46 @@ def cmd_rule(args):
     out({"rule": nodes[i]["name"], "helpful": pr.get("helpful", 0), "harmful": pr.get("harmful", 0)})
 
 
+def cmd_watchlist(args):
+    """watchlist  every watched entity (reader.md watch, and nodes with props.watched true) with aliases, the last name
+    search and a ready query; a watch name the graph lacks is listed with id null."""
+    nodes, _ = load()
+    rows, seen = [], set()
+    for ref in list(paths.cfg("watch") or []) + [n["id"] for n in nodes.values() if n.get("props", {}).get("watched") is True]:
+        i = resolve(nodes, ref)
+        if i in seen and i:
+            continue
+        seen.add(i)
+        n = nodes.get(i, {})
+        p = n.get("props", {})
+        names_ = [n.get("name", ref)] + n.get("aliases", [])
+        rows.append({"id": i, "name": names_[0], "type": n.get("type"), "aliases": names_[1:],
+                     "name_searched": p.get("name_searched"), "name_search_hits": p.get("name_search_hits"),
+                     "query": " OR ".join(f'"{x}"' for x in names_)})
+    out(rows)
+
+
+def cmd_searched(args):
+    """searched <id|name> [--date YYYY-MM-DD] [--hits N]  record a weekly name search on the entity (props.name_searched,
+    props.name_search_hits)."""
+    if not args:
+        return out({"error": "usage: searched <id|name> [--date YYYY-MM-DD] [--hits N]"})
+    nodes, edges = load()
+    i = resolve(nodes, args[0])
+    if not i:
+        return out({"error": "not found; a watch name the graph lacks needs its node first (upsert)"})
+    d = args[args.index("--date") + 1] if "--date" in args else now()[:10]
+    if not re.fullmatch(r"\d{4}-\d\d-\d\d", d):
+        return out({"error": "--date must be YYYY-MM-DD"})
+    pr = nodes[i].setdefault("props", {})
+    pr["name_searched"] = d
+    if "--hits" in args:
+        pr["name_search_hits"] = int(args[args.index("--hits") + 1])
+    nodes[i]["updated"] = now()
+    save(nodes, edges)
+    out({"id": i, "name_searched": d, "name_search_hits": pr.get("name_search_hits")})
+
+
 def _days(a, b):
     import datetime as dt
     return (dt.date.fromisoformat(b[:10]) - dt.date.fromisoformat(a[:10])).days
@@ -1238,7 +1300,7 @@ def cmd_seed(args):
 
 def cmd_help(args):
     out({"commands": {
-        "brief": "START HERE: compact start-up view (reader, rules, open theses, facts since last issue, key entities)",
+        "brief": "START HERE: compact start-up view (reader, rules, open theses, open questions, recent answers, reactions, facts since last issue, key entities)",
         "dossier <id|name>... [--days 90] [--q \"archive question\"] [--no-passages]": "before writing a story: its entities' recent and older facts with outlets, conflicts, invalidations, linked theses, earlier stories, signals, archive passages",
         "patterns [--days 14] [--min 3] [--all]": "story candidates from the memory: entities with several new facts from >= 2 independent outlets, not printed in the last 7 days",
         "audit": "work list for the Saturday dreaming pass (weak facts, duplicates, group pairs, stale roles, conflicts, orphans)",
@@ -1250,6 +1312,8 @@ def cmd_help(args):
         "timeline <id|name> [--asof YYYY-MM-DD] [--history]": "facts in date order; --asof = what the paper knew that day",
         "invalidate <edge_id> --by <article|reason> [--rel REL] [--src S] [--dst D]": "a fact stopped being true or was superseded (kept in history; use delete only for extraction errors); with --rel/--src/--dst also writes the corrected fact with the same source, quote and confidence",
         "rule <name> helpful|harmful [--note]": "count a learned rule's effect in this run",
+        "watchlist": "every watched entity (reader.md watch, props.watched) with aliases, last name search, a ready query",
+        "searched <id|name> [--date D] [--hits N]": "record the weekly name search on the entity",
         "score": "track record: Brier scores of resolved theses; early-signal log (hit rate, lead days, open signals to check)",
         "list --type T [--where k=v]": "all nodes of a type",
         "changes --since YYYY-MM-DD": "what was added or changed",
@@ -1264,7 +1328,8 @@ def cmd_help(args):
             "Thesis": "name, text = claim, props {claim, probability, resolves, status: open|resolved_true|resolved_false|withdrawn, origin: reader|editor, history: [{date, probability, why}]}",
             "Signal": "name = the claim, text = what was seen where, props {published, kind, status: open|confirmed|refuted, confirmed_on, confirmed_by, last_checked}",
             "Source": "props {url, feed, kind, group, lang, cadence, status, last_read, failures, failed_on, stories} (fetch.py sources sets last_read, failures, failed_on; audit counts its articles of the last 30 days)",
-            "Story": "name = headline, text = deck, props {date, issue, kicker, position}; edges CITES articles, ABOUT entities",
+            "Story": "name = headline, text = deck, props {date, issue, kicker, position, reactions: {more, less, off} counts from the page}; edges CITES articles, ABOUT entities",
+            "Question": "name = the question as asked, text = why it was asked, props {qid, options, asked: [dates], status: open|answered|unanswered|dropped, answer, answered_on, acted: what changed}",
             "Issue": "name, props {number, date, kind: issue|week-ahead, url}; edges CONTAINS stories",
             "Article": "name = headline, text = dense summary, props {url, published, lang, source, kind?, show?}; edge FROM its Source",
             "Event": "name, props {date, end_date, kind, location}",
@@ -1277,7 +1342,7 @@ def cmd_help(args):
         "edge": {"fields": "src, rel (UPPER_SNAKE), dst, valid_from?, valid_to?, confidence 0-1, source (Article id or URL), quote (short verbatim source wording), note, verified (date checked in a dreaming pass), current_on (date a role was confirmed still current). A quote is checked against the article text cached by fetch.py article (grounded: exact|alnum|unchecked); a quote that is not in the text is refused"}})
 
 
-WRITES = {"upsert", "merge", "delete", "reindex", "invalidate", "rule", "seed"}
+WRITES = {"upsert", "merge", "delete", "reindex", "invalidate", "rule", "seed", "searched"}
 
 if __name__ == "__main__":
     cmds = {k[4:]: v for k, v in globals().items() if k.startswith("cmd_")}
