@@ -12,7 +12,7 @@ Needs network access in the task's cloud environment ("Full", or "Custom" with t
       not news: they are listed under `upcoming`, not ranked. Episodes of the reader's own shows (podcast group heard)
       are ranked among themselves under `heard`, never in `top`. --no-baseline: a source read for the first time
       keeps its undated links as today's news instead of setting them aside as backlog (first issue only).
-      --peek: reads and lists the same, but leaves data/first_seen.json as it is (runs that publish no issue).
+      --peek: reads and lists the same but writes nothing: no first_seen, no Source counters (runs without an issue).
       Each Source read gets last_read (today) and failures (days failed in a row, 0 on success) in the graph.
 
   python3 tools/fetch.py article <url> [<url> ...]
@@ -506,11 +506,11 @@ def cmd_sources(args):
                 res["undated_backlog_dropped"] = dropped
             if baseline and dropped:
                 res["baseline"] = True
-    if "--peek" not in args:      # undated links seen on a day without an issue stay news for the next issue
+    if "--peek" not in args:      # a peek leaves what the next issue run sees as new or due
         save_first_seen(fs, today)
     outage = bool(results) and not any(r["ok"] for r in results)     # nothing read at all: our network, not the sources
     import fcntl
-    if results:                # sources were read, so graph/ exists; graph.py's write lock: reporters may be writing
+    if results and "--peek" not in args:      # sources were read, so graph/ exists; graph.py's write lock: reporters may be writing
         with open(os.path.join(graph.GDIR, ".lock"), "w") as lk:
             fcntl.flock(lk, fcntl.LOCK_EX)
             nodes, edges = graph.load()
