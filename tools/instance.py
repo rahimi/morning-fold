@@ -169,31 +169,45 @@ def cmd_init(args):
 
 # The hook also runs after a compaction: the engine is checked out only when it is not there yet, so a migration in
 # progress (engine moved, not yet committed) is never reset. 300 s is the cached setup's own limit; RUN.md re-runs
-# session_start.sh when the hook left no result.
+# session_start.sh when a cloud session has no result from it.
+PREFIX = '[ "$CLAUDE_CODE_REMOTE" = "true" ] || exit 0;'
 HOOK = {"type": "command", "timeout": 300,
-        "command": '[ "$CLAUDE_CODE_REMOTE" = "true" ] || exit 0; cd "$CLAUDE_PROJECT_DIR" || exit 0; '
+        "command": PREFIX + ' cd "$CLAUDE_PROJECT_DIR" || exit 0; '
                    '[ -e engine/.git ] || git submodule update --init -q engine; bash engine/tools/session_start.sh; exit 0'}
 
 
+def own_hook(h):
+    c = h.get("command", "")
+    return c == HOOK["command"] or c.startswith(PREFIX) and "engine/tools/session_start.sh" in c
+
+
 def hook_state():
-    """(state, path, settings with the hook in place): ok, missing or outdated."""
+    """(state, path, settings with the hook in place): ok, missing or outdated. Ours sits alone in its own group
+    without a matcher; anything else of ours is moved there. Raises ValueError on a file that isn't settings."""
     p = os.path.join(paths.HOME, ".claude", "settings.json")
-    cfg = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
-    groups = cfg.setdefault("hooks", {}).setdefault("SessionStart", [])
-    own = [(g, h) for g in groups for h in g.get("hooks", []) if "engine/tools/session_start.sh" in h.get("command", "")]
-    state = "missing" if not own else "ok" if [h for _, h in own] == [HOOK] else "outdated"
-    for g, h in own:
-        g["hooks"].remove(h)
-    if own:
-        own[0][0]["hooks"].insert(0, HOOK)
-    else:
-        groups.append({"hooks": [HOOK]})
-    cfg["hooks"]["SessionStart"] = [g for g in groups if g.get("hooks")]
+    try:
+        cfg = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
+        groups = cfg.setdefault("hooks", {}).setdefault("SessionStart", [])
+        own = [(n, h) for n, g in enumerate(groups) for h in g["hooks"] if own_hook(h)] if isinstance(groups, list) else 0
+    except (ValueError, AttributeError, TypeError, KeyError) as e:
+        raise ValueError(f"{type(e).__name__}: {e}")
+    if own == 0:
+        raise ValueError("hooks.SessionStart is not a list")
+    state = "missing" if not own else "ok" if [groups[n] for n, _ in own] == [{"hooks": [HOOK]}] else "outdated"
+    emptied = {id(groups[n]) for n, _ in own}
+    for n, h in own:
+        groups[n]["hooks"].remove(h)
+    groups.insert(own[0][0] if own else len(groups), {"hooks": [HOOK]})
+    cfg["hooks"]["SessionStart"] = [g for g in groups if g["hooks"] or id(g) not in emptied]
     return state, p, cfg
 
 
 def cmd_hook(args):
-    state, p, cfg = hook_state()
+    try:
+        state, p, cfg = hook_state()
+    except ValueError as e:
+        print(json.dumps({"hook": "invalid", "reason": str(e)}))
+        sys.exit(1)
     if state != "ok" and "--check" not in args:
         os.makedirs(os.path.dirname(p), exist_ok=True)
         open(p, "w", encoding="utf-8").write(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
@@ -341,8 +355,8 @@ def cmd_check(args):
         if state != "ok":
             warnings.append(f".claude/settings.json: the SessionStart hook is {state} "
                             "(cloud runs install what the engine needs with it): python3 engine/tools/instance.py hook")
-    except (ValueError, AttributeError, TypeError) as e:
-        warnings.append(f".claude/settings.json is not valid JSON or not a settings object ({e})")
+    except ValueError as e:
+        warnings.append(f".claude/settings.json is not valid settings JSON ({e}): fix it, then instance.py hook")
     if not os.path.isdir(os.path.join(home, "engine", "tools")):
         warnings.append("no engine/ submodule here (fine when the engine is checked out elsewhere)")
     md = paths.model_dir()

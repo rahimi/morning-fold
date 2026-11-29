@@ -2,7 +2,7 @@
 # Setup script for the cloud environment that runs a Morning Fold (SETUP.md step 8).
 # Paste it verbatim into the environment's setup script field: its result is cached, so every run
 # starts with the packages and the headless browser in place.
-# The paper's SessionStart hook (tools/session_start.sh) runs it when a session finds the packages missing.
+# The paper's SessionStart hook (tools/session_start.sh) installs the same list when a session lacks it.
 # The audio extra is not installed here: the hook installs it when reader.md has audio on.
 # Engine maintainers: keep the package list in step with requirements.txt.
 set -euo pipefail

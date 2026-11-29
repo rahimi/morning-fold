@@ -6,19 +6,24 @@
 [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || exit 0
 cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
 mkdir -p .work || exit 0
-exec >>.work/session_start.log 2>&1
+exec >.work/session_start.log 2>&1
 py() { python3 -c "import sys; sys.path.insert(0, 'engine/tools'); $1"; }
 
 engine=true
 case "$(git submodule status engine 2>/dev/null)" in -*|"") engine=false ;; esac
 
+# Only what is missing: pip skips what is there; the browser only when Playwright has none (env_setup.sh's list).
 core=present
 if ! python3 -c "import numpy, onnxruntime, tokenizers, requests, feedparser, trafilatura, pymupdf, faster_whisper, av, playwright"; then
-  if bash engine/tools/env_setup.sh; then core=installed; else core=failed; fi
+  core=installed
+  python3 -m pip install --break-system-packages -q -r engine/requirements.txt playwright || core=failed
+  if ! python3 -c "import os, sys; from playwright.sync_api import sync_playwright as s; p = s().start(); sys.exit(not os.path.exists(p.chromium.executable_path))"; then
+    python3 -m playwright install --with-deps chromium || python3 -m playwright install chromium || core=failed
+  fi
 fi
 
 audio=off
-if [ "$(py 'import paths; print(paths.cfg("audio"))' || echo on)" = "on" ]; then
+if [ "$(py 'import paths, speak; print(paths.cfg("audio") == "on" and speak.base_lang(paths.cfg("language")) in speak.SPEC["languages"])' || echo True)" = "True" ]; then
   audio=present
   if ! py 'import speak; sys.exit(1 if speak.missing_extra() else 0)'; then
     if python3 engine/tools/speak.py install; then audio=installed; else audio=failed; fi

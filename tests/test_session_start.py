@@ -55,12 +55,29 @@ class Hook(unittest.TestCase):
 
     def test_outdated_own_entry_is_replaced_in_place(self):
         home = tmp_home(self)
-        old = {"type": "command", "command": "cd x && bash engine/tools/session_start.sh"}
+        old = {"type": "command", "command": instance.PREFIX + " cd x && bash engine/tools/session_start.sh"}
         write(home, {"hooks": {"SessionStart": [{"hooks": [OTHER, old]}, {"hooks": [old]}]}})
         self.assertEqual(self.hook(home, "--check"), (1, "outdated"))
         self.assertEqual(self.hook(home), (0, "written"))
-        self.assertEqual(settings(home)["hooks"]["SessionStart"], [{"hooks": [instance.HOOK, OTHER]}])
+        self.assertEqual(settings(home)["hooks"]["SessionStart"], [{"hooks": [instance.HOOK]}, {"hooks": [OTHER]}])
         self.assertEqual(self.hook(home, "--check"), (0, "ok"))
+
+    def test_a_user_hook_naming_the_script_is_kept_and_ours_leaves_a_matcher(self):
+        home = tmp_home(self)
+        mine = {"type": "command", "command": "echo engine/tools/session_start.sh"}
+        empty = {"matcher": "clear", "hooks": []}
+        write(home, {"hooks": {"SessionStart": [empty, {"matcher": "startup", "hooks": [instance.HOOK, mine]}]}})
+        self.assertEqual(self.hook(home), (0, "written"))
+        self.assertEqual(settings(home)["hooks"]["SessionStart"],
+                         [empty, {"hooks": [instance.HOOK]}, {"matcher": "startup", "hooks": [mine]}])
+
+    def test_invalid_settings_are_left_alone(self):
+        home = tmp_home(self)
+        for bad in ("{not json", '{"hooks": {"SessionStart": {"a": 1}}}', '{"hooks": {"SessionStart": [{"x": 1}]}}', "[]"):
+            open(os.path.join(home, ".claude", "settings.json"), "w").write(bad)
+            r = run("instance.py", "hook", home=home)
+            self.assertEqual((r.returncode, json.loads(r.stdout)["hook"]), (1, "invalid"), bad)
+            self.assertEqual(open(os.path.join(home, ".claude", "settings.json")).read(), bad)
 
     def test_check_warns_until_the_hook_is_there(self):
         home = tmp_home(self)
@@ -83,6 +100,25 @@ class SessionStart(unittest.TestCase):
                            env={**env, "CLAUDE_PROJECT_DIR": d}, capture_output=True, text=True)
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
         self.assertEqual(sorted(os.listdir(d)), [".git"])
+
+    def test_no_voice_for_the_language_means_no_audio_extra(self):
+        home = tmp_home(self)
+        with open(os.path.join(home, "reader.md")) as f:
+            text = f.read()
+        open(os.path.join(home, "reader.md"), "w").write(text.replace("\n---\n", "\nlanguage: fr\n---\n", 1))
+        subprocess.run(["git", "init", "-q", home], check=True)
+        os.symlink(ENGINE, os.path.join(home, "engine"))
+        shim = os.path.join(os.path.dirname(home), "bin")          # the core packages count as present; nothing installs
+        os.makedirs(shim)
+        with open(os.path.join(shim, "python3"), "w") as f:
+            f.write(f'#!/bin/sh\ncase "$*" in *"import numpy, onnxruntime"*) exit 0;; esac\nexec {sys.executable} "$@"\n')
+        os.chmod(os.path.join(shim, "python3"), 0o755)
+        r = subprocess.run(["bash", os.path.join(ENGINE, "tools", "session_start.sh")], cwd=home, capture_output=True,
+                           env={**os.environ, "CLAUDE_CODE_REMOTE": "true", "CLAUDE_PROJECT_DIR": home,
+                                "PATH": shim + os.pathsep + os.environ["PATH"]})
+        self.assertEqual(r.returncode, 0)
+        res = json.load(open(os.path.join(home, ".work", "session_start.json")))
+        self.assertEqual((res["core_installed"], res["audio_extra"], res["engine_initialised"]), ("present", "off", False))
 
     @unittest.skipUnless(shutil.which("shellcheck"), "shellcheck not installed")
     def test_shellcheck(self):
