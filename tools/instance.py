@@ -44,6 +44,13 @@
       Prints the relay's answer as JSON: url and action (created, commented or duplicate), or sent false and
       the reason. While feedback_relay is the placeholder (no relay deployed) it sends nothing (exit 0).
 
+  python3 engine/tools/instance.py hook [--check]
+      Writes the paper's SessionStart hook into .claude/settings.json: one command, the same for every engine
+      release, that in a cloud session checks the engine submodule out and runs engine/tools/session_start.sh
+      (it installs what the engine needs and the cached setup lacks). Every other key and hook stays; only an
+      entry that runs session_start.sh is replaced. Prints JSON {hook: ok|written|missing|outdated, path}.
+      --check: only reports (exit 1 when missing or outdated).
+
   python3 engine/tools/instance.py sync [--push] [--prune]
       Brings in what other runs pushed elsewhere (plain git, the remote origin; none: a no-op). Fetches every
       branch (unshallows a shallow clone), then merges what HEAD lacks: origin's main branch first, then every
@@ -160,6 +167,41 @@ def cmd_init(args):
                       "next": "fill reader.md, sources.json, theses.json; then: python3 engine/tools/instance.py check"}, indent=1))
 
 
+# The hook also runs after a compaction: the engine is checked out only when it is not there yet, so a migration in
+# progress (engine moved, not yet committed) is never reset. 300 s is the cached setup's own limit; RUN.md re-runs
+# session_start.sh when the hook left no result.
+HOOK = {"type": "command", "timeout": 300,
+        "command": '[ "$CLAUDE_CODE_REMOTE" = "true" ] || exit 0; cd "$CLAUDE_PROJECT_DIR" || exit 0; '
+                   '[ -e engine/.git ] || git submodule update --init -q engine; bash engine/tools/session_start.sh; exit 0'}
+
+
+def hook_state():
+    """(state, path, settings with the hook in place): ok, missing or outdated."""
+    p = os.path.join(paths.HOME, ".claude", "settings.json")
+    cfg = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
+    groups = cfg.setdefault("hooks", {}).setdefault("SessionStart", [])
+    own = [(g, h) for g in groups for h in g.get("hooks", []) if "engine/tools/session_start.sh" in h.get("command", "")]
+    state = "missing" if not own else "ok" if [h for _, h in own] == [HOOK] else "outdated"
+    for g, h in own:
+        g["hooks"].remove(h)
+    if own:
+        own[0][0]["hooks"].insert(0, HOOK)
+    else:
+        groups.append({"hooks": [HOOK]})
+    cfg["hooks"]["SessionStart"] = [g for g in groups if g.get("hooks")]
+    return state, p, cfg
+
+
+def cmd_hook(args):
+    state, p, cfg = hook_state()
+    if state != "ok" and "--check" not in args:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, "w", encoding="utf-8").write(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
+        state = "written"
+    print(json.dumps({"hook": state, "path": p}))
+    sys.exit(1 if state in ("missing", "outdated") else 0)
+
+
 def cmd_check(args):
     problems, warnings = [], []
     home = paths.HOME
@@ -214,7 +256,7 @@ def cmd_check(args):
         import speak
         if speak.missing_extra():
             warnings.append(f"audio is on but the audio extra is not installed (missing {', '.join(speak.missing_extra())}): "
-                            "pip install -r engine/requirements-audio.txt, or FOLD_AUDIO=1 in the cloud environment")
+                            "python3 engine/tools/speak.py install (in the cloud, the paper's hook does it)")
         voices = speak.SPEC["languages"]
         if speak.base_lang(paths.cfg("language")) not in voices:
             warnings.append(f"reader.md: audio is on but there is no voice model for language {paths.cfg('language')!r} "
@@ -294,6 +336,13 @@ def cmd_check(args):
             if t.get("name") in ex_theses:
                 warnings.append(f"theses.json: {t.get('name')!r} is the example instance's thesis; write the user's own")
 
+    try:
+        state = hook_state()[0]
+        if state != "ok":
+            warnings.append(f".claude/settings.json: the SessionStart hook is {state} "
+                            "(cloud runs install what the engine needs with it): python3 engine/tools/instance.py hook")
+    except (ValueError, AttributeError, TypeError) as e:
+        warnings.append(f".claude/settings.json is not valid JSON or not a settings object ({e})")
     if not os.path.isdir(os.path.join(home, "engine", "tools")):
         warnings.append("no engine/ submodule here (fine when the engine is checked out elsewhere)")
     md = paths.model_dir()
@@ -723,12 +772,12 @@ def cmd_sync(args):
 
 
 if __name__ == "__main__":
-    cmds = {"init": cmd_init, "check": cmd_check, "leakcheck": cmd_leakcheck, "update": cmd_update, "sync": cmd_sync, "feedback": cmd_feedback}
+    cmds = {"init": cmd_init, "check": cmd_check, "leakcheck": cmd_leakcheck, "update": cmd_update, "sync": cmd_sync, "feedback": cmd_feedback, "hook": cmd_hook}
     c, args = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
     if c in ("", "-h", "--help") or {"-h", "--help"} & set(args):
         print(__doc__); sys.exit(0)
     bad = [a for a in args if a.startswith("-") and a != "-" and not (c == "update" and a in ("--check", "--verify")) \
-           and not (c == "sync" and a in ("--push", "--prune"))]
+           and not (c == "sync" and a in ("--push", "--prune")) and not (c == "hook" and a == "--check")]
     if c not in cmds or bad:     # nothing runs on a typo: `init --help` would lay out an instance in ./--help
         print(f"{__doc__}\nunknown {'flag ' + bad[0] if c in cmds else 'command ' + c}", file=sys.stderr); sys.exit(2)
     cmds[c](args)
