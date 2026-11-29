@@ -9,7 +9,7 @@
   python3 engine/tools/instance.py check
       Validates the instance the tools would use (HOME): reader.md settings (known keys, types, time zone,
       weekdays), sources.json (names, ids, addresses, kinds, duplicates), theses.json (claim, probability,
-      resolution date), the engine submodule and the model. Exit 1 when something must be fixed.
+      resolution date), data/pronunciation.json when audio is on, the engine submodule and the model. Exit 1 when something must be fixed.
 
   python3 engine/tools/instance.py leakcheck <file|->
       The leak gate for anything sent to the public engine repository (an issue, a comment, a diff).
@@ -201,6 +201,32 @@ def cmd_check(args):
         problems.append("reader.md: engine_feedback must be off, relay, issue or pr")
     if paths.cfg("engine_updates") not in ("auto", "rc", "off"):
         problems.append("reader.md: engine_updates must be auto, rc or off")
+    for k, ok in (("audio", ("on", "off")), ("telemetry", ("on", "off")), ("theses_board", ("moved", "full")),
+                  ("tts_engine", ("kokoro",))):
+        if paths.cfg(k) not in ok:
+            problems.append(f"reader.md: {k} must be {' or '.join(ok)}")
+    if paths.cfg("name_search_day") and paths.cfg("name_search_day") not in DAYS:
+        problems.append(f"reader.md: name_search_day must be one of {sorted(DAYS)} or empty")
+    for k in ("audio_max_minutes", "audio_keep_days", "audio_timeout_minutes", "name_search_window_days"):
+        if isinstance(paths.cfg(k), int) and paths.cfg(k) < 1:
+            problems.append(f"reader.md: {k} must be at least 1")
+    if paths.cfg("audio") == "on":
+        voices = json.load(open(os.path.join(paths.ENGINE, "model", "TTS.json"), encoding="utf-8"))["languages"]
+        if paths.cfg("language") not in voices:
+            warnings.append(f"reader.md: audio is on but there is no voice model for language {paths.cfg('language')!r} "
+                            f"(model/TTS.json has {sorted(voices)}); set audio: off")
+        pron = os.path.join(home, "data", "pronunciation.json")
+        if not os.path.exists(pron):
+            warnings.append("data/pronunciation.json is missing (create it with {}; AUDIO.md, Pronunciation)")
+        else:
+            try:
+                pd = json.load(open(pron, encoding="utf-8"))
+                import speak
+                bad = [k for k, v in pd.items() if not (isinstance(v, str) and speak.valid_hint(v))]
+                if bad:
+                    problems.append(f"data/pronunciation.json: hints must be de, en, en-us or /ipa/; not for {bad[:3]}")
+            except (ValueError, AttributeError):
+                problems.append("data/pronunciation.json must be one JSON object {\"term\": \"hint\"}")
     if not paths.cfg("artifact_url"):
         warnings.append("reader.md: artifact_url is empty (set it after the first publish)")
     if len(paths.profile_text()) < 80:
