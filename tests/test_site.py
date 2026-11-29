@@ -1,0 +1,123 @@
+"""site.py builds an issue from a pages file; check_issue.py accepts it and refuses broken ones."""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import unittest
+
+from common import ENGINE, FIXTURES, run, tmp_home
+
+sys.path.insert(0, os.path.join(ENGINE, "tools"))
+import check_issue  # noqa: E402
+
+
+class Issue(unittest.TestCase):
+    def build(self, pages):
+        home = tmp_home(self)
+        src, out = os.path.join(home, "pages.html"), os.path.join(home, "issue.html")
+        open(src, "w", encoding="utf-8").write(pages)
+        r = run("site.py", "template", "issue", "--body", src, "--date", "2026-03-04", "--out", out, home=home)
+        return r, (open(out, encoding="utf-8").read() if r.returncode == 0 else "")
+
+    def test_fixture_builds_and_passes(self):
+        r, html = self.build(open(os.path.join(FIXTURES, "pages.html"), encoding="utf-8").read())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for tag, chunk in check_issue.pages_of(html):
+            self.assertEqual(len(check_issue.REACT_RX.findall(chunk)), 1 if check_issue.READ_RX.search(chunk) else 0, tag)
+        for m in ("REPLY", "AUDIO"):
+            self.assertEqual(html.count(f"<!-- {m}:start -->"), 1)
+        cover = check_issue.pages_of(html)[0][1]
+        self.assertLess(cover.index('class="dateline"'), cover.index("<!-- AUDIO:start -->"))
+        self.assertIn('<meta name="fold:telemetry" content="on">', html)
+        self.assertEqual(check_issue.check(html, "2026-03-04")[0], [])
+
+    def test_duplicate_qid_is_refused(self):
+        pages = open(os.path.join(FIXTURES, "pages.html"), encoding="utf-8").read().replace('data-qid="q2"', 'data-qid="q1"')
+        r, _ = self.build(pages)
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_old_override_still_builds_and_passes_with_a_warning(self):
+        home = tmp_home(self)
+        shutil.copy(os.path.join(FIXTURES, "issue_template_0.3.html"), os.path.join(home, "site", "issue_template.html"))
+        with open(os.path.join(home, "reader.md"), encoding="utf-8") as f:
+            text = f.read().replace("engine_feedback: issue", "engine_feedback: issue\ntelemetry: off", 1)
+        open(os.path.join(home, "reader.md"), "w", encoding="utf-8").write(text)
+        src, out = os.path.join(home, "pages.html"), os.path.join(home, "issue.html")
+        shutil.copy(os.path.join(FIXTURES, "pages.html"), src)
+        r = run("site.py", "template", "issue", "--body", src, "--date", "2026-03-04", "--out", out, home=home)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("sync_snippets.py --instance", r.stderr)
+        html = open(out, encoding="utf-8").read()
+        self.assertIn('<meta name="fold:telemetry" content="off">', html)
+        self.assertNotIn("AUDIO:start", html)
+        c = run("check_issue.py", out, "2026-03-04", home=home)
+        self.assertEqual(c.returncode, 0, c.stdout)
+        self.assertIn("sync_snippets.py --instance", c.stderr)
+
+    def test_a_broken_engine_template_fails_loudly(self):
+        eng = os.path.join(tmp_home(self) + "-engine")
+        for d in ("tools", "site", "model"):
+            shutil.copytree(os.path.join(ENGINE, d), os.path.join(eng, d), ignore=shutil.ignore_patterns("*.onnx*", "__pycache__"))
+        tpl = os.path.join(eng, "site", "issue_template.html")
+        open(tpl, "w", encoding="utf-8").write(open(tpl, encoding="utf-8").read().replace("<!-- AUDIO:start -->", "<!-- AUDIO:strat -->"))
+        r = subprocess.run([sys.executable, os.path.join(eng, "tools", "site.py"), "template", "issue"], capture_output=True,
+                           text=True, env={**os.environ, "MORNING_FOLD_HOME": os.path.join(os.path.dirname(eng), "instance")})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("engine's own template", r.stderr)
+
+    def test_half_an_audio_pair_fails_the_check(self):
+        r, html = self.build(open(os.path.join(FIXTURES, "pages.html"), encoding="utf-8").read())
+        self.assertTrue(check_issue.marker_problems(html.replace("<!-- AUDIO:end -->", "")))
+        self.assertEqual(check_issue.marker_problems(html), [])
+
+    def test_bars_survive_a_css_whitespace_change_in_an_override(self):
+        home = tmp_home(self)
+        tpl = open(os.path.join(ENGINE, "site", "issue_template.html"), encoding="utf-8").read().replace(".desk-opts{", ".desk-opts {")
+        open(os.path.join(home, "site", "issue_template.html"), "w", encoding="utf-8").write(tpl)
+        src, out = os.path.join(home, "pages.html"), os.path.join(home, "issue.html")
+        shutil.copy(os.path.join(FIXTURES, "pages.html"), src)
+        r = run("site.py", "template", "issue", "--body", src, "--date", "2026-03-04", "--out", out, home=home, check=True)
+        self.assertNotIn("warning", r.stderr)
+        self.assertEqual(open(out, encoding="utf-8").read().count('<div class="react"'), 1)
+
+    def test_snippet_records_reading_only_when_the_page_says_on(self):
+        desk = open(os.path.join(ENGINE, "site", "desk_snippet.html"), encoding="utf-8").read()
+        self.assertIn("if(meta('telemetry')!=='on') return;", desk)
+
+    def test_read_class_is_matched_as_a_token(self):
+        for cls, hit in (("read", True), ("x read", True), ("read y", True), ("read-more", False), ("thread", False)):
+            self.assertEqual(bool(check_issue.READ_RX.search(f'<div class="{cls}">')), hit, cls)
+
+    def test_question_rules(self):
+        self.assertEqual(check_issue.question_problems([("q1", ["Yes", "No"])]), [])
+        self.assertTrue(check_issue.question_problems([("q%d" % i, ["Yes"]) for i in range(4)]))
+        self.assertTrue(check_issue.question_problems([("q1", list("abcde"))]))
+        self.assertTrue(check_issue.question_problems([("", ["Yes"])]))
+
+    def test_story_page_without_a_bar_fails_the_check(self):
+        r, html = self.build(open(os.path.join(FIXTURES, "pages.html"), encoding="utf-8").read())
+        broken = re.sub(r'<div class="react"[^>]*></div>', "", html)
+        self.assertTrue(any("reaction bars" in p for p in check_issue.check(broken, "2026-03-04")[0]))
+
+
+class Week(unittest.TestCase):
+    def test_week_page_with_questions_passes(self):
+        home = tmp_home(self)
+        tpl = run("site.py", "template", "week", home=home, check=True).stdout
+        w = json.loads(re.search(r'<script type="application/json" id="week">(.*?)</script>', tpl, re.S).group(1))
+        w.pop("sample")
+        src, out = os.path.join(home, "week.json"), os.path.join(home, "week.html")
+        json.dump(w, open(src, "w", encoding="utf-8"))
+        run("site.py", "template", "week", "--json", src, "--date", "2026-03-01", "--out", out, home=home, check=True)
+        self.assertEqual(check_issue.check_week(open(out, encoding="utf-8").read(), "2026-03-01")[0], [])
+        old = re.sub(r"<!-- AUDIO:start -->.*?<!-- AUDIO:end -->", "", open(out, encoding="utf-8").read(), flags=re.S)
+        self.assertEqual(check_issue.check_week(old, "2026-03-01")[0], [])          # an old override: a warning only
+        w["questions"] = [{"qid": "q%d" % i, "text": "?"} for i in range(4)]
+        json.dump(w, open(src, "w", encoding="utf-8"))
+        run("site.py", "template", "week", "--json", src, "--date", "2026-03-01", "--out", out, home=home, check=True)
+        self.assertTrue(any("at most 3" in p for p in check_issue.check_week(open(out, encoding="utf-8").read())[0]))
+
+if __name__ == "__main__":
+    unittest.main()

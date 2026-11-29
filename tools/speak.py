@@ -1,0 +1,366 @@
+#!/usr/bin/env python3
+"""The audio edition: a script written for the ear (AUDIO.md), spoken locally into one MP4.
+
+  python3 tools/speak.py check SCRIPT.md [--lang en|de]
+      Validates without speaking: length (audio_max_minutes), hints, brackets, digits left in, banned words.
+  python3 tools/speak.py synth SCRIPT.md [--lang en|de] [--voice V] [--threads N] --out EPISODE.mp4
+      Speaks the script (after `check`), one sentence per call, into AAC in an MP4 (brand isom). Prints
+      JSON {seconds, words, sentences, hints_applied, pronunciations_applied, model, voice, took_s}.
+  python3 tools/speak.py sample [--lang en|de] [--voice V] --out DIR
+      A 20-second sample per voice offered for the language (or the one given), for the reader to choose.
+  python3 tools/speak.py models [--download en|de]
+      Status of the pinned voice models (model/TTS.json); --download fetches one language's files into
+      $MORNING_FOLD_TTS_CACHE (default ~/.cache/morning-fold/tts/) and verifies every sha256.
+
+--lang defaults to reader.md's language, --voice to audio_voice (else the language's default in TTS.json),
+--threads to half the CPUs. Hints in a script: [text](de) German rules, [text](en) English sounds (also
+inside a German script), [text](/ipa/) exactly these phonemes. data/pronunciation.json {"term": "hint"}
+adds hints to unhinted text, longest term first, whole words only.
+
+Needs the audio extra: pip install -r requirements-audio.txt (only `check` and `models` without --download run
+without it). Exit codes: 0 done; 1 the script has problems (printed as JSON), a wrong call, or synthesis failed;
+3 the audio extra is not installed (nothing downloaded, nothing spoken).
+Licence: the engine is MIT and contains none of the following, but the audio extra installs phonemizer and
+the espeak-ng library (both GPL-3.0-or-later) on this machine, and this tool calls them. Anyone who
+redistributes an environment image with the extra installed is bound by the GPL for those parts. The voice
+models are Apache-2.0 (model/TTS.json).
+"""
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import paths  # noqa: E402
+
+SPEC = json.load(open(os.path.join(paths.ENGINE, "model", "TTS.json"), encoding="utf-8"))
+CACHE = os.path.abspath(os.path.expanduser(os.environ.get("MORNING_FOLD_TTS_CACHE") or "~/.cache/morning-fold/tts"))
+WPM = {"en": 150, "de": 130}
+BANNED = {"de": ["Geschichte", "Meine Lesart"], "en": []}       # AUDIO.md, Register
+ESPEAK = {"de": "de", "en": "en-us", "en-us": "en-us"}         # a hint's language -> espeak voice; (en) is en-us
+HINT = re.compile(r"\[([^\[\]\n]+)\]\(([^()\n]+)\)")
+MARK = re.compile(r"\([a-z]{2}(?:-[a-z]+)?\)")                 # espeak's language-switch flags in its output
+YEAR = re.compile(r"(1[89]|2[01])\d\d")
+ABBR = {"de": ["z. B.", "d. h.", "u. a.", "s. o.", "Dr.", "Prof.", "Mio.", "Mrd.", "Nr.", "bzw.", "ca.", "vgl.",
+               "usw.", "etc.", "St.", "Hr.", "Hrn.", "Fr."],
+        "en": ["Dr.", "Mr.", "Mrs.", "Ms.", "Prof.", "St.", "Inc.", "Ltd.", "Co.", "e.g.", "i.e.", "vs.", "etc."]}
+SENTENCE_PAUSE, SECTION_PAUSE = 0.12, 0.35      # the timing Ali approved by ear
+SAMPLE = {
+    "en": "Good morning. This is your Morning Fold for Tuesday, the third of March. Halcyon Mutual says its claims "
+          "assistant now settles simple glass claims without a handler, and the Northmark Insurance Authority wants "
+          "every insurer to list the models that touch a customer. Here is what that means for you.",
+    "de": "Guten Morgen. Hier ist Ihre [Morning Fold](en) für Dienstag, den dritten März. [Halcyon Mutual](en) meldet, "
+          "dass ihr Schadenassistent einfache Glasschäden jetzt ohne Sachbearbeiter reguliert. Und die Aufsicht in "
+          "[Northmark](en) will von jedem Versicherer wissen, welche Modelle Kunden berühren. Unsere Einschätzung "
+          "folgt im ersten Thema.",
+}
+
+
+def valid_hint(h):
+    return h in ESPEAK or len(h) > 2 and h[0] == h[-1] == "/"
+
+
+def missing_extra():
+    """The audio extra's modules that are not installed (looked up, not imported)."""
+    return [m for m in ("kokoro_onnx", "phonemizer", "espeakng_loader", "av") if importlib.util.find_spec(m) is None]
+
+
+# ---------------------------------------------------------------- the script (pure functions, no model)
+def paragraphs(md):
+    """Markdown -> paragraphs of spoken text (hints kept). A heading is its own paragraph; markup is dropped."""
+    out, cur = [], []
+    for line in md.splitlines() + [""]:
+        s = line.strip()
+        head = s.startswith("#")
+        s = re.sub(r"^(#+|[-*+]|>)\s*", "", s).replace("**", "").replace("*", "")
+        if (not s or head) and cur:
+            out.append(" ".join(cur)); cur = []
+        if s and head:
+            out.append(s)
+        elif s:
+            cur.append(s)
+    return out
+
+
+def spoken(text):
+    """What the listener hears: hints replaced by their text."""
+    return HINT.sub(lambda m: m.group(1), text)
+
+
+def sentences(par, lang):
+    """One paragraph -> sentences; abbreviations and hints never end one."""
+    keep = []
+    def hold(s):
+        keep.append(s)
+        return f"\x00{len(keep) - 1}\x00"
+    t = HINT.sub(lambda m: hold(m.group(0)), par)
+    for a in sorted(ABBR.get(lang, []), key=len, reverse=True):
+        t = re.sub(r"(?<!\w)" + re.escape(a), lambda m: hold(m.group(0)), t)
+    parts = re.split(r"(?<=[.?!])\s+", t)
+    back = lambda s: re.sub(r"\x00(\d+)\x00", lambda m: keep[int(m.group(1))], s)
+    return [back(p).strip() for p in parts if p.strip()]
+
+
+def pronounce(text, table):
+    """Adds the pronunciation list's hints to unhinted text: longest term first, whole words, never inside a hint.
+    Returns (text, count)."""
+    terms = sorted((t for t in table if t.strip()), key=len, reverse=True)
+    if not terms:
+        return text, 0
+    rx = re.compile(r"(?<!\w)(" + "|".join(map(re.escape, terms)) + r")(?!\w)")
+    n, out, pos = 0, [], 0
+    for m in list(HINT.finditer(text)) + [None]:
+        plain = text[pos:m.start() if m else len(text)]
+        plain, k = rx.subn(lambda x: f"[{x.group(1)}]({table[x.group(1)]})", plain)
+        out.append(plain + (m.group(0) if m else ""))
+        n += k
+        pos = m.end() if m else len(text)
+    return "".join(out), n
+
+
+def prepared(md, table):
+    """The script's paragraphs with the pronunciation list applied, and how many hints that added."""
+    done = [pronounce(p, table) for p in paragraphs(md)]
+    return [p for p, _ in done], sum(n for _, n in done)
+
+
+def check(md, lang, max_minutes, table=None):
+    """Problems that stop synthesis, plus counts. The pronunciation list is applied first, so a listed name with
+    digits in it is no problem: text inside hints is never checked for digits."""
+    hints = [m for p in paragraphs(md) for m in HINT.finditer(p)]
+    pars, applied = prepared(md, table or {})
+    talk = [spoken(p) for p in pars]
+    words = sum(len(re.findall(r"\w+", t)) for t in talk)
+    limit = max_minutes * WPM.get(lang, 150)
+    problems = []
+    if lang not in SPEC["languages"]:
+        problems.append(f"no voice model for language {lang!r} (model/TTS.json has {sorted(SPEC['languages'])})")
+    if not words:
+        problems.append("nothing to say: the script has no words")
+    if words > limit:
+        problems.append(f"{words} words, the limit is {limit} ({max_minutes} minutes); cut the script")
+    for m in hints:
+        if not valid_hint(m.group(2)):
+            problems.append(f"unknown hint ({m.group(2)}) on {m.group(1)!r}: use de, en, en-us or /ipa/")
+    for p in pars:
+        bad = re.search(r"[\[\]]", HINT.sub("", p))
+        if bad:
+            rest = HINT.sub("", p)
+            problems.append(f"unbalanced or broken hint brackets near {rest[max(0, bad.start() - 20):bad.start() + 40]!r}")
+    for p, t in zip(pars, talk):
+        for d in re.findall(r"\d+(?:[.,:]\d+)*", HINT.sub("", p)):
+            if not YEAR.fullmatch(d):
+                problems.append(f"digits left in: {d!r} (spell numbers and dates for the ear; only years stay)")
+        for w in BANNED.get(lang, []):
+            if re.search(r"(?<!\w)" + re.escape(w) + r"(?!\w)", t, re.I):
+                problems.append(f"banned word {w!r} (AUDIO.md, Register)")
+    return {"words": words, "max_words": limit, "paragraphs": len(pars),
+            "sentences": sum(len(sentences(p, lang)) for p in pars), "hints_applied": len(hints),
+            "pronunciations_applied": applied, "problems": problems}
+
+
+def clean(ph, vocab):
+    """espeak output -> what the model can say: switch flags stripped, ʏ -> y (Kokoro has no ʏ), then the vocab
+    filter. The order matters: filtering first silently drops every short ü."""
+    ph = MARK.sub("", ph).replace("ʏ", "y")
+    return re.sub(r"\s+", " ", "".join(c for c in ph if c in vocab)).strip()
+
+
+def phonemes(sentence, lang, vocab, g2p):
+    """A sentence with hints -> phonemes. g2p(text, espeak_lang) is espeak; [x](/ipa/) passes through."""
+    parts, pos = [], 0
+    for m in HINT.finditer(sentence):
+        parts.append(g2p(sentence[pos:m.start()], ESPEAK[lang]))
+        h = m.group(2)
+        parts.append(h.strip("/") if h.startswith("/") else g2p(m.group(1), ESPEAK[h]))
+        pos = m.end()
+    parts.append(g2p(sentence[pos:], ESPEAK[lang]))
+    return clean(" ".join(p for p in parts if p and p.strip()), vocab)
+
+
+# ---------------------------------------------------------------- models
+def sha256(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def model_files(lang, download=False):
+    """{name: local path} for a language's pinned files, each verified; download=True fetches what is missing or
+    wrong (a download that fails its checksum is deleted and stops the tool)."""
+    spec = SPEC["languages"].get(lang)
+    if not spec:
+        raise SystemExit(f"no voice model for language {lang!r} in model/TTS.json")
+    d = os.path.join(CACHE, lang)
+    res = {}
+    for name, f in spec["files"].items():
+        p = os.path.join(d, name)
+        if not (os.path.exists(p) and os.path.getsize(p) == f["size"] and sha256(p) == f["sha256"]):
+            if not download:
+                raise SystemExit(f"{lang} voice model missing or not verified ({name}): "
+                                 f"python3 tools/speak.py models --download {lang}")
+            import get_model
+            os.makedirs(d, exist_ok=True)
+            tmp = p + ".part"
+            print(f"downloading {name} ({f['size'] / 1e6:.0f} MB)", file=sys.stderr)
+            try:
+                get_model.download(f["from"], tmp)
+                got = sha256(tmp)
+                if got != f["sha256"]:
+                    raise SystemExit(f"{name}: checksum mismatch (got {got}, expected {f['sha256']}); file deleted")
+                os.replace(tmp, p)
+            finally:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+        res[name] = p
+    return res
+
+
+# ---------------------------------------------------------------- the backend (tts_engine: kokoro)
+def espeak_path():
+    """espeak-ng ignores a data path longer than its buffer (about 160 characters) and falls back to a path baked in
+    at build time; ESPEAK_DATA_PATH, relative where that is shorter, is what it then reads."""
+    if os.path.exists(os.path.join(os.environ.get("ESPEAK_DATA_PATH") or "-", "phontab")):
+        return                    # an inherited path that works from here
+    import espeakng_loader
+    d = espeakng_loader.get_data_path()
+    short = min(d, os.path.relpath(d), key=len)
+    if len(short) > 150:          # a short symlink in the work dir
+        link = os.path.join(paths.work_dir(), "espeak-ng-data")
+        if os.path.realpath(link) != os.path.realpath(d):
+            if os.path.lexists(link):
+                os.remove(link)
+            os.symlink(d, link)
+        short = min(link, os.path.relpath(link), key=len)
+    if len(short) > 150:
+        raise SystemExit(f"the espeak-ng data path is too long for espeak ({len(short)} characters): "
+                         f"symlink {d} to a short path and set ESPEAK_DATA_PATH to it")
+    os.environ["ESPEAK_DATA_PATH"] = short
+
+
+def g2p(text, lang):
+    """espeak-ng through phonemizer, called directly: kokoro-onnx's own phonemize filters by its vocab first."""
+    if not text.strip():
+        return ""
+    import espeakng_loader
+    import phonemizer
+    from phonemizer.backend.espeak.wrapper import EspeakWrapper
+    espeak_path()
+    EspeakWrapper.set_library(espeakng_loader.get_library_path())
+    EspeakWrapper.set_data_path(None)      # a path set here is made absolute (too long); espeak reads ESPEAK_DATA_PATH
+    return phonemizer.phonemize(text, lang, preserve_punctuation=True, with_stress=True)
+
+
+def synthesize(pars, lang, voice, threads, deadline=None):
+    """The whole backend contract: paragraphs of sentences (text with hints) -> (float32 samples, sample rate).
+    A better model is a new function behind tts_engine plus its model/TTS.json entry."""
+    if paths.cfg("tts_engine") != "kokoro":
+        raise SystemExit(f"unknown tts_engine {paths.cfg('tts_engine')!r} (this engine has: kokoro)")
+    files = model_files(lang, download=True)
+    espeak_path()
+    import numpy as np
+    import onnxruntime as rt
+    from kokoro_onnx import Kokoro
+    so = rt.SessionOptions()
+    so.intra_op_num_threads, so.inter_op_num_threads = threads, 1
+    onnx = next(p for n, p in files.items() if n.endswith(".onnx"))
+    k = Kokoro.from_session(rt.InferenceSession(onnx, so, providers=["CPUExecutionProvider"]),
+                            next(p for n, p in files.items() if not n.endswith(".onnx")))
+    if voice not in k.get_voices():
+        raise SystemExit(f"voice {voice!r} is not in the {lang} model (it has {', '.join(k.get_voices()[:12])} ...)")
+    out, sr = [], 24000
+    for par in pars:
+        for i, s in enumerate(par):
+            ph = phonemes(s, lang, k.tokenizer.vocab, g2p)
+            if any(c.isalpha() for c in ph):
+                a, sr = k.create(ph, voice=voice, is_phonemes=True)
+                out += [a.astype(np.float32), np.zeros(int(sr * (SECTION_PAUSE if i == len(par) - 1 else SENTENCE_PAUSE)), np.float32)]
+            if deadline and time.time() > deadline:
+                raise SystemExit(f"synthesis passed audio_timeout_minutes ({paths.cfg('audio_timeout_minutes')}); no audio")
+    return (np.concatenate(out) if out else np.zeros(0, np.float32)), sr
+
+
+def mux(samples, sr, out):
+    """AAC 64 kbit/s mono in an MP4 with major brand isom (an .m4a brand is refused by the artifact upload)."""
+    import av
+    tmp = out + ".part"
+    try:
+        with av.open(tmp, "w", format="mp4", options={"brand": "isom"}) as c:
+            st = c.add_stream("aac", rate=sr, layout="mono")
+            st.bit_rate = 64000
+            fr = av.AudioFrame.from_ndarray(samples.reshape(1, -1), format="fltp", layout="mono")
+            fr.sample_rate = sr
+            for pk in [*st.encode(fr), *st.encode(None)]:
+                c.mux(pk)
+        os.replace(tmp, out)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def speak(md, lang, voice, threads, out, deadline=None):
+    """check, then synthesize and mux; the JSON synth prints."""
+    t0 = time.time()
+    table = paths.load_json(os.path.join("data", "pronunciation.json"), {})
+    res = check(md, lang, paths.cfg("audio_max_minutes"), table)
+    if res["problems"]:
+        print(json.dumps({**res, "ok": False}, ensure_ascii=False, indent=1))
+        sys.exit(1)
+    pars = [sentences(p, lang) for p in prepared(md, table)[0]]
+    samples, sr = synthesize(pars, lang, voice, threads, deadline)
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    mux(samples, sr, out)
+    return {"seconds": round(len(samples) / sr, 1), "words": res["words"], "sentences": sum(map(len, pars)),
+            "hints_applied": res["hints_applied"], "pronunciations_applied": res["pronunciations_applied"],
+            "model": next(n for n in SPEC["languages"][lang]["files"] if n.endswith(".onnx")), "voice": voice,
+            "took_s": round(time.time() - t0, 1), "out": out}
+
+
+# ---------------------------------------------------------------- command line
+def main(args):
+    if not args or args[0] not in ("check", "synth", "sample", "models") or {"-h", "--help"} & set(args):
+        sys.exit(__doc__)
+    opt = lambda k, d=None: args[args.index(k) + 1] if k in args and args.index(k) + 1 < len(args) else d
+    cmd = args[0]
+    lang = opt("--lang") or paths.cfg("language")
+    voice = opt("--voice") or paths.cfg("audio_voice") or SPEC["languages"].get(lang, {}).get("voice")
+    threads = int(opt("--threads") or max(1, (os.cpu_count() or 2) // 2))
+    if cmd == "check":
+        if len(args) < 2:
+            sys.exit(__doc__)
+        res = check(open(args[1], encoding="utf-8").read(), lang, paths.cfg("audio_max_minutes"),
+                    paths.load_json(os.path.join("data", "pronunciation.json"), {}))
+        print(json.dumps({**res, "ok": not res["problems"]}, ensure_ascii=False, indent=1))
+        sys.exit(1 if res["problems"] else 0)
+    if (cmd != "models" or opt("--download")) and missing_extra():
+        print(f"audio extra not installed (missing {', '.join(missing_extra())}): "
+              "pip install -r requirements-audio.txt", file=sys.stderr)
+        sys.exit(3)
+    if cmd == "models":
+        if opt("--download"):
+            model_files(opt("--download"), download=True)
+        res = {}
+        for lg, spec in SPEC["languages"].items():
+            res[lg] = {n: ("ok" if os.path.exists(p) and sha256(p) == f["sha256"] else
+                           "checksum mismatch" if os.path.exists(p) else "missing")
+                       for n, f in spec["files"].items() for p in [os.path.join(CACHE, lg, n)]}
+        print(json.dumps({"cache": CACHE, "files": res, "license": {lg: s["license"] for lg, s in SPEC["languages"].items()}}, indent=1))
+        return
+    if not opt("--out") or cmd == "synth" and len(args) < 2:
+        sys.exit(__doc__)
+    if cmd == "sample":
+        made = [speak(SAMPLE[lang], lang, v, threads, os.path.join(opt("--out"), f"{lang}-{v}.mp4"))
+                for v in ([opt("--voice")] if opt("--voice") else SPEC["languages"][lang]["voices"])]
+        print(json.dumps(made, ensure_ascii=False, indent=1))
+        return
+    made = speak(open(args[1], encoding="utf-8").read(), lang, voice, threads, opt("--out"),
+                 time.time() + 60 * paths.cfg("audio_timeout_minutes"))
+    print(json.dumps(made, ensure_ascii=False, indent=1))
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

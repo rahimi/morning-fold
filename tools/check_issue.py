@@ -6,7 +6,11 @@
 Exits 1 with the problems listed when the page would render broken: content
 outside the book (left over from the template), unbalanced sections, pages that
 are not direct children of the book, a missing or duplicated reply block, a
-wrong edition date, the template's sample pages (data-sample) or unfilled
+duplicated audio block (a missing one, from a template override older than 0.4.0,
+is only a warning), a story page (one with My read) without exactly one reaction
+bar, letter questions
+that break the rules (at most 3, unique qids, at most 4 options each), a wrong
+edition date, the template's sample pages (data-sample) or unfilled
 {{PLACEHOLDERS}} still in the page.
 """
 import re
@@ -15,6 +19,59 @@ from html.parser import HTMLParser
 
 VOID = {"meta", "link", "br", "img", "input", "hr", "source", "wbr", "area", "base", "col", "embed", "track"}
 WATCH = {"main", "section", "div", "ul", "ol", "li", "nav", "p"}
+
+
+PAGE_RX = re.compile(r'<section\b[^>]*\bclass="[^"]*\bpage\b[^"]*"[^>]*>')
+READ_RX = re.compile(r'class="(?:[^"]*\s)?read(?:\s[^"]*)?"')      # the class token read, not read-more
+DESK = "data-desk"       # on the desk snippet's reply section: the reply block also wires reactions and questions
+OLD = "this template has no AUDIO/desk block: run sync_snippets.py --instance to get reactions and audio"
+
+
+def is_old(html):
+    return not re.search(r"<!-- AUDIO:start -->.*?<!-- AUDIO:end -->", html, re.S) or DESK not in html
+
+
+def marker_problems(html):
+    """One REPLY marker pair; one AUDIO pair, or none in a page from an instance override without it (a warning).
+    A half pair is always a problem."""
+    p = []
+    for mk in ("REPLY", "AUDIO"):
+        a, b = html.count("<!-- %s:start -->" % mk), html.count("<!-- %s:end -->" % mk)
+        if (a, b) != (1, 1) and not (mk == "AUDIO" and (a, b) == (0, 0)):
+            p.append("%s markers: %d start, %d end; expected one pair" % (mk, a, b))
+    return p
+REACT_RX = re.compile(r'<div class="react"')
+
+
+def pages_of(html):
+    """[(opening tag, chunk up to the next page)] for every page section."""
+    starts = list(PAGE_RX.finditer(html))
+    return [(m.group(0), html[m.start():starts[k + 1].start() if k + 1 < len(starts) else len(html)])
+            for k, m in enumerate(starts)]
+
+
+def question_problems(qs):
+    """qs: [(qid, [options])] -> rule breaks: at most 3 questions, unique non-empty qids, at most 4 options."""
+    p = []
+    if len(qs) > 3:
+        p.append("%d questions in the letter, at most 3" % len(qs))
+    ids = [q for q, _ in qs]
+    if any(not q for q in ids) or len(set(ids)) != len(ids):
+        p.append("question ids must be unique and non-empty, got %s" % ids)
+    p += ["question %s has %d options, at most 4" % (q, len(o)) for q, o in qs if len(o) > 4]
+    return p
+
+
+def asks_of(html):
+    """The letter's questions: every item of a list with class ask (scripts left out)."""
+    qs = []
+    html = re.sub(r"<script\b.*?</script>", "", html, flags=re.S)
+    for ul in re.findall(r'<ul class="ask">(.*?)</ul>', html, re.S):
+        for attrs in re.findall(r"<li\b([^>]*)>", ul):
+            q = re.search(r'data-qid="([^"]*)"', attrs)
+            o = re.search(r'data-options="([^"]*)"', attrs)
+            qs.append((q.group(1) if q else "", [x for x in (o.group(1) if o else "Yes|No").split("|") if x.strip()]))
+    return qs
 
 
 class Walk(HTMLParser):
@@ -90,9 +147,12 @@ def check(html, date=None):
         p.append("only %d pages" % w.pages)
     if w.navs != 1:
         p.append("%d page navs, expected 1" % w.navs)
-    for m in ("<!-- REPLY:start -->", "<!-- REPLY:end -->"):
-        if html.count(m) != 1:
-            p.append("%s appears %d times, expected once" % (m, html.count(m)))
+    p += marker_problems(html)
+    for tag, chunk in pages_of(html):
+        if DESK in html and READ_RX.search(chunk) and len(REACT_RX.findall(chunk)) != 1:
+            p.append("story page %s has %d reaction bars, expected 1 (build it with site.py template issue --body)"
+                     % (re.search(r'id="([^"]*)"', tag).group(1) if 'id="' in tag else "?", len(REACT_RX.findall(chunk))))
+    p += question_problems(asks_of(html))
     samples = re.findall(r"<[a-z]+\b[^>]*\sdata-sample\b", html)
     if samples:
         p.append("%d sample element(s) from the template survive (data-sample): replace every sample page"
@@ -123,11 +183,10 @@ def check_week(html, date=None):
             for k in ("issued", "week_label", "theses"):
                 if k not in w:
                     p.append("#week JSON lacks %r" % k)
+            p += question_problems([(q.get("qid", ""), q.get("options") or ["Yes", "No"]) for q in w.get("questions") or []])
         except ValueError as e:
             p.append("#week JSON does not parse: %s" % e)
-    for mk in ("<!-- REPLY:start -->", "<!-- REPLY:end -->"):
-        if html.count(mk) != 1:
-            p.append("%s appears %d times, expected once" % (mk, html.count(mk)))
+    p += marker_problems(html)
     left = sorted(set(re.findall(r"\{\{[A-Z_]+\}\}", html)))
     if left:
         p.append("unfilled placeholders %s: build the page from `site.py template week`" % ", ".join(left))
@@ -143,7 +202,10 @@ if __name__ == "__main__":
     args = [a for a in args if a != "--week"]
     if not args:
         sys.exit(__doc__)
-    problems, pages = (check_week if week else check)(open(args[0], encoding="utf-8").read(), args[1] if len(args) > 1 else None)
+    html = open(args[0], encoding="utf-8").read()
+    problems, pages = (check_week if week else check)(html, args[1] if len(args) > 1 else None)
+    if is_old(html):
+        sys.stderr.write("warning: %s\n" % OLD)
     if problems:
         print("NOT OK, do not publish:")
         for x in problems:

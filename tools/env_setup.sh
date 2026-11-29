@@ -17,4 +17,16 @@ python3 -m playwright install --with-deps chromium || python3 -m playwright inst
 if [ "${FOLD_PRELOAD_WHISPER:-0}" = "1" ]; then
   python3 -c "from faster_whisper import WhisperModel; WhisperModel('${FOLD_WHISPER_MODEL:-large-v3-turbo}', device='cpu', compute_type='int8')"
 fi
+# The audio edition (AUDIO.md), only when the environment's variables set FOLD_AUDIO=1. Same packages as
+# requirements-audio.txt; phonemizer and espeak-ng are GPL-3.0-or-later (installed here, never part of the engine).
+if [ "${FOLD_AUDIO:-0}" = "1" ]; then
+  python3 -m pip install --break-system-packages -q "kokoro-onnx==0.6.1" "phonemizer>=3.4" "espeakng-loader>=0.2.4"
+  # The voice model (about 120 MB English, 330 MB German) downloads on first use; FOLD_PRELOAD_TTS=en or de
+  # fetches it here instead, if this script still finishes within the setup limit.
+  if [ -n "${FOLD_PRELOAD_TTS:-}" ] && [ -f engine/tools/speak.py ]; then
+    python3 engine/tools/speak.py models --download "$FOLD_PRELOAD_TTS"
+  elif [ -n "${FOLD_PRELOAD_TTS:-}" ]; then
+    echo "FOLD_PRELOAD_TTS: no engine/tools/speak.py here; the voice model downloads on first use"
+  fi
+fi
 echo "morning-fold environment ready"

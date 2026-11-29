@@ -1,0 +1,108 @@
+# The audio edition
+
+The paper can also be heard: a short spoken edition of each weekday issue and a two-minute Sunday week-ahead,
+spoken on the run's own machine by `tools/speak.py` and played from the edition's page. This file is the method
+for the script. RUN.md says when the run writes it and how the episode reaches the page.
+
+It is an **edited edition, not a reading of the page**. A full issue read aloud runs well over twenty minutes;
+the audio keeps what a listener on the way to work needs and leaves the rest on the page.
+
+## When
+
+- Every issue day except Saturday (`issue_days` in reader.md). Saturday never has audio, also when it is an
+  issue day; the dreaming run makes none.
+- Sunday (`week_ahead_day`): the week-ahead audio, about two minutes. **Skip it when fewer than two watch items
+  carry a real signal** (a non-empty `signal` that says what would count); the page then shows no player.
+- Only with `audio: on` and a voice model for reader.md's `language` (`model/TTS.json`: English and German).
+- The text edition never waits for the audio. When the script fails `check`, synthesis fails, or it runs past
+  `audio_timeout_minutes`, there is no audio that day (RUN.md says what to log and when to tell the reader).
+
+## The script
+
+Write it in reader.md's `language`, from the issue record (`issues/<date>.json`; Sunday: the week JSON), into
+`.work/audio-script.md`. **Written natively, never translated**: a German paper gets a script a German editor
+would write for German ears, not an English script put into German.
+
+Markdown, kept simple: a `#` heading starts a section (and is spoken, so make it a short spoken line, a longer
+pause follows), paragraphs are separated by a blank line, nothing else. No lists, links, tables or emphasis.
+
+### Weekday issue, in this order
+
+1. Dateline: one sentence with the paper's name, weekday and date ("This is your Morning Fold for Wednesday,
+   the fourth of March").
+2. Each story, in the page's order:
+   - the headline claim in one sentence;
+   - two to four sentences of substance: who, what, the figure that matters, who reported it ("two trade
+     outlets reported", "the company confirmed");
+   - the memory line: what the paper knew before today, with its date;
+   - the read, at most two sentences: what it means for the reader, what to watch.
+3. In brief: one sentence per item.
+4. Theses: only those that moved today, with the new probability in words and why. None moved: one sentence.
+5. Close: "The letter is on the back page."
+
+### Sunday week-ahead, about two minutes
+
+1. The week in one sentence.
+2. At most three things to watch, each with the signal that would count.
+3. Theses that moved this week or resolve this week.
+4. Close: "Everything else is in the calendar."
+
+Dates only where they carry meaning ("results on Thursday"), not for every calendar item.
+
+### Register
+
+German: the story is a *Thema* (heading "Thema: ..."), the short items are *Kurzmeldungen*, Sunday is the
+*Wochenvorschau*, the read is *Unsere Einschätzung*. Never *Geschichte* and never *Meine Lesart*; `speak.py check`
+refuses both. English: the page's words (story, in brief, week ahead) and "our read" for the read.
+
+### For the ear
+
+- **Numbers and dates spelled out** in the script's language, the way a newsreader says them: "two point three
+  billion", "zwei Komma drei Milliarden", "the third of March", "am dritten März", "thirty-eight percent". No
+  digits except years ("2026" may stay; `check` refuses any other digit).
+- No sources list, no URLs, no quotation marks: say "said", "according to", "told the trade weekly".
+- Abbreviations a listener cannot see: say them in full the first time ("the Northmark Insurance Authority",
+  later "the authority"), or as letters only when that is how people say them.
+- Short sentences; one idea each. Each sentence is spoken on its own, so a sentence must make sense alone.
+- Names the voice will get wrong: a hint (below), or the pronunciation list.
+
+### Length
+
+At most `audio_max_minutes` (default 8) of speech: 150 words a minute in English, 130 in German (8 minutes:
+1,200 and 1,040 words). `speak.py check` counts and refuses a longer script; cut, don't speed up.
+
+## Pronunciation
+
+**Hints**, inline, around the words they apply to:
+
+| hint | meaning |
+|---|---|
+| `[Lüneburg](de)` | say it by German rules (in an English script) |
+| `[Claims and Code](en)` | say it with English sounds (in a German script, too: the German voice keeps them English) |
+| `[Corvane](/kˈɔːɹveɪn/)` | exactly these phonemes (IPA as espeak writes it, stress marks included) |
+
+**The pronunciation list** `data/pronunciation.json` is the paper's memory for names: `{"term": "hint"}`, hint
+`de`, `en` or `/ipa/`. `speak.py` adds the hint to every unhinted occurrence, longest term first, whole words
+only. It is maintained, not guessed: when the reader reports a mispronounced name (a reply, or "Something's
+off" on the audio), the dreaming run adds the entry and checks it by ear with `speak.py sample`. Start it at
+setup with the two or three hardest names on the watch list. A fictional sample:
+`examples/instance/data/pronunciation.json`; sample scripts: `examples/audio/`.
+
+## Making it
+
+```bash
+python3 engine/tools/speak.py check .work/audio-script.md               # length, hints, digits, register
+python3 engine/tools/speak.py synth .work/audio-script.md --out .work/audio-<date>.mp4
+```
+
+`synth` checks first, then speaks one sentence at a time (a short pause between sentences, a longer one between
+sections) and writes AAC in an MP4 that the page can play. It prints seconds, words, sentences, the hints and list
+entries applied, model, voice and the time it took. The voice: reader.md `audio_voice`, else the language's
+default (`af_heart` for English, `martin` for German); `speak.py sample` renders 20 seconds per voice for the
+reader to choose.
+
+The voice models are pinned by sha256 in `model/TTS.json` and downloaded on first use into
+`$MORNING_FOLD_TTS_CACHE` (default `~/.cache/morning-fold/tts/`): `speak.py models` shows their state. The audio
+needs the optional extra `requirements-audio.txt` (`FOLD_AUDIO=1` in the cloud environment). It installs
+phonemizer and espeak-ng, which are GPL-3.0-or-later; the engine itself contains none of their code
+(`speak.py --help`).

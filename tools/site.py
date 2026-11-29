@@ -10,13 +10,15 @@
       Today's issue: the template with its sample pages replaced by PAGES.html (the section elements, cover
       first, back page last). In PAGES.html, a line holding only the comment REPLY (written as an HTML
       comment) marks where the reply block goes on the back page; site.py puts the template's reply block
-      there. --date sets the edition meta. Then run check_issue.py on FILE.
+      there, the audio block after the cover's dateline, and a reaction bar on every story page (a page with
+      My read). It refuses letter questions that break the rules. --date sets the edition meta. Then run
+      check_issue.py on FILE.
 
   python3 tools/site.py template week --json WEEK.json --date YYYY-MM-DD --out FILE
       The week-ahead page: the template with its #week JSON replaced by WEEK.json (validated).
 
   python3 tools/site.py which
-      Which file each template, the reply snippet and the theme come from (engine or instance).
+      Which file each template, the snippets and the theme come from (engine or instance).
 
 Page structure and what may change are described in the templates' own comments and in RUN.md.
 """
@@ -27,6 +29,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paths  # noqa: E402
+import check_issue  # noqa: E402
 
 NAMES = {"issue": "issue_template.html", "week": "week_template.html"}
 
@@ -51,23 +54,47 @@ def fill(html):
     esc = lambda s: str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
     for key, val in (("MASTHEAD", paths.cfg("masthead")), ("PLACE", paths.cfg("place")), ("LANG", paths.cfg("language"))):
         html = html.replace("{{%s}}" % key, esc(val or ""))
+    # reader.md's telemetry setting goes into every page, also one from an override that predates it (then: after the
+    # edition meta); the page records reading only when it says on
+    tel = '<meta name="fold:telemetry" content="%s">' % ("on" if paths.cfg("telemetry") == "on" else "off")
+    html, n = re.subn(r'<meta name="fold:telemetry" content="[^"]*">', lambda m: tel, html, count=1)
+    if not n:
+        html = re.sub(r'<meta name="fold:edition" content="[^"]*">', lambda m: m.group(0) + "\n" + tel, html, count=1)
     return html
 
 
 REPLY_RX = re.compile(r"<!-- REPLY:start -->.*?<!-- REPLY:end -->", re.S)
+AUDIO_RX = re.compile(r"<!-- AUDIO:start -->.*?<!-- AUDIO:end -->", re.S)
 MAIN_RX = re.compile(r'<main\b[^>]*class="book"[^>]*>')
 
 
 def with_body(html, body):
-    """Replaces everything inside the book with `body`, and the REPLY placeholder in it with the template's reply block."""
-    reply = REPLY_RX.search(html)
+    """Replaces everything inside the book with `body`: the REPLY placeholder in it becomes the template's reply block,
+    the audio block goes after the cover's dateline, every story page gets its reaction bar."""
+    reply, audio = REPLY_RX.search(html), AUDIO_RX.search(html)
     if not reply:
-        raise SystemExit("the template has no reply block (REPLY markers); run sync_reply.py")
+        raise SystemExit("the template has no reply block (REPLY markers); run sync_snippets.py")
+    desk = check_issue.DESK in reply.group(0)      # without it (an old instance override): no reaction bars
     if not REPLY_RX.search(body):
         body, n = re.subn(r"^[ \t]*<!--\s*REPLY\s*-->[ \t]*$", lambda m: reply.group(0), body, count=1, flags=re.M)
         if not n:
             raise SystemExit("the pages file has no reply placeholder: put a line holding only an HTML comment "
                              "with the word REPLY on the back page")
+    if audio and not AUDIO_RX.search(body):
+        body, n = re.subn(r'<div class="dateline">.*?</div>', lambda m: m.group(0) + "\n" + audio.group(0), body, count=1, flags=re.S)
+        if not n:
+            raise SystemExit('the cover has no dateline (a div with class dateline): the audio block goes after it')
+    pieces, head = [], body[:check_issue.PAGE_RX.search(body).start()] if check_issue.PAGE_RX.search(body) else body
+    for tag, chunk in check_issue.pages_of(body):
+        if desk and check_issue.READ_RX.search(chunk) and not check_issue.REACT_RX.search(chunk):
+            pid = re.search(r'\bid="([^"]*)"', tag)
+            at = chunk.find('<div class="folio"') if '<div class="folio"' in chunk else chunk.rfind("</section>")
+            chunk = chunk[:at] + f'<div class="react" data-page="{pid.group(1) if pid else ""}" hidden></div>\n    ' + chunk[at:]
+        pieces.append(chunk)
+    body = head + "".join(pieces)
+    bad = check_issue.question_problems(check_issue.asks_of(body))
+    if bad:
+        raise SystemExit("letter questions: " + "; ".join(bad))
     if re.search(r"<main\b|</main>", body):
         raise SystemExit("the pages file must hold only the page sections, not the book element itself")
     m = MAIN_RX.search(html)
@@ -95,12 +122,16 @@ def with_date(html, date):
 def main(args):
     if args[:1] == ["which"]:
         own = lambda n: "engine" if paths.site_file(n) == os.path.join(paths.ENGINE, "site", n) else "instance"
-        print({"home": paths.HOME, **{n: own(n) for n in list(NAMES.values()) + ["reply_snippet.html"]},
+        print({"home": paths.HOME, **{n: own(n) for n in list(NAMES.values()) + ["desk_snippet.html", "audio_snippet.html"]},
                "theme.css": "instance" if theme_css() else "none"})
         return
     if len(args) < 2 or args[0] != "template" or args[1] not in NAMES:
         sys.exit(__doc__)
     html = render(args[1])
+    if check_issue.is_old(html):      # the engine's own template must have both blocks; an instance override may lack them
+        if paths.site_file(NAMES[args[1]]) == os.path.join(paths.ENGINE, "site", NAMES[args[1]]):
+            raise SystemExit("the engine's own template has no AUDIO/desk block (markers broken?): run tools/sync_snippets.py")
+        sys.stderr.write("warning: " + check_issue.OLD + "\n")
     opt = lambda k: args[args.index(k) + 1] if k in args else None
     if opt("--body"):
         html = with_body(html, open(opt("--body"), encoding="utf-8").read())

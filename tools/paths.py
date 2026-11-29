@@ -93,6 +93,16 @@ DEFAULTS = {
     "engine_feedback": "off",        # off | relay | issue | pr: how the dreaming run reports engine problems (FEEDBACK.md)
     "feedback_relay": "https://morning-fold-relay.morning-fold.workers.dev/v1/feedback",   # the maintainer's relay (relay/)
     "engine_updates": "auto",        # auto | rc | off: the dreaming run moves the engine to the newest release (rc: also candidates)
+    "audio": "on",                   # on | off: the spoken edition on weekdays and Sundays (AUDIO.md); needs a voice model for `language`
+    "audio_voice": "",               # "" = the language's default voice in model/TTS.json
+    "audio_max_minutes": 8,          # speak.py refuses a longer script (150 words a minute in English, 130 in German)
+    "audio_keep_days": 14,           # audio older than this is deleted from the artifact
+    "audio_timeout_minutes": 10,     # synthesis that takes longer is abandoned; the text edition never waits for it
+    "tts_engine": "kokoro",          # the speech backend in tools/speak.py
+    "telemetry": "on",               # on | off: the page records one coarse reading doc per edition (opened, pages seen, audio)
+    "theses_board": "moved",         # moved | full: the back page lists the theses that moved, the rest in one line
+    "name_search_day": "Mon",        # weekly web search for every watched name ("" to skip)
+    "name_search_window_days": 14,   # ... over this many days
 }
 
 _cache = {}

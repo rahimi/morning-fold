@@ -1,0 +1,60 @@
+"""instance.py check: the 0.4.0 keys, their defaults, and the audio warnings."""
+import json
+import os
+import re
+import unittest
+
+from common import run, tmp_home
+
+
+def check(home):
+    r = run("instance.py", "check", home=home)
+    return r.returncode, json.loads(r.stdout)
+
+
+def set_keys(home, **kv):
+    p = os.path.join(home, "reader.md")
+    text = open(p, encoding="utf-8").read()
+    lines = "".join(f"{k}: {v}\n" for k, v in kv.items())
+    open(p, "w", encoding="utf-8").write(re.sub(r"\n---\n", "\n" + lines + "---\n", text, count=1))
+
+
+class Check(unittest.TestCase):
+    def test_example_passes_with_the_defaults(self):
+        code, res = check(tmp_home(self))
+        self.assertEqual(code, 0, res["problems"])
+        s = res["settings"]
+        self.assertEqual((s["audio"], s["audio_max_minutes"], s["audio_keep_days"], s["audio_timeout_minutes"],
+                          s["tts_engine"], s["telemetry"], s["theses_board"], s["name_search_day"]),
+                         ("on", 8, 14, 10, "kokoro", "on", "moved", "Mon"))
+        self.assertFalse([w for w in res["warnings"] if "voice model" in w or "pronunciation" in w])
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+        import speak
+        self.assertEqual(any("audio extra" in w for w in res["warnings"]), bool(speak.missing_extra()))
+
+    def test_bad_values_are_problems(self):
+        home = tmp_home(self)
+        set_keys(home, audio="maybe", theses_board="all", name_search_day="Monday", audio_max_minutes=0, tts_engine="other")
+        code, res = check(home)
+        self.assertEqual(code, 1)
+        for k in ("audio must", "theses_board", "name_search_day", "audio_max_minutes", "tts_engine"):
+            self.assertTrue(any(k in p for p in res["problems"]), k)
+
+    def test_audio_warnings(self):
+        home = tmp_home(self)
+        set_keys(home, language="fr")
+        os.remove(os.path.join(home, "data", "pronunciation.json"))
+        code, res = check(home)
+        self.assertEqual(code, 0)
+        self.assertTrue(any("no voice model for language 'fr'" in w for w in res["warnings"]))
+        self.assertTrue(any("pronunciation.json is missing" in w for w in res["warnings"]))
+
+    def test_bad_pronunciation_hint(self):
+        home = tmp_home(self)
+        json.dump({"Corvane": "fr"}, open(os.path.join(home, "data", "pronunciation.json"), "w"))
+        self.assertTrue(any("pronunciation.json" in p for p in check(home)[1]["problems"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

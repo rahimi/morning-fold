@@ -1,0 +1,36 @@
+{
+ "engine": "kokoro: kokoro-onnx 0.6.1 (requirements-audio.txt), phonemes from espeak-ng via phonemizer",
+ "verified": "2026-11-29",
+ "verified_with": "Hugging Face API /api/models/<repo>/tree/<revision> (LFS oid = sha256); the GitHub release model-files-v1.0 publishes no digests, so its two files were hashed locally",
+ "fetch": "python3 tools/speak.py models --download <lang> (verifies every sha256; a mismatch deletes the file and fails); cache: $MORNING_FOLD_TTS_CACHE, default ~/.cache/morning-fold/tts/",
+ "languages": {
+  "en": {
+   "model": "Kokoro-82M v1.0, int8-quantized ONNX (the kokoro-onnx release assets)",
+   "source": "https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0",
+   "revision": "model-files-v1.0",
+   "base_model": "https://huggingface.co/hexgrad/Kokoro-82M",
+   "license": "Apache-2.0 (hexgrad/Kokoro-82M model card)",
+   "espeak": "en-us",
+   "voice": "af_heart",
+   "voices": ["af_heart", "af_bella", "am_michael"],
+   "files": {
+    "kokoro-v1.0.int8.onnx": {"from": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx", "size": 92361271, "sha256": "6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb"},
+    "voices-v1.0.bin": {"from": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin", "size": 28214398, "sha256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"}
+   }
+  },
+  "de": {
+   "model": "Kokoro-82M German fine-tune, single speaker Martin (StyleTTS2), ONNX",
+   "source": "https://huggingface.co/Godelaune/Kokoro-82M-ONNX-German-Martin",
+   "revision": "a1cba7fbf0e72fbae38f0a3a48ce0dc8e6077804",
+   "base_model": "https://huggingface.co/kikiri-tts/kikiri-german-martin",
+   "license": "Apache-2.0 (model card)",
+   "espeak": "de",
+   "voice": "martin",
+   "voices": ["martin"],
+   "files": {
+    "kokoro-martin.onnx": {"from": "https://huggingface.co/Godelaune/Kokoro-82M-ONNX-German-Martin/resolve/a1cba7fbf0e72fbae38f0a3a48ce0dc8e6077804/kokoro-martin.onnx", "size": 325512630, "sha256": "c302f1d8bc7adf40a842cb550e18c39a5026bdb1afdd29dbb700b501cb49276b"},
+    "voices-martin.npz": {"from": "https://huggingface.co/Godelaune/Kokoro-82M-ONNX-German-Martin/resolve/a1cba7fbf0e72fbae38f0a3a48ce0dc8e6077804/voices-martin.npz", "size": 522506, "sha256": "5b9c8553398d7abf67498ce500c186cefaa7b68fed3e3d415da5380670105acd"}
+   }
+  }
+ }
+}
