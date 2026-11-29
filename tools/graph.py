@@ -1039,12 +1039,25 @@ def cmd_audit(args):
                 for n in nodes.values() if n["type"] == "Source"]
     rules = [{"id": n["id"], "name": n["name"], "text": n.get("text"), "created": n.get("created")}
              for n in nodes.values() if n["type"] == "Rule"]
-    out({"verify_weak_facts": weak[:60], "weak_count": len(weak), "possible_duplicates": dup[:40], "duplicates_count": len(dup),
-         "unlinked_group_pairs": group[:30], "group_pairs_count": len(group),
-         "possibly_stale_roles": stale[:40],
+    # a list longer than its cap shows the next slice each week, in the list's own order, so items a pass leaves
+    # open don't hide the rest; `capped` gives the full length of each list that is a slice
+    week, capped = today.toordinal() // 7, {}
+
+    def window(name, xs, cap):
+        if len(xs) <= cap:
+            return xs
+        capped[name], keep = len(xs), {(week * cap + i) % len(xs) for i in range(cap)}
+        return [x for i, x in enumerate(xs) if i in keep]
+    out({"verify_weak_facts": window("verify_weak_facts", weak, 60), "weak_count": len(weak),
+         "possible_duplicates": window("possible_duplicates", dup, 40), "duplicates_count": len(dup),
+         "unlinked_group_pairs": window("unlinked_group_pairs", group, 30), "group_pairs_count": len(group),
+         "possibly_stale_roles": window("possibly_stale_roles", stale, 40),
          "stale_roles_hint": "a role you confirm as still current: upsert {\"edges\": [{\"id\", \"src\", \"rel\", \"dst\" as listed, "
-                             f"\"current_on\": \"{today}\"}}]}}; audit skips it for 183 days", "conflicts": conflicts[:20], "orphans": orphans[:40],
-         "entities_without_summary": thin[:60], "dangling_sources": dangling[:40], "dangling_count": len(dangling), "sources": src_fail, "rules": rules})
+                             f"\"current_on\": \"{today}\"}}]}}; audit skips it for 183 days",
+         "conflicts": window("conflicts", conflicts, 20), "orphans": window("orphans", orphans, 40),
+         "entities_without_summary": window("entities_without_summary", thin, 60),
+         "dangling_sources": window("dangling_sources", dangling, 40), "dangling_count": len(dangling), "capped": capped,
+         "sources": src_fail, "rules": rules})
 
 
 def cmd_invalidate(args):
