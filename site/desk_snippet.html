@@ -38,6 +38,7 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
   if(document.readyState==='loading') await new Promise(r=>document.addEventListener('DOMContentLoaded',r,{once:true}));   // the week page renders its questions later
   const kind=document.getElementById('week')?'week-ahead':'issue';
   const el=(tag,cls,text)=>{ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; };
+  const within=p=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),10000))]);   // a write that hangs counts as failed
   const outcome=d=>{ const o=el('div','desk-outcome'); if(d&&d.status==='handled'&&d.outcome) o.append(el('b',null,'Editor '),document.createTextNode(d.outcome)); return o; };
 
   // Reply box: free text for the next run (collection replies).
@@ -52,7 +53,7 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
       const t=text.value.trim(); if(!t) return;
       send.disabled=true; status.textContent='Sending…';
       try{
-        await col.add({edition, text:t, sent_at:new Date().toISOString(), status:'new'});
+        await within(col.add({edition, text:t, sent_at:new Date().toISOString(), status:'new'}));
         text.value=''; status.textContent='Sent. Tomorrow’s run reads it.';
       }catch(e){ status.textContent='Not sent. Try again in a moment.'; send.disabled=false; }
     });
@@ -76,7 +77,7 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
       const b=el('button',null,label); b.type='button'; b.setAttribute('aria-pressed','false');
       b.addEventListener('click',async()=>{
         if(busy) return; busy=true; btns.forEach(x=>x.disabled=true);
-        try{ if(cur===value) await ref.delete(); else await ref.set({...body(value), edition, sent_at:new Date().toISOString(), status:'new'}); }
+        try{ await within(cur===value?ref.delete():ref.set({...body(value), edition, sent_at:new Date().toISOString(), status:'new'})); }
         catch(e){ note.textContent='Not sent. Try again in a moment.'; }
         busy=false; btns.forEach(x=>x.disabled=false);
       });
@@ -111,9 +112,9 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
   // is visible at most every 30 s, and once as it is hidden. It holds first and last open, the number of opens, which
   // pages were seen, whether the back page was reached, and whether the audio was started or finished and its
   // furthest second. Nothing else: no time per page, no scroll positions, no device.
-  if(meta('telemetry')==='off') return;
+  if(meta('telemetry')!=='on') return;        // fail closed: no meta, no telemetry
   const ref=db.collection('reading').doc(edition);
-  let snap=null; try{ snap=await ref.get(); }catch(e){}
+  let snap; try{ snap=await ref.get(); }catch(e){ return; }      // unread, a write would overwrite the counts
   const old=(snap&&snap.exists&&snap.data())||{}, now=new Date().toISOString();
   const seen=new Set(old.pages_seen||[]), audio={started:false, finished:false, seconds:0, ...(old.audio||{})};
   let back=!!old.reached_back_page, dirty=true, last=0;

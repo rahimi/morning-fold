@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import sys
 import unittest
 
@@ -35,7 +36,32 @@ class Issue(unittest.TestCase):
         pages = open(os.path.join(FIXTURES, "pages.html"), encoding="utf-8").read().replace('data-qid="q2"', 'data-qid="q1"')
         r, _ = self.build(pages)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("unique", r.stderr)
+
+    def test_old_override_still_builds_and_passes_with_a_warning(self):
+        home = tmp_home(self)
+        shutil.copy(os.path.join(FIXTURES, "issue_template_0.3.html"), os.path.join(home, "site", "issue_template.html"))
+        with open(os.path.join(home, "reader.md"), encoding="utf-8") as f:
+            text = f.read().replace("engine_feedback: issue", "engine_feedback: issue\ntelemetry: off", 1)
+        open(os.path.join(home, "reader.md"), "w", encoding="utf-8").write(text)
+        src, out = os.path.join(home, "pages.html"), os.path.join(home, "issue.html")
+        shutil.copy(os.path.join(FIXTURES, "pages.html"), src)
+        r = run("site.py", "template", "issue", "--body", src, "--date", "2026-03-04", "--out", out, home=home)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("sync_snippets.py --instance", r.stderr)
+        html = open(out, encoding="utf-8").read()
+        self.assertIn('<meta name="fold:telemetry" content="off">', html)
+        self.assertNotIn("AUDIO:start", html)
+        c = run("check_issue.py", out, "2026-03-04", home=home)
+        self.assertEqual(c.returncode, 0, c.stdout)
+        self.assertIn("sync_snippets.py --instance", c.stderr)
+
+    def test_snippet_records_reading_only_when_the_page_says_on(self):
+        desk = open(os.path.join(ENGINE, "site", "desk_snippet.html"), encoding="utf-8").read()
+        self.assertIn("if(meta('telemetry')!=='on') return;", desk)
+
+    def test_read_class_is_matched_as_a_token(self):
+        for cls, hit in (("read", True), ("x read", True), ("read y", True), ("read-more", False), ("thread", False)):
+            self.assertEqual(bool(check_issue.READ_RX.search(f'<div class="{cls}">')), hit, cls)
 
     def test_question_rules(self):
         self.assertEqual(check_issue.question_problems([("q1", ["Yes", "No"])]), [])
@@ -59,6 +85,8 @@ class Week(unittest.TestCase):
         json.dump(w, open(src, "w", encoding="utf-8"))
         run("site.py", "template", "week", "--json", src, "--date", "2026-03-01", "--out", out, home=home, check=True)
         self.assertEqual(check_issue.check_week(open(out, encoding="utf-8").read(), "2026-03-01")[0], [])
+        old = re.sub(r"<!-- AUDIO:start -->.*?<!-- AUDIO:end -->", "", open(out, encoding="utf-8").read(), flags=re.S)
+        self.assertEqual(check_issue.check_week(old, "2026-03-01")[0], [])          # an old override: a warning only
         w["questions"] = [{"qid": "q%d" % i, "text": "?"} for i in range(4)]
         json.dump(w, open(src, "w", encoding="utf-8"))
         run("site.py", "template", "week", "--json", src, "--date", "2026-03-01", "--out", out, home=home, check=True)

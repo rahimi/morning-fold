@@ -42,5 +42,18 @@ class Snippets(unittest.TestCase):
         self.assertLess(cover.index('class="dateline"'), cover.index("<!-- AUDIO:start -->"))
 
 
+class OldReplySnippet(unittest.TestCase):
+    def test_a_custom_reply_snippet_stops_the_sync(self):
+        home = tmp_home(self)
+        site = os.path.join(home, "site")
+        shutil.copy(os.path.join(SITE, "issue_template.html"), site)
+        before = open(os.path.join(site, "issue_template.html"), encoding="utf-8").read()
+        open(os.path.join(site, "reply_snippet.html"), "w").write("<!-- mine -->\n<p>custom</p>\n")
+        r = run("sync_snippets.py", "--instance", home=home)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("desk_snippet.html", r.stderr)
+        self.assertEqual(open(os.path.join(site, "issue_template.html"), encoding="utf-8").read(), before)
+
+
 if __name__ == "__main__":
     unittest.main()

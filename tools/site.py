@@ -52,9 +52,14 @@ def render(kind):
 
 def fill(html):
     esc = lambda s: str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
-    for key, val in (("MASTHEAD", paths.cfg("masthead")), ("PLACE", paths.cfg("place")), ("LANG", paths.cfg("language")),
-                     ("TELEMETRY", paths.cfg("telemetry"))):
+    for key, val in (("MASTHEAD", paths.cfg("masthead")), ("PLACE", paths.cfg("place")), ("LANG", paths.cfg("language"))):
         html = html.replace("{{%s}}" % key, esc(val or ""))
+    # reader.md's telemetry setting goes into every page, also one from an override that predates it (then: after the
+    # edition meta); the page records reading only when it says on
+    tel = '<meta name="fold:telemetry" content="%s">' % ("on" if paths.cfg("telemetry") == "on" else "off")
+    html, n = re.subn(r'<meta name="fold:telemetry" content="[^"]*">', lambda m: tel, html, count=1)
+    if not n:
+        html = re.sub(r'<meta name="fold:edition" content="[^"]*">', lambda m: m.group(0) + "\n" + tel, html, count=1)
     return html
 
 
@@ -67,20 +72,23 @@ def with_body(html, body):
     """Replaces everything inside the book with `body`: the REPLY placeholder in it becomes the template's reply block,
     the audio block goes after the cover's dateline, every story page gets its reaction bar."""
     reply, audio = REPLY_RX.search(html), AUDIO_RX.search(html)
-    if not reply or not audio:
-        raise SystemExit("the template lacks the reply or the audio block (REPLY / AUDIO markers); run sync_snippets.py")
+    if not reply:
+        raise SystemExit("the template has no reply block (REPLY markers); run sync_snippets.py")
+    desk = check_issue.DESK in reply.group(0)
+    if not (audio and desk):     # an override older than 0.4.0 still builds, without the player and the reactions
+        sys.stderr.write("warning: " + check_issue.OLD + "\n")
     if not REPLY_RX.search(body):
         body, n = re.subn(r"^[ \t]*<!--\s*REPLY\s*-->[ \t]*$", lambda m: reply.group(0), body, count=1, flags=re.M)
         if not n:
             raise SystemExit("the pages file has no reply placeholder: put a line holding only an HTML comment "
                              "with the word REPLY on the back page")
-    if not AUDIO_RX.search(body):
+    if audio and not AUDIO_RX.search(body):
         body, n = re.subn(r'<div class="dateline">.*?</div>', lambda m: m.group(0) + "\n" + audio.group(0), body, count=1, flags=re.S)
         if not n:
             raise SystemExit('the cover has no dateline (a div with class dateline): the audio block goes after it')
     pieces, head = [], body[:check_issue.PAGE_RX.search(body).start()] if check_issue.PAGE_RX.search(body) else body
     for tag, chunk in check_issue.pages_of(body):
-        if check_issue.READ_RX.search(chunk) and not check_issue.REACT_RX.search(chunk):
+        if desk and check_issue.READ_RX.search(chunk) and not check_issue.REACT_RX.search(chunk):
             pid = re.search(r'\bid="([^"]*)"', tag)
             at = chunk.find('<div class="folio"') if '<div class="folio"' in chunk else chunk.rfind("</section>")
             chunk = chunk[:at] + f'<div class="react" data-page="{pid.group(1) if pid else ""}" hidden></div>\n    ' + chunk[at:]

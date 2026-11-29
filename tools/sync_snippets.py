@@ -21,6 +21,9 @@ if any(a not in ("--instance",) for a in sys.argv[1:]):
     sys.exit(__doc__)
 inst = "--instance" in sys.argv
 folder = os.path.join(paths.HOME if inst else paths.ENGINE, "site")
+if inst and os.path.exists(os.path.join(folder, "reply_snippet.html")) and not os.path.exists(os.path.join(folder, "desk_snippet.html")):
+    raise SystemExit("your site/reply_snippet.html is no longer read; move your changes into site/desk_snippet.html "
+                     "(copy from engine/site/desk_snippet.html), then rerun. Nothing was written.")
 done = 0
 for name in ("issue_template.html", "week_template.html"):
     path = os.path.join(folder, name)

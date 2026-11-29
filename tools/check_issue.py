@@ -5,8 +5,10 @@
 
 Exits 1 with the problems listed when the page would render broken: content
 outside the book (left over from the template), unbalanced sections, pages that
-are not direct children of the book, a missing or duplicated reply or audio block,
-a story page (one with My read) without exactly one reaction bar, letter questions
+are not direct children of the book, a missing or duplicated reply block, a
+duplicated audio block (a missing one, from a template override older than 0.4.0,
+is only a warning), a story page (one with My read) without exactly one reaction
+bar, letter questions
 that break the rules (at most 3, unique qids, at most 4 options each), a wrong
 edition date, the template's sample pages (data-sample) or unfilled
 {{PLACEHOLDERS}} still in the page.
@@ -20,7 +22,24 @@ WATCH = {"main", "section", "div", "ul", "ol", "li", "nav", "p"}
 
 
 PAGE_RX = re.compile(r'<section\b[^>]*\bclass="[^"]*\bpage\b[^"]*"[^>]*>')
-READ_RX = re.compile(r'class="[^"]*\bread\b[^"]*"')
+READ_RX = re.compile(r'class="(?:[^"]*\s)?read(?:\s[^"]*)?"')      # the class token read, not read-more
+DESK = ".desk-opts{"     # in the 0.4.0 desk snippet's CSS: the reply block also wires reactions and questions
+OLD = ("this page comes from a template override older than 0.4.0 (no audio block or no reactions): "
+       "run sync_snippets.py --instance to get reactions and audio")
+
+
+def is_old(html):
+    return "<!-- AUDIO:start -->" not in html or DESK not in html
+
+
+def marker_problems(html):
+    """REPLY markers exactly once; AUDIO markers exactly once, or absent in a page from an old override (a warning)."""
+    p = []
+    for mk in ("REPLY", "AUDIO"):
+        for m in ("<!-- %s:start -->" % mk, "<!-- %s:end -->" % mk):
+            if html.count(m) != 1 and not (mk == "AUDIO" and html.count(m) == 0):
+                p.append("%s appears %d times, expected once" % (m, html.count(m)))
+    return p
 REACT_RX = re.compile(r'<div class="react"')
 
 
@@ -128,11 +147,9 @@ def check(html, date=None):
         p.append("only %d pages" % w.pages)
     if w.navs != 1:
         p.append("%d page navs, expected 1" % w.navs)
-    for m in ("<!-- REPLY:start -->", "<!-- REPLY:end -->", "<!-- AUDIO:start -->", "<!-- AUDIO:end -->"):
-        if html.count(m) != 1:
-            p.append("%s appears %d times, expected once" % (m, html.count(m)))
+    p += marker_problems(html)
     for tag, chunk in pages_of(html):
-        if READ_RX.search(chunk) and len(REACT_RX.findall(chunk)) != 1:
+        if DESK in html and READ_RX.search(chunk) and len(REACT_RX.findall(chunk)) != 1:
             p.append("story page %s has %d reaction bars, expected 1 (build it with site.py template issue --body)"
                      % (re.search(r'id="([^"]*)"', tag).group(1) if 'id="' in tag else "?", len(REACT_RX.findall(chunk))))
     p += question_problems(asks_of(html))
@@ -169,9 +186,7 @@ def check_week(html, date=None):
             p += question_problems([(q.get("qid", ""), q.get("options") or ["Yes", "No"]) for q in w.get("questions") or []])
         except ValueError as e:
             p.append("#week JSON does not parse: %s" % e)
-    for mk in ("<!-- REPLY:start -->", "<!-- REPLY:end -->", "<!-- AUDIO:start -->", "<!-- AUDIO:end -->"):
-        if html.count(mk) != 1:
-            p.append("%s appears %d times, expected once" % (mk, html.count(mk)))
+    p += marker_problems(html)
     left = sorted(set(re.findall(r"\{\{[A-Z_]+\}\}", html)))
     if left:
         p.append("unfilled placeholders %s: build the page from `site.py template week`" % ", ".join(left))
@@ -187,7 +202,10 @@ if __name__ == "__main__":
     args = [a for a in args if a != "--week"]
     if not args:
         sys.exit(__doc__)
-    problems, pages = (check_week if week else check)(open(args[0], encoding="utf-8").read(), args[1] if len(args) > 1 else None)
+    html = open(args[0], encoding="utf-8").read()
+    problems, pages = (check_week if week else check)(html, args[1] if len(args) > 1 else None)
+    if is_old(html):
+        sys.stderr.write("warning: %s\n" % OLD)
     if problems:
         print("NOT OK, do not publish:")
         for x in problems:

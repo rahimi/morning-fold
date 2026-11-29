@@ -25,6 +25,7 @@
     play.textContent=`▶ Listen · ${Math.max(1,Math.round((Number(d.seconds)||0)/60))} min`;
     box.hidden=false;
   },()=>{});
+  audio.addEventListener('error',()=>{ box.hidden=true; });     // an expired or deleted asset: no dead controls
   play.addEventListener('click',()=>{ play.hidden=true; audio.hidden=false; audio.play().catch(()=>{}); });
   audio.addEventListener('play',()=>{
     if('mediaSession' in navigator&&window.MediaMetadata) navigator.mediaSession.metadata=new MediaMetadata({title:label, artist:document.title, album:document.title});
