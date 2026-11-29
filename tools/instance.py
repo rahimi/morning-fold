@@ -211,7 +211,11 @@ def cmd_check(args):
         if isinstance(paths.cfg(k), int) and paths.cfg(k) < 1:
             problems.append(f"reader.md: {k} must be at least 1")
     if paths.cfg("audio") == "on":
-        voices = json.load(open(os.path.join(paths.ENGINE, "model", "TTS.json"), encoding="utf-8"))["languages"]
+        import speak
+        if speak.missing_extra():
+            warnings.append(f"audio is on but the audio extra is not installed (missing {', '.join(speak.missing_extra())}): "
+                            "pip install -r engine/requirements-audio.txt, or FOLD_AUDIO=1 in the cloud environment")
+        voices = speak.SPEC["languages"]
         if paths.cfg("language") not in voices:
             warnings.append(f"reader.md: audio is on but there is no voice model for language {paths.cfg('language')!r} "
                             f"(model/TTS.json has {sorted(voices)}); set audio: off")
@@ -221,7 +225,6 @@ def cmd_check(args):
         else:
             try:
                 pd = json.load(open(pron, encoding="utf-8"))
-                import speak
                 bad = [k for k, v in pd.items() if not (isinstance(v, str) and speak.valid_hint(v))]
                 if bad:
                     problems.append(f"data/pronunciation.json: hints must be de, en, en-us or /ipa/; not for {bad[:3]}")
@@ -410,9 +413,9 @@ def report(res, code=0):
 
 
 def self_test(prev, res):
-    failures = []
-    for c in (["instance.py", "check"], ["graph.py", "brief"], ["fetch.py", "--help"], ["site.py", "template", "issue"],
-              ["-m", "unittest", "discover", "-s", os.path.join(paths.ENGINE, "tests")]):     # the engine's own tests
+    failures, tests = [], os.path.join(paths.ENGINE, "tests")
+    for c in (["instance.py", "check"], ["graph.py", "brief"], ["fetch.py", "--help"], ["site.py", "template", "issue"]) \
+            + ((["-m", "unittest", "discover", "-s", tests],) if os.path.isdir(tests) else ()):   # engine tests, 0.4.0 on
         r = subprocess.run([sys.executable, *(c if c[0] == "-m" else [os.path.join(paths.ENGINE, "tools", c[0]), *c[1:]])],
                            cwd=paths.HOME, capture_output=True, text=True)
         if r.returncode:

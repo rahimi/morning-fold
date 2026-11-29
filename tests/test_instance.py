@@ -27,7 +27,11 @@ class Check(unittest.TestCase):
         self.assertEqual((s["audio"], s["audio_max_minutes"], s["audio_keep_days"], s["audio_timeout_minutes"],
                           s["tts_engine"], s["telemetry"], s["theses_board"], s["name_search_day"]),
                          ("on", 8, 14, 10, "kokoro", "on", "moved", "Mon"))
-        self.assertFalse([w for w in res["warnings"] if "audio" in w or "pronunciation" in w])
+        self.assertFalse([w for w in res["warnings"] if "voice model" in w or "pronunciation" in w])
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+        import speak
+        self.assertEqual(any("audio extra" in w for w in res["warnings"]), bool(speak.missing_extra()))
 
     def test_bad_values_are_problems(self):
         home = tmp_home(self)
