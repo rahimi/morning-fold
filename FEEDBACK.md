@@ -5,7 +5,7 @@ How a dreaming run reports engine problems (a tool bug, a gap in `RUN.md`), when
 ## When
 `issue` and `pr` need a GitHub login for `gh` (`GH_TOKEN` or `gh auth login`): only if `gh auth status` succeeds and the engine URL in `.gitmodules` is on github.com; otherwise tell the reader in your message, as `RUN.md` says, and that `engine_feedback: relay` needs no login. File the week's `engine_issues` from the run logs and your own, skipping entries that already have a URL; at most three per run.
 
-Send only what fails on the engine running when you send (`instance.py update --check`'s `current`, or `git -C engine describe --tags --always`). An entry seen on an older version: if its steps reproduce on `examples/instance`, run them once on the current engine and send it only if it still fails; otherwise keep it in the run log, not sent.
+The dreaming run sends after its engine update (`RUN.md` step 10a). Send only what fails on the engine running when you send (`instance.py update --check`'s `current`, or `git -C engine describe --tags --always`). An entry seen on an older version, or without `seen_on`: if its steps reproduce on `examples/instance`, run them once on the current engine and send it only if it still fails; otherwise keep it in the run log, not sent.
 
 ## Write, then gate
 - Write each for strangers: what the engine does, what it should do, the steps on `examples/instance` with its fictional names. Name the engine version it fails on. Nothing from this instance. Put the title and the body in two files in the work dir.

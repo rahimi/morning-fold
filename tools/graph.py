@@ -978,7 +978,7 @@ def cmd_audit(args):
     """Work list for the dreaming pass: what to verify, merge, close or prune."""
     nodes, edges = load()
     edges = {k: e for k, e in edges.items() if live(e)}     # invalidated facts are history, not work
-    today = datetime.date.today()
+    today = datetime.date.fromisoformat(now()[:10])     # UTC, like every other date graph.py writes
     # facts resting on one source with confidence < 0.8 and not yet verified
     weak = [edge_view(e, nodes) for e in edges.values()
             if e["rel"] not in ("FROM", "CITES", "CONTAINS", "ABOUT", "PREFERS")
@@ -1039,9 +1039,9 @@ def cmd_audit(args):
                 for n in nodes.values() if n["type"] == "Source"]
     rules = [{"id": n["id"], "name": n["name"], "text": n.get("text"), "created": n.get("created")}
              for n in nodes.values() if n["type"] == "Rule"]
-    # a list longer than its cap keeps its first half (the most likely first) and fills the rest with the next slice
-    # of the remainder each week, in the list's own order, so items a pass leaves open don't hide the rest for good;
-    # `capped` gives the full length of each list that is a slice
+    # a list longer than its cap keeps its first half (in its own order; for duplicates and group pairs, the most likely)
+    # and fills the rest with the next slice of the remainder each week, so items a pass leaves open don't hide the rest
+    # for good; `capped` gives the full length of each list that is a slice
     week, capped = today.toordinal() // 7, {}
 
     def window(name, xs, cap):
@@ -1164,7 +1164,7 @@ def cmd_score(args):
         pr = n.get("props", {})
         st = pr.get("status", "open")
         pub = pr.get("published")
-        row = {"signal": n["name"], "kind": pr.get("kind"), "published": pub}
+        row = {"id": n["id"], "signal": n["name"], "kind": pr.get("kind"), "published": pub}
         if st == "confirmed" and pub and pr.get("confirmed_on"):
             row.update(confirmed_on=pr["confirmed_on"], confirmed_by=pr.get("confirmed_by"),
                        lead_days=_days(pub, pr["confirmed_on"]))
