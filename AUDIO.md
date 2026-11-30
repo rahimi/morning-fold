@@ -14,7 +14,7 @@ the audio keeps what a listener on the way to work needs and leaves the rest on 
 - Sunday (`week_ahead_day`): the week-ahead audio, about two minutes. **Skip it when fewer than two watch items
   carry a real signal** (a non-empty `signal` that says what would count); the page then shows no player.
 - Only with `audio: on`, a voice model for the base of reader.md's `language` (`en-GB` is `en`; `model/TTS.json`:
-  English and German) and the audio extra installed. RUN.md step 7a checks all of it before a script is written.
+  English and German; the player's labels follow the same language, else English) and the audio extra installed. RUN.md step 7a checks all of it before a script is written.
 - The text edition never waits for the audio. When the script fails `check`, synthesis fails, or it runs past
   `audio_timeout_minutes`, there is no audio that day (RUN.md says what to log and when to tell the reader).
 

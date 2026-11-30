@@ -147,14 +147,18 @@ p{margin:0;max-width:62ch}
   if(!db||!user||!(await user.isOwner())) return;
   const $=id=>document.getElementById('listen-'+id), audio=$('audio'), play=$('play'), seek=$('seek'), time=$('time');
   const label=(()=>{ try{ return new Date(edition+'T12:00:00').toLocaleDateString(meta('lang')||undefined,{weekday:'long',day:'numeric',month:'long'}); }catch(e){ return edition; } })();
-  const T={listen:'Listen', play:'Play', pause:'Pause', min:'min'};
+  const T={"en":{"listen":"Listen","play":"Play","pause":"Pause","min":"min","back":"Back 15 seconds","fwd":"Forward 15 seconds","seek":"Position"},
+           "de":{"listen":"Anhören","play":"Weiter","pause":"Pause","min":"Min.","back":"15 Sekunden zurück","fwd":"15 Sekunden vor","seek":"Position"}};
+  const t=T[meta('lang').split(/[-_]/)[0].toLowerCase()]||T.en;      // the paper's language; any other gets English
+  box.setAttribute('aria-label',t.listen); seek.setAttribute('aria-label',t.seek);
+  $('back').setAttribute('aria-label',t.back); $('fwd').setAttribute('aria-label',t.fwd);
   let total=0, dragging=false;
   const mmss=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
   const show=()=>{
     const at=audio.currentTime||0, of=`${mmss(at)} / ${mmss(total)}`;
     seek.max=Math.max(1,Math.floor(total));
     if(!dragging){ seek.value=Math.floor(at); time.textContent=of; seek.setAttribute('aria-valuetext',of); }
-    play.textContent=!audio.paused?`❚❚ ${T.pause}`:at>0?`▶ ${T.play}`:`▶ ${T.listen} · ${Math.max(1,Math.round(total/60))} ${T.min}`;
+    play.textContent=!audio.paused?`❚❚ ${t.pause}`:at>0?`▶ ${t.play}`:`▶ ${t.listen} · ${Math.max(1,Math.round(total/60))} ${t.min}`;
   };
   // The run uploads the episode as an asset and sets audio/<edition> = {url, seconds, ...}; it may arrive after the text.
   db.collection('audio').doc(edition).onSnapshot(s=>{
@@ -282,37 +286,46 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
   if(!window.claude||!claude.use) return;
   const meta=n=>(document.querySelector(`meta[name="fold:${n}"]`)||{}).content||'';
   const edition=meta('edition');
+  const T={"en":{"locale":"en-GB","reply":"Reply to the editor","hint":"One line is enough. Tomorrow’s run reads it.","send":"Send","sending":"Sending…","sent":"Sent. Tomorrow’s run reads it.",
+    "failed":"Not sent. Try again in a moment.","noload":"Earlier replies can’t be loaded right now.","recent":"Your recent replies","handled":"handled","waiting":"waiting for the next run",
+    "editor":"Editor","more":"More like this","less":"Less of this","off":"Something’s off","Yes":"Yes","No":"No"},
+   "de":{"locale":"de-DE","reply":"Antwort an die Redaktion","hint":"Eine Zeile genügt. Der nächste Lauf liest sie.","send":"Senden","sending":"Wird gesendet…","sent":"Gesendet. Der nächste Lauf liest sie.",
+    "failed":"Nicht gesendet. Bitte gleich noch einmal versuchen.","noload":"Frühere Antworten lassen sich gerade nicht laden.","recent":"Letzte Antworten","handled":"erledigt","waiting":"wartet auf den nächsten Lauf",
+    "editor":"Redaktion","more":"Mehr davon","less":"Weniger davon","off":"Da stimmt etwas nicht","Yes":"Ja","No":"Nein"}};
+  const t=T[meta('lang').split(/[-_]/)[0].toLowerCase()]||T.en;      // the paper's language; any other gets English
   const [db,user]=await Promise.all([claude.use('db'),claude.use('user')]);
   if(!db||!user||!(await user.isOwner())) return;
   if(document.readyState==='loading') await new Promise(r=>document.addEventListener('DOMContentLoaded',r,{once:true}));   // the week page renders its questions later
   const kind=document.getElementById('week')?'week-ahead':'issue';
   const el=(tag,cls,text)=>{ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; };
   const within=p=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),10000))]);   // a write that hangs counts as failed
-  const outcome=d=>{ const o=el('div','desk-outcome'); if(d&&d.status==='handled'&&d.outcome) o.append(el('b',null,'Editor '),document.createTextNode(d.outcome)); return o; };
+  const outcome=d=>{ const o=el('div','desk-outcome'); if(d&&d.status==='handled'&&d.outcome) o.append(el('b',null,t.editor+' '),document.createTextNode(d.outcome)); return o; };
 
   // Reply box: free text for the next run (collection replies).
   const box=document.getElementById('reply');
   if(box){
-    box.hidden=false;
     const text=document.getElementById('reply-text'), send=document.getElementById('reply-send'),
           status=document.getElementById('reply-status'), log=document.getElementById('reply-log');
+    box.setAttribute('aria-label',t.reply); box.querySelector('label').textContent=t.reply; text.placeholder=t.hint;
+    send.textContent=t.send; log.setAttribute('aria-label',t.recent);
+    box.hidden=false;
     const col=db.collection('replies');
     text.addEventListener('input',()=>{ send.disabled=!text.value.trim(); });
     send.addEventListener('click',async()=>{
       const t=text.value.trim(); if(!t) return;
-      send.disabled=true; status.textContent='Sending…';
+      send.disabled=true; status.textContent=t.sending;
       try{
         await within(col.add({edition, text:t, sent_at:new Date().toISOString(), status:'new'}));
-        text.value=''; status.textContent='Sent. Tomorrow’s run reads it.';
-      }catch(e){ status.textContent='Not sent. Try again in a moment.'; send.disabled=false; }
+        text.value=''; status.textContent=t.sent;
+      }catch(e){ status.textContent=t.failed; send.disabled=false; }
     });
-    const fmt=s=>{ try{return new Date(s).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});}catch(e){return '';} };
-    const timer=setTimeout(()=>{ if(!log.childElementCount) status.textContent='Earlier replies can’t be loaded right now.'; },10000);
+    const fmt=s=>{ try{return new Date(s).toLocaleDateString(t.locale,{weekday:'short',day:'numeric',month:'short'});}catch(e){return '';} };
+    const timer=setTimeout(()=>{ if(!log.childElementCount) status.textContent=t.noload; },10000);
     col.orderBy('sent_at','desc').limit(5).onSnapshot(snap=>{
       if(!snap.metadata.fromCache) clearTimeout(timer);
       log.replaceChildren(...snap.docs.map(d=>{
         const r=d.data()||{}, li=el('li');
-        li.append(el('div','when',fmt(r.sent_at)+(r.status==='handled'?' · handled':' · waiting for the next run')), el('div',null,r.text||''), outcome(r));
+        li.append(el('div','when',fmt(r.sent_at)+' · '+(r.status==='handled'?t.handled:t.waiting)), el('div',null,r.text||''), outcome(r));
         return li;
       }));
     },()=>{ clearTimeout(timer); });
@@ -327,7 +340,7 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
       b.addEventListener('click',async()=>{
         if(busy) return; busy=true; btns.forEach(x=>x.disabled=true);
         try{ await within(cur===value?ref.delete():ref.set({...body(value), edition, sent_at:new Date().toISOString(), status:'new'})); }
-        catch(e){ note.textContent='Not sent. Try again in a moment.'; }
+        catch(e){ note.textContent=t.failed; }
         busy=false; btns.forEach(x=>x.disabled=false);
       });
       return b;
@@ -344,7 +357,7 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
   // Questions in the letter: <ul class="ask"><li data-qid="audio-keep" data-options="Yes|No">…</li></ul> -> answers/<edition>:<qid>
   document.querySelectorAll('ul.ask li[data-qid]').forEach(li=>{
     const question=li.textContent.trim(), opts=(li.dataset.options||'Yes|No').split('|').map(s=>s.trim()).filter(Boolean);
-    choices(li, db.collection('answers').doc(`${edition}:${li.dataset.qid}`), opts.map(o=>[o,o]),
+    choices(li, db.collection('answers').doc(`${edition}:${li.dataset.qid}`), opts.map(o=>[o,li.dataset.options?o:t[o]]),
       a=>({qid:li.dataset.qid, question, answer:a, options:opts}));
   });
 
@@ -352,7 +365,7 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
   document.querySelectorAll('.react[data-page]').forEach(bar=>{
     const page=bar.closest('section'), txt=s=>(((page&&page.querySelector(s))||{}).textContent||'').trim();
     choices(bar, db.collection('reactions').doc(`${edition}:${bar.dataset.page}`),
-      [['more','More like this'],['less','Less of this'],['off','Something’s off']],
+      [['more',t.more],['less',t.less],['off',t.off]],
       r=>({page:bar.dataset.page, headline:txt('h2'), kicker:txt('.kicker'), reaction:r}));
     bar.hidden=false;
   });
@@ -420,13 +433,17 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
 (function(){
   const book=document.getElementById('book'), pages=[...book.children];
   const prev=document.getElementById('prev'), next=document.getElementById('next'), where=document.getElementById('where');
+  const T={"en":{"pages":"Pages","back":"← Back","turn":"Turn →","cover":"Cover","page":"Page {i} of {n}"},
+           "de":{"pages":"Seiten","back":"← Zurück","turn":"Weiter →","cover":"Titel","page":"Seite {i} von {n}"}};
+  const t=T[((document.querySelector('meta[name="fold:lang"]')||{}).content||'').split(/[-_]/)[0].toLowerCase()]||T.en;
+  prev.textContent=t.back; next.textContent=t.turn; prev.parentNode.setAttribute('aria-label',t.pages);
   const perView=()=>window.matchMedia('(min-width:720px)').matches?2:1;
   const pageW=()=>book.clientWidth/perView();
   const idx=()=>Math.round(book.scrollLeft/pageW());
   function update(){
     const i=idx(), n=perView(), last=pages.length-n;
     prev.disabled=i<=0; next.disabled=i>=last;
-    where.textContent = n===2 ? (i===0?'Cover · 1':`${i} – ${Math.min(i+1,pages.length-1)}`) : (i===0?'Cover':`Page ${i} of ${pages.length-1}`);
+    where.textContent = n===2 ? (i===0?t.cover+' · 1':`${i} – ${Math.min(i+1,pages.length-1)}`) : (i===0?t.cover:t.page.replace('{i}',i).replace('{n}',pages.length-1));
   }
   function go(i){ book.scrollTo({left:i*pageW(),behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'}); }
   prev.addEventListener('click',()=>go(Math.max(0,idx()-perView())));
@@ -437,7 +454,8 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
     e.preventDefault(); const i=pages.indexOf(document.querySelector(a.getAttribute('href')));
     go(perView()===2? i-(i%2) : i);
   }));
-  document.addEventListener('keydown',e=>{ if(e.key==='ArrowRight')next.click(); if(e.key==='ArrowLeft')prev.click(); });
+  document.addEventListener('keydown',e=>{ if(e.target.closest&&e.target.closest('input,textarea')) return;   // the slider and the reply box keep their arrows
+    if(e.key==='ArrowRight')next.click(); if(e.key==='ArrowLeft')prev.click(); });
   update();
 })();
 </script>

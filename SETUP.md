@@ -34,7 +34,7 @@ Three short rounds, one message each. Propose a default for every question, so "
 6. Anything it must never cover or never say?
 
 **Round 2: the paper**
-7. **Language**: which language should the paper be written in (propose the one the user writes to you in), and which languages do your sources write in? Sets `language` and `locale`. Quotes always stay in their original language.
+7. **Language**: which language should the paper be written in (propose the one the user writes to you in), and which languages do your sources write in? Sets `language` and `locale`. Quotes always stay in their original language. The page's own labels (page turning, reply box, buttons, player, the week page's headings) come in English and German, by the base of `language` (`de-AT` is `de`); any other language gets the English labels.
 8. **Schedule**: your time zone (propose the one this computer is set to), which days you want an issue (default Monday to Friday), and by what time it should be ready (default 06:55). The Sunday week-ahead and the Saturday memory pass (default: both)? Work out the start time (step 8) and say it back in their time zone.
 9. Name of the paper (default "The Morning Fold"), tone (plain, dry, opinionated?), and should "My read" give advice or stay analysis?
 10. **Engine problems**: "Send engine problems the paper finds to the engine's maintainer? Generic, leak-checked text only, to a server the maintainer runs." Propose yes: `engine_feedback: relay`; no: `off`.

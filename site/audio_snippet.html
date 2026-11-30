@@ -26,14 +26,18 @@
   if(!db||!user||!(await user.isOwner())) return;
   const $=id=>document.getElementById('listen-'+id), audio=$('audio'), play=$('play'), seek=$('seek'), time=$('time');
   const label=(()=>{ try{ return new Date(edition+'T12:00:00').toLocaleDateString(meta('lang')||undefined,{weekday:'long',day:'numeric',month:'long'}); }catch(e){ return edition; } })();
-  const T={listen:'Listen', play:'Play', pause:'Pause', min:'min'};
+  const T={"en":{"listen":"Listen","play":"Play","pause":"Pause","min":"min","back":"Back 15 seconds","fwd":"Forward 15 seconds","seek":"Position"},
+           "de":{"listen":"Anhören","play":"Weiter","pause":"Pause","min":"Min.","back":"15 Sekunden zurück","fwd":"15 Sekunden vor","seek":"Position"}};
+  const t=T[meta('lang').split(/[-_]/)[0].toLowerCase()]||T.en;      // the paper's language; any other gets English
+  box.setAttribute('aria-label',t.listen); seek.setAttribute('aria-label',t.seek);
+  $('back').setAttribute('aria-label',t.back); $('fwd').setAttribute('aria-label',t.fwd);
   let total=0, dragging=false;
   const mmss=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
   const show=()=>{
     const at=audio.currentTime||0, of=`${mmss(at)} / ${mmss(total)}`;
     seek.max=Math.max(1,Math.floor(total));
     if(!dragging){ seek.value=Math.floor(at); time.textContent=of; seek.setAttribute('aria-valuetext',of); }
-    play.textContent=!audio.paused?`❚❚ ${T.pause}`:at>0?`▶ ${T.play}`:`▶ ${T.listen} · ${Math.max(1,Math.round(total/60))} ${T.min}`;
+    play.textContent=!audio.paused?`❚❚ ${t.pause}`:at>0?`▶ ${t.play}`:`▶ ${t.listen} · ${Math.max(1,Math.round(total/60))} ${t.min}`;
   };
   // The run uploads the episode as an asset and sets audio/<edition> = {url, seconds, ...}; it may arrive after the text.
   db.collection('audio').doc(edition).onSnapshot(s=>{

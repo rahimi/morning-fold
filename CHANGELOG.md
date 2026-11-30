@@ -24,6 +24,7 @@ What each engine release changes in a reader's paper, newest first. Instances ta
 What changed since 0.4.0-rc1, from the first weekday run on it:
 - **Names sound right without a list.** The run hints every name, place, company, acronym or foreign word the voice would say wrong, and `speak.py remember` adds those hints to `data/pronunciation.json` after each episode; an entry already there always wins. `speak.py check` warns about unhinted words with letters outside ASCII in a script that is not German.
 - **A player of its own.** "Listen" opens a row in the paper's colours: play and pause, a slider to seek, elapsed and total time, 15 seconds back and forward; the lock screen's controls work too. No more squeezed browser controls.
+- **German pages in German.** A German paper's page turning, reply box, buttons, player and the week page's headings are German; other languages keep English. The arrow keys no longer turn the page while the slider or the reply box has focus.
 
 ## 0.3.2
 
