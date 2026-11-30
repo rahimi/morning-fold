@@ -122,7 +122,7 @@ p{margin:0;max-width:62ch}
 <!-- AUDIO:start -->
 <style>
 .listen{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;max-width:520px}
-.listen[hidden]{display:none}
+.listen[hidden],.listen [hidden]{display:none}
 .listen button{font-family:var(--mono);font-size:12px;color:var(--accent);background:transparent;border:1px solid var(--rule);border-radius:999px;padding:7px 11px;cursor:pointer}
 .listen button.main{color:var(--page);background:var(--accent);border-color:var(--accent);padding:8px 16px}
 .listen button:focus-visible,.listen input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -135,6 +135,7 @@ p{margin:0;max-width:62ch}
   <input type="range" id="listen-seek" min="0" max="1" step="1" value="0" aria-label="Position">
   <button type="button" id="listen-fwd" aria-label="Forward 15 seconds">+15 s</button>
   <span class="time" id="listen-time"></span>
+  <span class="time" id="listen-gone" hidden></span>
   <audio id="listen-audio" preload="none"></audio>
 </div>
 <script>
@@ -147,12 +148,13 @@ p{margin:0;max-width:62ch}
   if(!db||!user||!(await user.isOwner())) return;
   const $=id=>document.getElementById('listen-'+id), audio=$('audio'), play=$('play'), seek=$('seek'), time=$('time');
   const label=(()=>{ try{ return new Date(edition+'T12:00:00').toLocaleDateString(meta('lang')||undefined,{weekday:'long',day:'numeric',month:'long'}); }catch(e){ return edition; } })();
-  const T={"en":{"listen":"Listen","play":"Play","pause":"Pause","min":"min","back":"Back 15 seconds","fwd":"Forward 15 seconds","seek":"Position"},
-           "de":{"listen":"Anhören","play":"Weiter","pause":"Pause","min":"Min.","back":"15 Sekunden zurück","fwd":"15 Sekunden vor","seek":"Position"}};
+  const T={"en":{"listen":"Listen","play":"Play","pause":"Pause","min":"min","back":"Back 15 seconds","fwd":"Forward 15 seconds","seek":"Position","gone":"Episode no longer available"},
+           "de":{"listen":"Anhören","play":"Abspielen","pause":"Pause","min":"Min.","back":"15 Sekunden zurück","fwd":"15 Sekunden vor","seek":"Position","gone":"Folge nicht mehr verfügbar"}};
   const t=T[meta('lang').split(/[-_]/)[0].toLowerCase()]||T.en;      // the paper's language; any other gets English
   box.setAttribute('aria-label',t.listen); seek.setAttribute('aria-label',t.seek);
   $('back').setAttribute('aria-label',t.back); $('fwd').setAttribute('aria-label',t.fwd);
-  let total=0, dragging=false;
+  let total=0, dragging=false, failed='';
+  const gone=on=>[...box.children].forEach(c=>c.hidden=(c===$('gone'))!==on);     // the controls, or the one line instead
   const mmss=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
   const show=()=>{
     const at=audio.currentTime||0, of=`${mmss(at)} / ${mmss(total)}`;
@@ -164,17 +166,17 @@ p{margin:0;max-width:62ch}
   db.collection('audio').doc(edition).onSnapshot(s=>{
     const d=s.exists?s.data():null, url=d&&typeof d.url==='string'?d.url:'';
     if(!(url.startsWith('/_blob/')||url.startsWith('https://'))){ box.hidden=true; return; }
-    if(audio.getAttribute('src')!==url) audio.src=url;
+    if(url===failed){ box.hidden=false; return; }               // that episode failed: its line stays, no dead controls
+    if(audio.getAttribute('src')!==url){ audio.src=url; gone(false); }
     if(!isFinite(audio.duration)) total=Number(d.seconds)||0;      // the doc's length until the file gives its own
     show(); box.hidden=false;
   },()=>{});
   const to=s=>{ audio.currentTime=Math.min(Math.max(0,s),total||Infinity); show(); };
-  audio.addEventListener('error',()=>{ box.hidden=true; });     // an expired or deleted asset: no dead controls
+  audio.addEventListener('error',()=>{ failed=audio.getAttribute('src'); $('gone').textContent=t.gone; gone(true); });   // expired or deleted
   audio.addEventListener('loadedmetadata',()=>{ if(isFinite(audio.duration)) total=audio.duration; show(); });
   ['timeupdate','play','pause','ended'].forEach(e=>audio.addEventListener(e,show));
-  play.addEventListener('click',()=>{ audio.paused?audio.play().catch(()=>{}):audio.pause(); });
-  $('back').addEventListener('click',()=>to(audio.currentTime-15));
-  $('fwd').addEventListener('click',()=>to(audio.currentTime+15));
+  play.addEventListener('click',()=>{ if(audio.ended) audio.currentTime=0; audio.paused?audio.play().catch(()=>{}):audio.pause(); });
+  $('back').addEventListener('click',()=>to(audio.currentTime-15)); $('fwd').addEventListener('click',()=>to(audio.currentTime+15));
   seek.addEventListener('input',()=>{ dragging=true; time.textContent=`${mmss(seek.value)} / ${mmss(total)}`; });
   seek.addEventListener('change',()=>{ dragging=false; to(Number(seek.value)); });
   audio.addEventListener('play',()=>{
@@ -182,8 +184,7 @@ p{margin:0;max-width:62ch}
     if(window.MediaMetadata) navigator.mediaSession.metadata=new MediaMetadata({title:label, artist:document.title, album:document.title});
     const on=(a,f)=>{ try{ navigator.mediaSession.setActionHandler(a,f); }catch(e){} };    // an action the browser lacks throws
     on('play',()=>audio.play().catch(()=>{})); on('pause',()=>audio.pause());
-    on('seekbackward',d=>to(audio.currentTime-((d&&d.seekOffset)||15)));
-    on('seekforward',d=>to(audio.currentTime+((d&&d.seekOffset)||15)));
+    on('seekbackward',d=>to(audio.currentTime-((d&&d.seekOffset)||15))); on('seekforward',d=>to(audio.currentTime+((d&&d.seekOffset)||15)));
     on('seekto',d=>{ if(d&&isFinite(d.seekTime)) to(d.seekTime); });
   });
 })();
