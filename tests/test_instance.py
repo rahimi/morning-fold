@@ -61,6 +61,19 @@ class Check(unittest.TestCase):
         self.assertTrue(any("pronunciation.json" in p for p in check(home)[1]["problems"]))
 
 
+    def test_pending_capabilities_must_hold_db(self):
+        home = tmp_home(self)
+        pend = os.path.join(home, "data", "pending_capabilities.json")
+        warned = lambda: [w for w in check(home)[1]["warnings"] if "pending_capabilities" in w]
+        self.assertEqual(warned(), [])                                               # no file: nothing to say
+        for bad in ('{"user": {}, "assets": {}}', "{not json", '["db"]', '{"db": "owner"}'):
+            open(pend, "w", encoding="utf-8").write(bad)
+            self.assertEqual(len(warned()), 1, bad)
+        json.dump({"db": {"rules": [{"path": "", "read": "owner", "write": "owner"}]}, "user": {}, "assets": {}},
+                  open(pend, "w", encoding="utf-8"))
+        self.assertEqual(warned(), [])
+
+
 class Update(unittest.TestCase):
     def test_none_is_no_instance_change(self):
         import sys

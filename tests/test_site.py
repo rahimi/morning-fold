@@ -142,6 +142,33 @@ class Issue(unittest.TestCase):
         self.assertTrue(any("reaction bars" in p for p in check_issue.check(broken, "2026-03-04")[0]))
 
 
+class Language(unittest.TestCase):
+    """The chrome the templates write themselves follows reader.md's language base: English and German, else English."""
+    def tables(self, lang, kind):
+        home = tmp_home(self)
+        rd = os.path.join(home, "reader.md")
+        text = re.sub(r"(?m)^language: .*$", f"language: {lang}", open(rd, encoding="utf-8").read(), count=1)
+        open(rd, "w", encoding="utf-8").write(text)
+        html = run("site.py", "template", kind, home=home, check=True).stdout
+        self.assertIn(f'<meta name="fold:lang" content="{lang}">', html)
+        return html, [json.loads(m) for m in re.findall(r"const T\s*=\s*(\{.*?\}\});", html, re.S)]
+
+    def test_german_and_english_tables_match(self):
+        for kind, n in (("issue", 3), ("week", 3)):
+            html, tables = self.tables("de-AT", kind)
+            self.assertEqual(len(tables), n, kind)                          # the page's own, the desk's, the player's
+            for t in tables:
+                self.assertEqual(sorted(t), ["de", "en"])
+                self.assertEqual(sorted(t["de"]), sorted(t["en"]))
+                if "kinds" in t["en"]:
+                    self.assertEqual(sorted(t["de"]["kinds"]), sorted(t["en"]["kinds"]))
+            self.assertIn("Antwort an die Redaktion", html)
+            self.assertIn("split(/[-_]/)[0].toLowerCase()]||T.en", html.replace(" ", ""))
+        html, tables = self.tables("en", "issue")
+        self.assertIn('<button id="prev" type="button">← Back</button>', html)     # English as before
+        self.assertIn("← Back", [t["en"].get("back") for t in tables])
+
+
 class Week(unittest.TestCase):
     def test_week_page_with_questions_passes(self):
         home = tmp_home(self)

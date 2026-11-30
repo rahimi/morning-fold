@@ -3,10 +3,15 @@
 
   python3 tools/speak.py check SCRIPT.md [--lang en|de] [--max-minutes N]
       Validates without speaking: length (audio_max_minutes), hints, brackets, digits left in, banned words;
-      warns (exit 0) about IPA hint phonemes the voice lacks, when the audio extra is installed.
+      warns (exit 0) about IPA hint phonemes the voice lacks, when the audio extra is installed, and, in a script
+      that is not German, about unhinted words with letters outside ASCII (ä ö ü ß é ...).
   python3 tools/speak.py synth SCRIPT.md [--lang en|de] [--voice V] [--threads N] [--max-minutes N] --out EPISODE.mp4
       Speaks the script (after `check`), one sentence per call, into AAC in an MP4 (brand isom). Prints
       JSON {seconds, words, sentences, hints_applied, pronunciations_applied, model, voice, took_s}.
+  python3 tools/speak.py remember SCRIPT.md
+      Adds the script's inline hints to data/pronunciation.json (created when missing): term -> hint, an entry
+      already there always wins, hints over more than four words or on one lower-case word are skipped. Prints JSON {added, kept}; a corrupt
+      list is left untouched (a warning, exit 0).
   python3 tools/speak.py sample [--lang en|de] [--voice V] --out DIR
       A 20-second sample per voice offered for the language (or the one given), for the reader to choose.
   python3 tools/speak.py models [--download en|de]
@@ -172,6 +177,27 @@ def prepared(md, table):
     return [p for p, _ in done], sum(n for _, n in done)
 
 
+def remember(md, table):
+    """The script's inline hints merged into the pronunciation list: (new table, terms added, terms already listed).
+    A listed term keeps its hint; a hint over more than four words is a phrase, and one lower-case word an ordinary
+    word: both stay in their script."""
+    hints = [(" ".join(m.group(1).split()), m.group(2)) for p in paragraphs(md) for m in HINT.finditer(p)]
+    new, added = dict(table), []
+    for term, hint in hints:
+        if term not in new and valid_hint(hint) and len(term.split()) <= 4 and not (term.islower() and " " not in term):
+            new[term] = hint
+            added.append(term)
+    return new, added, len({t for t, _ in hints} & set(table))
+
+
+def foreign_words(pars, lang):
+    """Unhinted words with letters outside ASCII in a script that is not German: the voice likely says them wrong."""
+    if lang == "de":
+        return []
+    words = (w for p in pars for w in re.findall(r"\w+", HINT.sub("", p)))
+    return sorted({w for w in words if any(c.isalpha() and not c.isascii() for c in w)})
+
+
 def check(md, lang, max_minutes, table=None, vocab=False):
     """Problems that stop synthesis, warnings that don't, plus counts. The pronunciation list is applied first, so a
     listed name with digits in it is no problem: text inside hints is never checked for digits. vocab: the voice's
@@ -210,6 +236,9 @@ def check(md, lang, max_minutes, table=None, vocab=False):
         w = f"IPA hint on {m.group(1)!r}: the voice has no {' '.join(lost)} and drops it; use phonemes it has"
         if lost and w not in warnings:
             warnings.append(w)
+    odd = foreign_words(pars, lang)
+    if odd:
+        warnings.append(f"unhinted words the {lang} voice may say wrong: {', '.join(odd)}; hint them, e.g. [{odd[0]}](de)")
     return {"words": words, "max_words": limit, "paragraphs": len(pars),
             "sentences": sum(len(sentences(p, lang)) for p in pars), "hints_applied": len(hints),
             "pronunciations_applied": applied, "problems": problems, "warnings": warnings}
@@ -381,13 +410,32 @@ def speak(md, lang, voice, threads, out, deadline=None, max_minutes=None):
 
 # ---------------------------------------------------------------- command line
 def main(args):
-    if not args or args[0] not in ("check", "synth", "sample", "models", "install") or {"-h", "--help"} & set(args) \
+    if not args or args[0] not in ("check", "synth", "sample", "models", "install", "remember") or {"-h", "--help"} & set(args) \
             or args[0] == "install" and len(args) > 1:
         sys.exit(__doc__)
     if args[0] == "install":
         left = install()
         print(json.dumps({"missing": left, "ok": not left}))
         sys.exit(3 if left else 0)
+    if args[0] == "remember":
+        if len(args) != 2:
+            sys.exit(__doc__)
+        path = os.path.join(paths.HOME, "data", "pronunciation.json")
+        try:
+            table = paths.load_json(path, {})
+        except ValueError:
+            table = None
+        if not isinstance(table, dict):             # never cancels the audio; the file stays for a person to fix
+            print(f"warning: {path} is not one JSON object; nothing remembered", file=sys.stderr)
+            print(json.dumps({"added": [], "kept": 0}))
+            return
+        table, added, kept = remember(open(args[1], encoding="utf-8").read(), table)
+        if added or not os.path.exists(path):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(json.dumps(table, ensure_ascii=False, indent=1) + "\n")
+        print(json.dumps({"added": added, "kept": kept}, ensure_ascii=False))
+        return
     opt = lambda k, d=None: args[args.index(k) + 1] if k in args and args.index(k) + 1 < len(args) else d
     cmd = args[0]
     lang = base_lang(opt("--lang") or paths.cfg("language"))

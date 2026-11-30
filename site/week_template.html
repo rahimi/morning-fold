@@ -86,13 +86,23 @@ footer ul{margin:0;padding-left:18px}
 <div class="wrap" id="app" aria-live="polite"></div>
 <!-- AUDIO:start -->
 <style>
-.listen{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.listen{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;max-width:520px}
 .listen[hidden],.listen [hidden]{display:none}
-.listen button{font-family:var(--mono);font-size:12px;color:var(--page);background:var(--accent);border:0;border-radius:999px;padding:8px 16px;cursor:pointer}
-.listen button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.listen audio{width:100%;max-width:420px;height:36px}
+.listen button{font-family:var(--mono);font-size:12px;color:var(--accent);background:transparent;border:1px solid var(--rule);border-radius:999px;padding:7px 11px;cursor:pointer}
+.listen button.main{color:var(--page);background:var(--accent);border-color:var(--accent);padding:8px 16px}
+.listen button:focus-visible,.listen input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.listen input{flex:1 1 140px;min-width:0;accent-color:var(--accent);margin:0}
+.listen .time{font-family:var(--mono);font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 </style>
-<div class="listen" id="listen" hidden><button type="button" id="listen-play">▶ Listen</button><audio id="listen-audio" preload="none" controls hidden></audio></div>
+<div class="listen" id="listen" role="group" aria-label="Listen" hidden>
+  <button type="button" class="main" id="listen-play">▶ Listen</button>
+  <button type="button" id="listen-back" aria-label="Back 15 seconds">−15 s</button>
+  <input type="range" id="listen-seek" min="0" max="1" step="1" value="0" aria-label="Position">
+  <button type="button" id="listen-fwd" aria-label="Forward 15 seconds">+15 s</button>
+  <span class="time" id="listen-time"></span>
+  <span class="time" id="listen-gone" hidden></span>
+  <audio id="listen-audio" preload="none"></audio>
+</div>
 <script>
 (async function(){
   const box=document.getElementById('listen');
@@ -101,20 +111,46 @@ footer ul{margin:0;padding-left:18px}
   const edition=meta('edition');
   const [db,user]=await Promise.all([claude.use('db'),claude.use('user')]);
   if(!db||!user||!(await user.isOwner())) return;
-  const audio=document.getElementById('listen-audio'), play=document.getElementById('listen-play');
+  const $=id=>document.getElementById('listen-'+id), audio=$('audio'), play=$('play'), seek=$('seek'), time=$('time');
   const label=(()=>{ try{ return new Date(edition+'T12:00:00').toLocaleDateString(meta('lang')||undefined,{weekday:'long',day:'numeric',month:'long'}); }catch(e){ return edition; } })();
+  const T={"en":{"listen":"Listen","play":"Play","pause":"Pause","min":"min","back":"Back 15 seconds","fwd":"Forward 15 seconds","seek":"Position","gone":"Episode no longer available"},
+           "de":{"listen":"Anhören","play":"Abspielen","pause":"Pause","min":"Min.","back":"15 Sekunden zurück","fwd":"15 Sekunden vor","seek":"Position","gone":"Folge nicht mehr verfügbar"}};
+  const t=T[meta('lang').split(/[-_]/)[0].toLowerCase()]||T.en;      // the paper's language; any other gets English
+  box.setAttribute('aria-label',t.listen); seek.setAttribute('aria-label',t.seek);
+  $('back').setAttribute('aria-label',t.back); $('fwd').setAttribute('aria-label',t.fwd);
+  let total=0, dragging=false, failed='';
+  const gone=on=>[...box.children].forEach(c=>c.hidden=(c===$('gone'))!==on);     // the controls, or the one line instead
+  const mmss=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+  const show=()=>{
+    const at=audio.currentTime||0, of=`${mmss(at)} / ${mmss(total)}`;
+    seek.max=Math.max(1,Math.floor(total));
+    if(!dragging){ seek.value=Math.floor(at); time.textContent=of; seek.setAttribute('aria-valuetext',of); }
+    play.textContent=!audio.paused?`❚❚ ${t.pause}`:at>0?`▶ ${t.play}`:`▶ ${t.listen} · ${Math.max(1,Math.round(total/60))} ${t.min}`;
+  };
   // The run uploads the episode as an asset and sets audio/<edition> = {url, seconds, ...}; it may arrive after the text.
   db.collection('audio').doc(edition).onSnapshot(s=>{
     const d=s.exists?s.data():null, url=d&&typeof d.url==='string'?d.url:'';
     if(!(url.startsWith('/_blob/')||url.startsWith('https://'))){ box.hidden=true; return; }
-    if(audio.getAttribute('src')!==url) audio.src=url;
-    play.textContent=`▶ Listen · ${Math.max(1,Math.round((Number(d.seconds)||0)/60))} min`;
-    box.hidden=false;
+    if(url===failed){ box.hidden=false; return; }               // that episode failed: its line stays, no dead controls
+    if(audio.getAttribute('src')!==url){ audio.src=url; gone(false); }
+    if(!isFinite(audio.duration)) total=Number(d.seconds)||0;      // the doc's length until the file gives its own
+    show(); box.hidden=false;
   },()=>{});
-  audio.addEventListener('error',()=>{ box.hidden=true; });     // an expired or deleted asset: no dead controls
-  play.addEventListener('click',()=>{ play.hidden=true; audio.hidden=false; audio.play().catch(()=>{}); });
+  const to=s=>{ audio.currentTime=Math.min(Math.max(0,s),total||Infinity); show(); };
+  audio.addEventListener('error',()=>{ failed=audio.getAttribute('src'); $('gone').textContent=t.gone; gone(true); });   // expired or deleted
+  audio.addEventListener('loadedmetadata',()=>{ if(isFinite(audio.duration)) total=audio.duration; show(); });
+  ['timeupdate','play','pause','ended'].forEach(e=>audio.addEventListener(e,show));
+  play.addEventListener('click',()=>{ if(audio.ended) audio.currentTime=0; audio.paused?audio.play().catch(()=>{}):audio.pause(); });
+  $('back').addEventListener('click',()=>to(audio.currentTime-15)); $('fwd').addEventListener('click',()=>to(audio.currentTime+15));
+  seek.addEventListener('input',()=>{ dragging=true; time.textContent=`${mmss(seek.value)} / ${mmss(total)}`; });
+  seek.addEventListener('change',()=>{ dragging=false; to(Number(seek.value)); });
   audio.addEventListener('play',()=>{
-    if('mediaSession' in navigator&&window.MediaMetadata) navigator.mediaSession.metadata=new MediaMetadata({title:label, artist:document.title, album:document.title});
+    if(!('mediaSession' in navigator)) return;
+    if(window.MediaMetadata) navigator.mediaSession.metadata=new MediaMetadata({title:label, artist:document.title, album:document.title});
+    const on=(a,f)=>{ try{ navigator.mediaSession.setActionHandler(a,f); }catch(e){} };    // an action the browser lacks throws
+    on('play',()=>audio.play().catch(()=>{})); on('pause',()=>audio.pause());
+    on('seekbackward',d=>to(audio.currentTime-((d&&d.seekOffset)||15))); on('seekforward',d=>to(audio.currentTime+((d&&d.seekOffset)||15)));
+    on('seekto',d=>{ if(d&&isFinite(d.seekTime)) to(d.seekTime); });
   });
 })();
 </script>
@@ -155,37 +191,46 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
   if(!window.claude||!claude.use) return;
   const meta=n=>(document.querySelector(`meta[name="fold:${n}"]`)||{}).content||'';
   const edition=meta('edition');
+  const T={"en":{"locale":"en-GB","reply":"Reply to the editor","hint":"One line is enough. Tomorrow’s run reads it.","send":"Send","sending":"Sending…","sent":"Sent. Tomorrow’s run reads it.",
+    "failed":"Not sent. Try again in a moment.","noload":"Earlier replies can’t be loaded right now.","recent":"Your recent replies","handled":"handled","waiting":"waiting for the next run",
+    "editor":"Editor","more":"More like this","less":"Less of this","off":"Something’s off","Yes":"Yes","No":"No"},
+   "de":{"locale":"de-DE","reply":"Antwort an die Redaktion","hint":"Eine Zeile genügt. Der nächste Lauf liest sie.","send":"Senden","sending":"Wird gesendet…","sent":"Gesendet. Der nächste Lauf liest sie.",
+    "failed":"Nicht gesendet. Bitte gleich noch einmal versuchen.","noload":"Frühere Antworten lassen sich gerade nicht laden.","recent":"Letzte Antworten","handled":"erledigt","waiting":"wartet auf den nächsten Lauf",
+    "editor":"Redaktion","more":"Mehr davon","less":"Weniger davon","off":"Da stimmt etwas nicht","Yes":"Ja","No":"Nein"}};
+  const t=T[meta('lang').split(/[-_]/)[0].toLowerCase()]||T.en;      // the paper's language; any other gets English
   const [db,user]=await Promise.all([claude.use('db'),claude.use('user')]);
   if(!db||!user||!(await user.isOwner())) return;
   if(document.readyState==='loading') await new Promise(r=>document.addEventListener('DOMContentLoaded',r,{once:true}));   // the week page renders its questions later
   const kind=document.getElementById('week')?'week-ahead':'issue';
   const el=(tag,cls,text)=>{ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; };
   const within=p=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),10000))]);   // a write that hangs counts as failed
-  const outcome=d=>{ const o=el('div','desk-outcome'); if(d&&d.status==='handled'&&d.outcome) o.append(el('b',null,'Editor '),document.createTextNode(d.outcome)); return o; };
+  const outcome=d=>{ const o=el('div','desk-outcome'); if(d&&d.status==='handled'&&d.outcome) o.append(el('b',null,t.editor+' '),document.createTextNode(d.outcome)); return o; };
 
   // Reply box: free text for the next run (collection replies).
   const box=document.getElementById('reply');
   if(box){
-    box.hidden=false;
     const text=document.getElementById('reply-text'), send=document.getElementById('reply-send'),
           status=document.getElementById('reply-status'), log=document.getElementById('reply-log');
+    box.setAttribute('aria-label',t.reply); box.querySelector('label').textContent=t.reply; text.placeholder=t.hint;
+    send.textContent=t.send; log.setAttribute('aria-label',t.recent);
+    box.hidden=false;
     const col=db.collection('replies');
     text.addEventListener('input',()=>{ send.disabled=!text.value.trim(); });
     send.addEventListener('click',async()=>{
       const t=text.value.trim(); if(!t) return;
-      send.disabled=true; status.textContent='Sending…';
+      send.disabled=true; status.textContent=t.sending;
       try{
         await within(col.add({edition, text:t, sent_at:new Date().toISOString(), status:'new'}));
-        text.value=''; status.textContent='Sent. Tomorrow’s run reads it.';
-      }catch(e){ status.textContent='Not sent. Try again in a moment.'; send.disabled=false; }
+        text.value=''; status.textContent=t.sent;
+      }catch(e){ status.textContent=t.failed; send.disabled=false; }
     });
-    const fmt=s=>{ try{return new Date(s).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});}catch(e){return '';} };
-    const timer=setTimeout(()=>{ if(!log.childElementCount) status.textContent='Earlier replies can’t be loaded right now.'; },10000);
+    const fmt=s=>{ try{return new Date(s).toLocaleDateString(t.locale,{weekday:'short',day:'numeric',month:'short'});}catch(e){return '';} };
+    const timer=setTimeout(()=>{ if(!log.childElementCount) status.textContent=t.noload; },10000);
     col.orderBy('sent_at','desc').limit(5).onSnapshot(snap=>{
       if(!snap.metadata.fromCache) clearTimeout(timer);
       log.replaceChildren(...snap.docs.map(d=>{
         const r=d.data()||{}, li=el('li');
-        li.append(el('div','when',fmt(r.sent_at)+(r.status==='handled'?' · handled':' · waiting for the next run')), el('div',null,r.text||''), outcome(r));
+        li.append(el('div','when',fmt(r.sent_at)+' · '+(r.status==='handled'?t.handled:t.waiting)), el('div',null,r.text||''), outcome(r));
         return li;
       }));
     },()=>{ clearTimeout(timer); });
@@ -200,7 +245,7 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
       b.addEventListener('click',async()=>{
         if(busy) return; busy=true; btns.forEach(x=>x.disabled=true);
         try{ await within(cur===value?ref.delete():ref.set({...body(value), edition, sent_at:new Date().toISOString(), status:'new'})); }
-        catch(e){ note.textContent='Not sent. Try again in a moment.'; }
+        catch(e){ note.textContent=t.failed; }
         busy=false; btns.forEach(x=>x.disabled=false);
       });
       return b;
@@ -217,7 +262,7 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
   // Questions in the letter: <ul class="ask"><li data-qid="audio-keep" data-options="Yes|No">…</li></ul> -> answers/<edition>:<qid>
   document.querySelectorAll('ul.ask li[data-qid]').forEach(li=>{
     const question=li.textContent.trim(), opts=(li.dataset.options||'Yes|No').split('|').map(s=>s.trim()).filter(Boolean);
-    choices(li, db.collection('answers').doc(`${edition}:${li.dataset.qid}`), opts.map(o=>[o,o]),
+    choices(li, db.collection('answers').doc(`${edition}:${li.dataset.qid}`), opts.map(o=>[o,li.dataset.options?o:t[o]]),
       a=>({qid:li.dataset.qid, question, answer:a, options:opts}));
   });
 
@@ -225,7 +270,7 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
   document.querySelectorAll('.react[data-page]').forEach(bar=>{
     const page=bar.closest('section'), txt=s=>(((page&&page.querySelector(s))||{}).textContent||'').trim();
     choices(bar, db.collection('reactions').doc(`${edition}:${bar.dataset.page}`),
-      [['more','More like this'],['less','Less of this'],['off','Something’s off']],
+      [['more',t.more],['less',t.less],['off',t.off]],
       r=>({page:bar.dataset.page, headline:txt('h2'), kicker:txt('.kicker'), reaction:r}));
     bar.hidden=false;
   });
@@ -298,7 +343,7 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
     {"name": "Two large insurers report AI claims savings this year", "claim": "At least two of the ten largest insurers in the market publish a quantified saving from AI claims handling by 31 December 2026.", "p": 0.4, "history": [0.35, 0.4], "resolves": "2026-12-31", "why": "Sample: one insurer reported a figure this week."}
   ],
   "record": {"theses_resolved": 0, "signals_published": 0},
-  "questions": [{"qid": "week-ahead-keep", "text": "Keep the Sunday week-ahead?", "options": ["Yes", "No"]}],
+  "questions": [{"qid": "week-ahead-keep", "text": "Keep the Sunday week-ahead?"}],
   "sources": [
     {"title": "Every source the edition used", "url": "#"}
   ]
@@ -309,7 +354,22 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
 (function(){
   const W = JSON.parse(document.getElementById('week').textContent);
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  const DOW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const T = {"en": {"locale": "en-GB", "dow": ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"], "unconfirmed": "date unconfirmed", "nothing": "Nothing scheduled.",
+      "kinds": {"results": "results", "conference": "conference", "deadline": "deadline", "regulatory": "regulatory", "appointment": "appointment", "other": "other"},
+      "further": "Further out", "fresh": "new or unchanged", "same": "→ unchanged", "pts": "pts", "percent": "{n} percent", "resolves": "resolves {d}",
+      "record": "Track record", "resolved1": "{n} thesis resolved", "resolvedN": "{n} theses resolved", "brier": "Brier {b} (coin flip 0.25, lower is better)",
+      "signals1": "{n} early signal published", "signalsN": "{n} early signals published", "later": "{c} later reported elsewhere", "lead": "median {d} days ahead",
+      "norecord": "starts when the first thesis resolves or an early signal is published", "weekof": "The week of", "agenda": "Agenda", "ahead": "The week ahead",
+      "watch": "Watch list", "theses": "Theses", "questions": "Questions", "editor": "From the editor", "sources": "Sources"},
+    "de": {"locale": "de-DE", "dow": ["So","Mo","Di","Mi","Do","Fr","Sa"], "unconfirmed": "Datum unbestätigt", "nothing": "Nichts geplant.",
+      "kinds": {"results": "Zahlen", "conference": "Konferenz", "deadline": "Frist", "regulatory": "Aufsicht", "appointment": "Personalie", "other": "Sonstiges"},
+      "further": "Später", "fresh": "neu oder unverändert", "same": "→ unverändert", "pts": "Pkt.", "percent": "{n} Prozent", "resolves": "entscheidet sich {d}",
+      "record": "Bilanz", "resolved1": "{n} These entschieden", "resolvedN": "{n} Thesen entschieden", "brier": "Brier {b} (Münzwurf 0,25, niedriger ist besser)",
+      "signals1": "{n} frühes Signal veröffentlicht", "signalsN": "{n} frühe Signale veröffentlicht", "later": "{c} später anderswo berichtet", "lead": "im Median {d} Tage früher",
+      "norecord": "beginnt, sobald die erste These entschieden oder ein frühes Signal veröffentlicht ist", "weekof": "Die Woche vom", "agenda": "Termine", "ahead": "Termine der Woche",
+      "watch": "Im Blick", "theses": "Thesen", "questions": "Fragen", "editor": "Von der Redaktion", "sources": "Quellen"}};
+  const t = T[((document.querySelector('meta[name="fold:lang"]')||{}).content||'').split(/[-_]/)[0].toLowerCase()] || T.en;
+  const fmt = (k, v) => String(t[k]).replace(/\{(\w)\}/g, (_, x) => v[x]);
   const pct = p => Math.round(p * 100);
   function spark(h){
     if (!h || h.length < 2) return '';
@@ -319,43 +379,44 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
     return `<svg class="spark" viewBox="0 0 ${w} ${ht}" aria-hidden="true"><polyline points="${pts.map(p=>p.join(',')).join(' ')}"/><circle cx="${last[0]}" cy="${last[1]}" r="2.2"/></svg>`;
   }
   function delta(h){
-    if (!h || h.length < 2) return '<span>new or unchanged</span>';
+    if (!h || h.length < 2) return `<span>${esc(t.fresh)}</span>`;
     const d = Math.round((h[h.length-1] - h[h.length-2]) * 100);
-    if (d === 0) return '<span>→ unchanged</span>';
-    return d > 0 ? `<span class="d-up">↑ ${d} pts</span>` : `<span class="d-down">↓ ${-d} pts</span>`;
+    if (d === 0) return `<span>${esc(t.same)}</span>`;
+    return d > 0 ? `<span class="d-up">↑ ${d} ${esc(t.pts)}</span>` : `<span class="d-down">↓ ${-d} ${esc(t.pts)}</span>`;
   }
   const R = W.record || {};
   const recParts = [];
-  if (R.theses_resolved) recParts.push(`${R.theses_resolved} thes${R.theses_resolved===1?'is':'es'} resolved, Brier ${Number(R.mean_brier).toFixed(2)} (coin flip 0.25, lower is better)`);
-  if (R.signals_published) recParts.push(`${R.signals_published} early signal${R.signals_published===1?'':'s'} published, ${R.signals_confirmed||0} later reported elsewhere${R.median_lead_days!=null?`, median ${R.median_lead_days} days ahead`:''}`);
-  const record = `<p class="meta" style="margin-top:14px">Track record · ${recParts.length?recParts.map(esc).join(' · '):'starts when the first thesis resolves or an early signal is published'}</p>`;
+  const brier = Number(R.mean_brier).toLocaleString(t.locale, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  if (R.theses_resolved) recParts.push(`${fmt(R.theses_resolved===1?'resolved1':'resolvedN', {n: R.theses_resolved})}, ${fmt('brier', {b: brier})}`);
+  if (R.signals_published) recParts.push(`${fmt(R.signals_published===1?'signals1':'signalsN', {n: R.signals_published})}, ${fmt('later', {c: R.signals_confirmed||0})}${R.median_lead_days!=null?`, ${fmt('lead', {d: R.median_lead_days})}`:''}`);
+  const record = `<p class="meta" style="margin-top:14px">${esc(t.record)} · ${esc(recParts.length?recParts.join(' · '):t.norecord)}</p>`;
   const days = W.days.map(d => {
     const dt = new Date(d.date + 'T12:00:00');
-    const items = d.items.length ? d.items.map(it => `<div class="item"><div class="t"><span class="chip k-${esc(it.kind||'other')}">${esc(it.kind||'other')}</span>${esc(it.title)}${it.confirmed===false?'<span class="unconf">date unconfirmed</span>':''}</div>${it.why?`<div class="why">${esc(it.why)}</div>`:''}</div>`).join('')
-      : '<div class="none">Nothing scheduled.</div>';
-    return `<div class="day${d.items.length?'':' quiet'}"><div><div class="dnum">${dt.getDate()}</div><div class="dname">${DOW[dt.getDay()]}</div></div><div class="items">${items}</div></div>`;
+    const items = d.items.length ? d.items.map(it => `<div class="item"><div class="t"><span class="chip k-${esc(it.kind||'other')}">${esc(t.kinds[it.kind]||it.kind||t.kinds.other)}</span>${esc(it.title)}${it.confirmed===false?`<span class="unconf">${esc(t.unconfirmed)}</span>`:''}</div>${it.why?`<div class="why">${esc(it.why)}</div>`:''}</div>`).join('')
+      : `<div class="none">${esc(t.nothing)}</div>`;
+    return `<div class="day${d.items.length?'':' quiet'}"><div><div class="dnum">${dt.getDate()}</div><div class="dname">${esc(t.dow[dt.getDay()])}</div></div><div class="items">${items}</div></div>`;
   }).join('');
-  const later = (W.later||[]).length ? `<h2 style="margin-top:8px">Further out</h2><div class="later">${W.later.map(l=>`<div><b>${esc(l.date)}</b>${esc(l.title)}</div>`).join('')}</div>` : '';
+  const later = (W.later||[]).length ? `<h2 style="margin-top:8px">${esc(t.further)}</h2><div class="later">${W.later.map(l=>`<div><b>${esc(l.date)}</b>${esc(l.title)}</div>`).join('')}</div>` : '';
   const watch = W.watch.map(w => `<li><div><div class="what">${esc(w.what)}</div><div class="sig">${esc(w.signal)}</div>${w.theses&&w.theses.length?`<div class="tags">${w.theses.map(esc).join(' · ')}</div>`:''}</div></li>`).join('');
-  const theses = W.theses.map(t => `<div class="th"><div class="row"><div class="name">${esc(t.name)}</div><div class="p">${pct(t.p)}%</div></div>
-      <div class="meter" role="img" aria-label="${pct(t.p)} percent"><i style="width:${pct(t.p)}%"></i></div>
-      <p class="claim">${esc(t.claim)}</p>
-      <div class="meta">${delta(t.history)}${spark(t.history)}<span>resolves ${esc(t.resolves)}</span></div>
-      ${t.why?`<p class="why">${esc(t.why)}</p>`:''}</div>`).join('');
-  const asks = (W.questions||[]).map(q => `<li data-qid="${esc(q.qid)}" data-options="${esc((q.options||['Yes','No']).join('|'))}">${esc(q.text)}</li>`).join('');
+  const theses = W.theses.map(th => `<div class="th"><div class="row"><div class="name">${esc(th.name)}</div><div class="p">${pct(th.p)}%</div></div>
+      <div class="meter" role="img" aria-label="${esc(fmt('percent', {n: pct(th.p)}))}"><i style="width:${pct(th.p)}%"></i></div>
+      <p class="claim">${esc(th.claim)}</p>
+      <div class="meta">${delta(th.history)}${spark(th.history)}<span>${esc(fmt('resolves', {d: th.resolves}))}</span></div>
+      ${th.why?`<p class="why">${esc(th.why)}</p>`:''}</div>`).join('');
+  const asks = (W.questions||[]).map(q => `<li data-qid="${esc(q.qid)}" ${q.options?` data-options="${esc(q.options.join('|'))}"`:''}>${esc(q.text)}</li>`).join('');
   const sources = (W.sources||[]).map(s => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a></li>`).join('');
   document.getElementById('app').innerHTML = `
     <header><div class="mast"><span>${esc(W.title)} · ${esc(W.kind)}</span><span>${esc(W.issued)}${W.place?` · ${esc(W.place)}`:''}</span></div>
-      <h1>The week of <em>${esc(W.week_label)}</em></h1>${W.lede?`<p class="lede">${esc(W.lede)}</p>`:''}</header>
+      <h1>${esc(t.weekof)} <em>${esc(W.week_label)}</em></h1>${W.lede?`<p class="lede">${esc(W.lede)}</p>`:''}</header>
     <div class="grid">
-      <section aria-label="Agenda"><h2>The week ahead</h2>${days}${later}</section>
+      <section aria-label="${esc(t.agenda)}"><h2>${esc(t.ahead)}</h2>${days}${later}</section>
       <div style="display:flex;flex-direction:column;gap:22px;min-width:0">
-        <section aria-label="Watch list"><h2>Watch list</h2><ol class="watch">${watch}</ol></section>
-        <section aria-label="Theses"><h2>Theses</h2>${theses}${record}</section>
-        ${asks?`<section aria-label="Questions"><h2>From the editor</h2><ul class="ask">${asks}</ul></section>`:''}
+        <section aria-label="${esc(t.watch)}"><h2>${esc(t.watch)}</h2><ol class="watch">${watch}</ol></section>
+        <section aria-label="${esc(t.theses)}"><h2>${esc(t.theses)}</h2>${theses}${record}</section>
+        ${asks?`<section aria-label="${esc(t.questions)}"><h2>${esc(t.editor)}</h2><ul class="ask">${asks}</ul></section>`:''}
       </div>
     </div>
-    ${sources?`<footer><span>Sources</span><ul>${sources}</ul></footer>`:''}`;
+    ${sources?`<footer><span>${esc(t.sources)}</span><ul>${sources}</ul></footer>`:''}`;
   const listen = document.getElementById('listen');
   if (listen) document.querySelector('#app header').append(listen);
 })();

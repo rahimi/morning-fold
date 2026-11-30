@@ -25,6 +25,19 @@ class Snippets(unittest.TestCase):
             self.assertEqual(block(html, "REPLY"), [body("desk_snippet.html")], t)
             self.assertEqual(block(html, "AUDIO"), [body("audio_snippet.html")], t)
 
+    def test_player_has_its_own_controls(self):
+        player = body("audio_snippet.html")
+        self.assertNotRegex(player, r"<audio[^>]*\bcontrols\b")
+        self.assertRegex(player, r'<input type="range"[^>]*aria-label=')
+        for action in ("play", "pause", "seekbackward", "seekforward", "seekto"):
+            self.assertIn(f"on('{action}'", player)
+        self.assertIn('"gone":', player)                                    # an expired episode says so, in both languages
+
+    def test_arrow_keys_turn_pages_only_outside_inputs(self):
+        tpl = open(os.path.join(SITE, "issue_template.html"), encoding="utf-8").read()
+        nav = tpl[tpl.index("addEventListener('keydown'"):]
+        self.assertLess(nav.index("closest('input,textarea')) return;"), nav.index("next.click()"))
+
     def test_instance_sync_is_idempotent_and_adds_the_player_to_an_old_override(self):
         home = tmp_home(self)
         site = os.path.join(home, "site")
