@@ -25,6 +25,13 @@ class Snippets(unittest.TestCase):
             self.assertEqual(block(html, "REPLY"), [body("desk_snippet.html")], t)
             self.assertEqual(block(html, "AUDIO"), [body("audio_snippet.html")], t)
 
+    def test_player_has_its_own_controls(self):
+        player = body("audio_snippet.html")
+        self.assertNotRegex(player, r"<audio[^>]*\bcontrols\b")
+        self.assertRegex(player, r'<input type="range"[^>]*aria-label=')
+        for action in ("play", "pause", "seekbackward", "seekforward", "seekto"):
+            self.assertIn(f"on('{action}'", player)
+
     def test_instance_sync_is_idempotent_and_adds_the_player_to_an_old_override(self):
         home = tmp_home(self)
         site = os.path.join(home, "site")
