@@ -66,7 +66,9 @@ refuses both. English: the page's words (story, in brief, week ahead) and "our r
 - Abbreviations a listener cannot see: say them in full the first time ("the Northmark Insurance Authority",
   later "the authority"), or as letters only when that is how people say them.
 - Short sentences; one idea each. Each sentence is spoken on its own, so a sentence must make sense alone.
-- Names the voice will get wrong: a hint (below), or the pronunciation list.
+- Every term the voice of the script's language would say wrong gets a hint (below), by your own judgement:
+  names, places, companies, acronyms said in another language, foreign words. English terms in a German script
+  get `(en)`. A term already in the pronunciation list needs none.
 
 ### Length
 
@@ -85,9 +87,10 @@ At most `audio_max_minutes` (default 8) of speech: 150 words a minute in English
 
 **The pronunciation list** `data/pronunciation.json` is the paper's memory for names: `{"term": "hint"}`, hint
 `de`, `en` or `/ipa/`. `speak.py` adds the hint to every unhinted occurrence, longest term first, whole words
-only. It is maintained, not guessed: when the reader reports a mispronounced name (a reply, or "Something's
-off" on the audio), the dreaming run adds the entry and checks it by ear with `speak.py sample`. Start it at
-setup with the two or three hardest names on the watch list. A fictional sample:
+only. It fills itself: after each episode, `speak.py remember` adds the script's hints (up to four words each);
+an entry already there always wins. The reader never has to maintain it. When the reader reports a
+mispronounced name (a reply, or "Something's off" on the audio), the dreaming run overwrites that entry and
+checks it by ear with `speak.py synth` on one sentence. A fictional sample:
 `examples/instance/data/pronunciation.json`; sample scripts: `examples/audio/`.
 
 ## Making it
@@ -95,10 +98,12 @@ setup with the two or three hardest names on the watch list. A fictional sample:
 ```bash
 python3 engine/tools/speak.py check .work/audio-script.md               # length, hints, digits, register
 python3 engine/tools/speak.py synth .work/audio-script.md --out .work/audio-<date>.mp4
+python3 engine/tools/speak.py remember .work/audio-script.md            # the hints into data/pronunciation.json
 # Sunday: add --max-minutes 2 to both
 ```
 
-`synth` checks first, then speaks one sentence at a time (a short pause between sentences, a longer one between
+`check` also warns (it never refuses) about unhinted words with letters outside ASCII in a script that is not
+German: most are German names the English voice would say with English sounds. `synth` checks first, then speaks one sentence at a time (a short pause between sentences, a longer one between
 sections) and writes AAC in an MP4 that the page can play. It prints seconds, words, sentences, the hints and list
 entries applied, model, voice and the time it took. The voice: reader.md `audio_voice`, else the language's
 default (`af_heart` for English, `martin` for German); `speak.py sample` renders 20 seconds per voice for the

@@ -1,11 +1,12 @@
 """tools/speak.py: the script's pure functions without a model; with FOLD_TEST_MODELS=1 one real sentence per language."""
+import json
 import os
 import sys
 import tempfile
 import unittest
 from unittest import mock
 
-from common import ENGINE, MODELS, run, tmp_home
+from common import ENGINE, MODELS, run, run_json, tmp_home
 
 sys.path.insert(0, os.path.join(ENGINE, "tools"))
 import speak  # noqa: E402
@@ -101,6 +102,32 @@ class Script(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("2 minutes", r.stdout)
         self.assertNotEqual(run("speak.py", "check", md, "--max-minutes", "0").returncode, 0)
+
+    def test_remember_merges_keeps_and_skips_phrases(self):
+        md = "Die [Ingrid  Solberg](en) und [Lüneburg](de) und [Corvane](de).\n\n[the long name of a group](en) [Kø](/kø/)"
+        table, added, kept = speak.remember(md, {"Corvane": "/kˈɔːɹveɪn/"})
+        self.assertEqual(added, ["Ingrid Solberg", "Lüneburg", "Kø"])
+        self.assertEqual((table["Corvane"], kept), ("/kˈɔːɹveɪn/", 1))          # the list's entry wins
+        self.assertNotIn("the long name of a group", table)
+
+    def test_remember_cli_creates_the_list_and_never_overwrites(self):
+        home = tmp_home(self)
+        pron = os.path.join(home, "data", "pronunciation.json")
+        os.remove(pron)
+        md = os.path.join(home, "s.md")
+        open(md, "w", encoding="utf-8").write("[NMIA](de) meldet. [Corvane](en) auch.")
+        self.assertEqual(run_json("speak.py", "remember", md, home=home), {"added": ["NMIA", "Corvane"], "kept": 0})
+        json.dump({"Corvane": "/kˈɔːɹveɪn/"}, open(pron, "w", encoding="utf-8"))
+        self.assertEqual(run_json("speak.py", "remember", md, home=home), {"added": ["NMIA"], "kept": 1})
+        self.assertEqual(json.load(open(pron, encoding="utf-8")), {"Corvane": "/kˈɔːɹveɪn/", "NMIA": "de"})
+
+    def test_check_warns_about_unhinted_umlaut_words_outside_german(self):
+        warn = lambda md, lang, table=None: [w for w in speak.check(md, lang, 8, table, vocab=None)["warnings"]
+                                             if "unhinted" in w]
+        self.assertIn("Lüneburg", " ".join(warn("The office in Lüneburg opens.", "en")))
+        self.assertEqual(warn("The office in [Lüneburg](de) opens.", "en"), [])
+        self.assertEqual(warn("The office in Lüneburg opens.", "en", {"Lüneburg": "de"}), [])
+        self.assertEqual(warn("Das Büro in Lüneburg öffnet.", "de"), [])
 
     def test_help_prints_the_gpl_note(self):
         self.assertIn("GPL-3.0-or-later", run("speak.py", "--help").stderr)
