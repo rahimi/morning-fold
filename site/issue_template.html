@@ -121,19 +121,22 @@ p{margin:0;max-width:62ch}
     <div class="dateline"><span>Tuesday, 3 March 2026</span><span>{{PLACE}}</span></div>
 <!-- AUDIO:start -->
 <style>
-.listen{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;max-width:520px}
+.listen{display:grid;grid-template-columns:auto auto auto minmax(60px,1fr) auto;align-items:center;gap:8px;max-width:520px}
 .listen[hidden],.listen [hidden]{display:none}
-.listen button{font-family:var(--mono);font-size:12px;color:var(--accent);background:transparent;border:1px solid var(--rule);border-radius:999px;padding:7px 11px;cursor:pointer}
-.listen button.main{color:var(--page);background:var(--accent);border-color:var(--accent);padding:8px 16px}
+.listen button{display:grid;place-items:center;width:34px;height:34px;padding:0;color:var(--accent);background:transparent;border:1px solid var(--rule);border-radius:50%;cursor:pointer}
+.listen button.main{width:42px;height:42px;color:var(--page);background:var(--accent);border-color:var(--accent)}
+.listen svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.listen .main svg{fill:currentColor;stroke:none}
 .listen button:focus-visible,.listen input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.listen input{flex:1 1 140px;min-width:0;accent-color:var(--accent);margin:0}
+.listen input{width:100%;min-width:0;accent-color:var(--accent);margin:0}
 .listen .time{font-family:var(--mono);font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.listen #listen-gone{grid-column:1/-1}
 </style>
 <div class="listen" id="listen" role="group" aria-label="Listen" hidden>
-  <button type="button" class="main" id="listen-play">▶ Listen</button>
-  <button type="button" id="listen-back" aria-label="Back 15 seconds">−15 s</button>
+  <button type="button" class="main" id="listen-play" aria-label="Listen"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="listen-icon" d="M8 5v14l11-7z"/></svg></button>
+  <button type="button" id="listen-back" aria-label="Back 15 seconds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg></button>
+  <button type="button" id="listen-fwd" aria-label="Forward 15 seconds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v4.5h-4.5"/></svg></button>
   <input type="range" id="listen-seek" min="0" max="1" step="1" value="0" aria-label="Position">
-  <button type="button" id="listen-fwd" aria-label="Forward 15 seconds">+15 s</button>
   <span class="time" id="listen-time"></span>
   <span class="time" id="listen-gone" hidden></span>
   <audio id="listen-audio" preload="none"></audio>
@@ -160,7 +163,8 @@ p{margin:0;max-width:62ch}
     const at=audio.currentTime||0, of=`${mmss(at)} / ${mmss(total)}`;
     seek.max=Math.max(1,Math.floor(total));
     if(!dragging){ seek.value=Math.floor(at); time.textContent=of; seek.setAttribute('aria-valuetext',of); }
-    play.textContent=!audio.paused?`❚❚ ${t.pause}`:at>0?`▶ ${t.play}`:`▶ ${t.listen} · ${Math.max(1,Math.round(total/60))} ${t.min}`;
+    $('icon').setAttribute('d',audio.paused?'M8 5v14l11-7z':'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z');   // play or pause, same size
+    play.setAttribute('aria-label',!audio.paused?t.pause:at>0?t.play:`${t.listen} · ${Math.max(1,Math.round(total/60))} ${t.min}`);
   };
   // The run uploads the episode as an asset and sets audio/<edition> = {url, seconds, ...}; it may arrive after the text.
   db.collection('audio').doc(edition).onSnapshot(s=>{
