@@ -87,7 +87,7 @@ At most `audio_max_minutes` (default 8) of speech: 150 words a minute in English
 
 **The pronunciation list** `data/pronunciation.json` is the paper's memory for names: `{"term": "hint"}`, hint
 `de`, `en` or `/ipa/`. `speak.py` adds the hint to every unhinted occurrence, longest term first, whole words
-only. It fills itself: after each episode, `speak.py remember` adds the script's hints (up to four words each);
+only. It fills itself: after each episode, `speak.py remember` adds the script's hints (up to four words, not a single lower-case word);
 an entry already there always wins. The reader never has to maintain it. When the reader reports a
 mispronounced name (a reply, or "Something's off" on the audio), the dreaming run overwrites that entry and
 checks it by ear with `speak.py synth` on one sentence. A fictional sample:

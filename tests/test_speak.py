@@ -109,6 +109,19 @@ class Script(unittest.TestCase):
         self.assertEqual(added, ["Ingrid Solberg", "Lüneburg", "Kø"])
         self.assertEqual((table["Corvane"], kept), ("/kˈɔːɹveɪn/", 1))          # the list's entry wins
         self.assertNotIn("the long name of a group", table)
+        self.assertEqual(speak.remember("Sie senden [live](en) aus dem [Home Office](en).", {})[1], ["Home Office"])
+
+    def test_remember_leaves_a_corrupt_list_alone(self):
+        home = tmp_home(self)
+        pron, md = os.path.join(home, "data", "pronunciation.json"), os.path.join(home, "s.md")
+        open(md, "w", encoding="utf-8").write("[Corvane](en) meldet.")
+        for bad in ("{not json", '["Corvane"]'):
+            open(pron, "w", encoding="utf-8").write(bad)
+            r = run("speak.py", "remember", md, home=home)
+            self.assertEqual((r.returncode, json.loads(r.stdout)["added"]), (0, []), r.stderr)
+            self.assertIn("warning", r.stderr)
+            self.assertNotIn("Traceback", r.stderr)
+            self.assertEqual(open(pron, encoding="utf-8").read(), bad)
 
     def test_remember_cli_creates_the_list_and_never_overwrites(self):
         home = tmp_home(self)

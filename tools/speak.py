@@ -10,7 +10,8 @@
       JSON {seconds, words, sentences, hints_applied, pronunciations_applied, model, voice, took_s}.
   python3 tools/speak.py remember SCRIPT.md
       Adds the script's inline hints to data/pronunciation.json (created when missing): term -> hint, an entry
-      already there always wins, hints over more than four words are skipped. Prints JSON {added, kept}.
+      already there always wins, hints over more than four words or on one lower-case word are skipped. Prints JSON {added, kept}; a corrupt
+      list is left untouched (a warning, exit 0).
   python3 tools/speak.py sample [--lang en|de] [--voice V] --out DIR
       A 20-second sample per voice offered for the language (or the one given), for the reader to choose.
   python3 tools/speak.py models [--download en|de]
@@ -178,11 +179,12 @@ def prepared(md, table):
 
 def remember(md, table):
     """The script's inline hints merged into the pronunciation list: (new table, terms added, terms already listed).
-    A listed term keeps its hint; a hint over more than four words is a phrase, not a name, and is skipped."""
+    A listed term keeps its hint; a hint over more than four words is a phrase, and one lower-case word an ordinary
+    word: both stay in their script."""
     hints = [(" ".join(m.group(1).split()), m.group(2)) for p in paragraphs(md) for m in HINT.finditer(p)]
     new, added = dict(table), []
     for term, hint in hints:
-        if term not in new and valid_hint(hint) and len(term.split()) <= 4:
+        if term not in new and valid_hint(hint) and len(term.split()) <= 4 and not (term.islower() and " " not in term):
             new[term] = hint
             added.append(term)
     return new, added, len({t for t, _ in hints} & set(table))
@@ -419,7 +421,15 @@ def main(args):
         if len(args) != 2:
             sys.exit(__doc__)
         path = os.path.join(paths.HOME, "data", "pronunciation.json")
-        table, added, kept = remember(open(args[1], encoding="utf-8").read(), paths.load_json(path, {}))
+        try:
+            table = paths.load_json(path, {})
+        except ValueError:
+            table = None
+        if not isinstance(table, dict):             # never cancels the audio; the file stays for a person to fix
+            print(f"warning: {path} is not one JSON object; nothing remembered", file=sys.stderr)
+            print(json.dumps({"added": [], "kept": 0}))
+            return
+        table, added, kept = remember(open(args[1], encoding="utf-8").read(), table)
         if added or not os.path.exists(path):
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w", encoding="utf-8") as f:
