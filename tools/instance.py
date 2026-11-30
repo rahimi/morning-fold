@@ -9,7 +9,8 @@
   python3 engine/tools/instance.py check
       Validates the instance the tools would use (HOME): reader.md settings (known keys, types, time zone,
       weekdays), sources.json (names, ids, addresses, kinds, duplicates), theses.json (claim, probability,
-      resolution date), data/pronunciation.json when audio is on, the engine submodule and the model. Exit 1 when something must be fixed.
+      resolution date), data/pronunciation.json when audio is on, data/pending_capabilities.json when present, the
+      engine submodule and the model. Exit 1 when something must be fixed.
 
   python3 engine/tools/instance.py leakcheck <file|->
       The leak gate for anything sent to the public engine repository (an issue, a comment, a diff).
@@ -286,6 +287,17 @@ def cmd_check(args):
                     problems.append(f"data/pronunciation.json: hints must be de, en, en-us or /ipa/; not for {bad[:3]}")
             except (ValueError, AttributeError):
                 problems.append("data/pronunciation.json must be one JSON object {\"term\": \"hint\"}")
+    pend = os.path.join(home, "data", "pending_capabilities.json")
+    if os.path.exists(pend):
+        try:
+            d = json.load(open(pend, encoding="utf-8"))
+            ok = isinstance(d, dict) and isinstance(d.get("db"), dict)
+        except ValueError:
+            ok = False
+        if not ok:
+            warnings.append("data/pending_capabilities.json is not a JSON object with db; it is not passed (a publish without db "
+                            "would cut off the reply box): rewrite it from the page's stored declaration (CHANGELOG 0.4.0, "
+                            "Instance changes 1) or delete it")
     if not paths.cfg("artifact_url"):
         warnings.append("reader.md: artifact_url is empty (set it after the first publish)")
     if len(paths.profile_text()) < 80:
