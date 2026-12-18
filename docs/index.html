@@ -426,7 +426,7 @@ html.filming .endcard{display:flex;position:absolute;inset:0;flex-direction:colu
 
 <div class="wrap story-static">
   <ol style="padding-left:20px;font-size:18px;color:var(--muted)">
-    <li>Before dawn, reporters go out to the sources you chose and read every new article in full.</li>
+    <li>Before dawn, reporters go out to the sources you chose and read what is new since the last edition.</li>
     <li>What they find goes into the paper's memory, each fact with the sentence that proves it.</li>
     <li>Facts connect to what the paper already knew: people, companies, regulators, dates.</li>
     <li>Open questions become forecasts with a date and a probability that moves only with evidence.</li>
@@ -929,7 +929,8 @@ function frame(now){
  CLOCK=now/1000;
  if(!RM)P=progress();
  render(P,CLOCK);
- const day=document.getElementById('morning').getBoundingClientRect().top<60+innerHeight*.1||night.getBoundingClientRect().bottom<54;
+ // the bar turns to paper once the morning comes; in reduced motion the night scrolls away under it, so at once
+ const day=RM?scrollY>4:document.getElementById('morning').getBoundingClientRect().top<60+innerHeight*.1||night.getBoundingClientRect().bottom<54;
  $('#bar').classList.toggle('lit',day);
  requestAnimationFrame(frame);
 }
@@ -937,7 +938,6 @@ build();
 if(RM){P=.64;CLOCK=0;render(P,0);/* still picture: the graph complete, first light */}
 addEventListener('resize',()=>{build();render(P,CLOCK)});
 if(!FILM)requestAnimationFrame(frame);
-if(RM){$('#bar').classList.remove('lit');addEventListener('scroll',()=>$('#bar').classList.toggle('lit',night.getBoundingClientRect().bottom<54),{passive:true})}
 
 /* reveal blocks: fade in place */
 if(!RM&&!FILM){const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('on');io.unobserve(e.target)}}),{rootMargin:'0px 0px -10% 0px'});document.querySelectorAll('.rv').forEach(el=>io.observe(el))}
