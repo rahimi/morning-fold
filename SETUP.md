@@ -38,7 +38,7 @@ Three short rounds, one message each. Propose a default for every question, so "
 8. **Schedule**: your time zone (propose the one this computer is set to), which days you want an issue (default Monday to Friday), and by what time it should be ready (default 06:55). The Sunday week-ahead and the Saturday memory pass (default: both)? Work out the start time (step 8) and say it back in their time zone.
 9. Name of the paper (default "The Morning Fold"), tone (plain, dry, opinionated?), and should "My read" give advice or stay analysis?
 10. **Engine problems**: "Send engine problems the paper finds to the engine's maintainer? Generic, leak-checked text only, to a server the maintainer runs." Propose yes: `engine_feedback: relay`; no: `off`.
-11. **Look**: tell them the paper starts in the default design and that you will show it in step 3a before anything is published. Ask now only whether they already have a colour or font in mind.
+11. **Look**: tell them the paper starts in the default mf look (warm paper, night ink, a blue for links, a small sun-orange rule; a night-blue dark version) and that you will show it in step 3a before anything is published. Ask now only whether they already have a colour or font in mind.
 12. **Audio**: "A spoken edition of each weekday issue, about eight minutes, plus two minutes on Sunday, made on the run's own machine and played from the page?" Propose yes when the language is English or German (`audio: on`, voice chosen in step 3b). For any other language there is no voice yet: say so and set `audio: off`.
 
 **Round 3: sources and forecasts**
@@ -110,8 +110,8 @@ Values are `key: value` lines; lists and quoted strings are JSON (`issue_days: [
 ### 3a. Look and feel
 Show the user the default design before anything is published, and adapt it with them.
 1. `python3 engine/tools/site.py template issue --out .work/preview.html` renders the edition template with its fictional sample pages, their masthead and place, and the current `site/theme.css`. Open it for them (`open` on macOS, `xdg-open` on Linux), or send them the file in a remote session.
-2. Propose the default as it is, and say what can change: accent colour, paper and page colours, ink, and the display, body and mono fonts (any Google Font). The page has a light and a dark version; show both.
-3. For changes, write only the changed tokens to `site/theme.css` (token names: the template's `:root`; format: the example's `site/theme.css`, including its two dark-mode blocks; a font needs an `@import` of the web font at the top). Re-render and show again until they say it's right. The default with no theme.css is a fine answer.
+2. Offer two answers: keep the mf look (the default), or their own colours. Say what can change: accent colour, paper and page colours, ink, the sun colour of the masthead rule (`--sun`), and the display, body and mono fonts (any Google Font). The page has a light and a dark version; show both. Text colours on their page and paper should keep at least 4.5:1 contrast.
+3. For changes, write only the changed tokens to `site/theme.css` (token names: the template's `:root`; format: the example's `site/theme.css`, including its two dark-mode blocks; a font needs an `@import` of the web font at the top). Re-render and show again until they say it's right. Keeping the mf look means no theme.css at all; the widget follows theme.css too.
 4. Changes to structure (sections, layout) are "Overriding templates" below; offer them only if the user asks.
 
 ### 3b. The voice
@@ -208,7 +208,7 @@ To undo an update: `git revert --no-edit` that commit, then `git submodule updat
 
 ## Overriding templates
 - Colours and fonts: `site/theme.css` (tokens only). The tools pour it into the template's `fold-theme` slot.
-- Anything more: copy `engine/site/issue_template.html` (or the week template, `desk_snippet.html` or `audio_snippet.html`) into the instance's `site/` and edit it there. The instance file wins over the engine's, file by file (`python3 engine/tools/site.py which`). Keep the contract described at the top of each template: sample pages inside `<main>` marked `data-sample`, the REPLY and AUDIO markers, the theme slot. After editing a snippet, `python3 engine/tools/sync_snippets.py --instance` copies it into the instance's templates. You then own that copy: engine improvements to the template no longer reach it until you merge them by hand.
+- Anything more: copy `engine/site/issue_template.html` (or the week template, `desk_snippet.html` or `audio_snippet.html`) into the instance's `site/` and edit it there. The instance file wins over the engine's, file by file (`python3 engine/tools/site.py which`). Keep the contract described at the top of each template: sample pages inside `<main>` marked `data-sample`, the REPLY and AUDIO markers, the theme slot. After editing a snippet, `python3 engine/tools/sync_snippets.py --instance` copies it into the instance's templates. You then own that copy: engine improvements to the template, a new default look included, no longer reach it until you merge them by hand. The widget takes its colours only from `site/theme.css`, so with a copied template and no theme.css it shows the engine's default look.
 
 ## Contributing to the engine
 Engine changes (a tool fix, a better method in RUN.md, a template improvement) go to the engine repository, never with content:

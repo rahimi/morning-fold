@@ -172,6 +172,14 @@ class Widget(unittest.TestCase):
         _, d = data(self, home_with(self), "--date", "2026-03-20", "--empty")      # no issue file needed
         self.assertEqual(sorted(d), ["at", "colors", "date", "kind", "labels", "lang", "title", "url"])
 
+    def test_sun_from_theme_css_reaches_the_widget(self):
+        home = home_with(self)
+        p = os.path.join(home, "site", "theme.css")
+        write(p, read(p).replace("--accent:#2f6b4f;", "--accent:#2f6b4f; --sun:#c25a2a;")
+              .replace(':root[data-theme="dark"]{', ':root[data-theme="dark"]{ --sun:#f2b27a;'))
+        _, d = data(self, home, "--date", "2026-03-20", "--empty")
+        self.assertEqual(d["colors"]["sun"], {"light": "#c25a2a", "dark": "#f2b27a"})
+
     def test_labels_follow_the_language(self):
         _, d = data(self, home_with(self, lang="de-DE"), "--date", "2026-03-03")
         self.assertEqual((d["lang"], d["labels"]["brief"]), ("de", "Kurz notiert"))
@@ -182,7 +190,8 @@ class Widget(unittest.TestCase):
         here = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "site", "widget")
         d, js = json.loads(read(os.path.join(here, "data.sample.json"))), read(os.path.join(here, "widget.js"))
         for k in ("date", "kind", "title", "lang", "labels", "url", "colors", "audio", "stories", "brief", "dates", "theses"):
-            self.assertIn(k, d)
+            if k != "colors":                                                    # the sample shows the default look
+                self.assertIn(k, d)
             self.assertIn("d." + k, js)                                          # every key the tool writes, the widget reads
         self.assertLessEqual(len(json.dumps(d).encode()), 16 * 1024)
 

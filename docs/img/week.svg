@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 340" width="960" height="340" role="img" aria-label="The Morning Fold's week: an issue Monday to Friday, the dreaming run on Saturday, the week ahead on Sunday; every run reads the reader's replies first.">
 <style>
-svg{--bg:#f8f6f0;--ink:#1a2130;--muted:#5d6678;--accent:#2b4c8c;--line:#d5d2c8;--box:#efebe1}
-@media (prefers-color-scheme:dark){svg{--bg:#151a24;--ink:#e4e8ef;--muted:#97a0b2;--accent:#8fb0ec;--line:#323a4a;--box:#1d2431}}
+svg{--bg:#fcfaf5;--ink:#1a2130;--muted:#5d6678;--accent:#2b4c8c;--line:#ddd5c6;--box:#f3ede2}
+@media (prefers-color-scheme:dark){svg{--bg:#151c31;--ink:#e4e8ef;--muted:#9aa4b8;--accent:#8fb0ec;--line:#283149;--box:#1c2440}}
 text{font-family:Georgia,"Times New Roman",serif;fill:var(--ink)}
 .m{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;fill:var(--muted);letter-spacing:.06em}
 .h{font-size:19px;font-weight:bold}.b{font-size:13px;fill:var(--muted)}.a{fill:var(--accent)}

@@ -34,14 +34,14 @@
 <style>
 /* Layout: a book. Folded (narrow) = one page per view, swipe; unfolded (wide) = two-page spread. */
 :root{
-  --paper:#eef0f3; --page:#f8f9fb; --ink:#1a2130; --muted:#5d6678; --rule:#cdd3dd; --accent:#2b4c8c; --ok:#2f7a4a; --no:#a3402f;
+  --paper:#f6f1e8; --page:#fcfaf5; --ink:#1a2130; --muted:#5d6678; --rule:#ddd5c6; --accent:#2b4c8c; --ok:#2f7a4a; --no:#a3402f; --sun:#d8662f;
   --display:"Bodoni Moda", "Didot", Georgia, serif;
   --body:"Source Serif 4", Georgia, "Times New Roman", serif;
   --mono:"IBM Plex Mono", ui-monospace, Menlo, monospace;
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
-  --paper:#0d1017; --page:#151a24; --ink:#e4e8ef; --muted:#97a0b2; --rule:#2c3445; --accent:#8fb0ec; --ok:#7fc79a; --no:#ee9a8a; color-scheme:dark}}
-:root[data-theme="dark"]{--paper:#0d1017; --page:#151a24; --ink:#e4e8ef; --muted:#97a0b2; --rule:#2c3445; --accent:#8fb0ec; --ok:#7fc79a; --no:#ee9a8a; color-scheme:dark}
+  --paper:#0f1527; --page:#151c31; --ink:#e4e8ef; --muted:#9aa4b8; --rule:#283149; --accent:#8fb0ec; --ok:#7fc79a; --no:#ee9a8a; --sun:#f0a86a; color-scheme:dark}}
+:root[data-theme="dark"]{--paper:#0f1527; --page:#151c31; --ink:#e4e8ef; --muted:#9aa4b8; --rule:#283149; --accent:#8fb0ec; --ok:#7fc79a; --no:#ee9a8a; --sun:#f0a86a; color-scheme:dark}
 html,body{height:100%}
 body{background:var(--paper);color:var(--ink);font-family:var(--body);font-size:17px;line-height:1.55;
   padding-left:max(16px, env(safe-area-inset-left,0px));padding-right:max(16px, env(safe-area-inset-right,0px));
@@ -68,7 +68,7 @@ p{margin:0;max-width:62ch}
 .folio{margin-top:auto;font-family:var(--mono);font-size:11px;color:var(--muted);display:flex;justify-content:space-between;padding-top:18px}
 /* cover */
 .cover{justify-content:flex-start}
-.mast{font-family:var(--display);font-size:clamp(32px,6vw,56px);font-style:italic;letter-spacing:-.01em;border-bottom:3px double var(--ink);padding-bottom:10px}
+.mast{font-family:var(--display);font-size:clamp(32px,6vw,56px);font-style:italic;letter-spacing:-.01em;border-bottom:3px double var(--sun);padding-bottom:10px}
 .dateline{font-family:var(--mono);font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px 16px}
 .toc{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-direction:column}
 .toc li{display:grid;grid-template-columns:2.2em 1fr;gap:4px;padding:12px 0;border-bottom:1px solid var(--rule)}
