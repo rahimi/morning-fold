@@ -4,7 +4,7 @@ import os
 import re
 import unittest
 
-from common import run, tmp_home
+from common import ENGINE, run, tmp_home
 
 
 def check(home):
@@ -73,6 +73,36 @@ class Check(unittest.TestCase):
                   open(pend, "w", encoding="utf-8"))
         self.assertEqual(warned(), [])
 
+    def test_widget_settings(self):
+        code, res = check(tmp_home(self))
+        self.assertEqual((res["settings"]["widget"], res["settings"]["widget_url"]), ("ask", ""))   # defaults: no migration
+        url = "https://claude.ai/artifact/c0ffee00-1111-4222-8333-444455556666"
+        for kv, bad in (({"widget": "on"}, None),                                   # on, not created yet: the run creates it
+                        ({"widget": "on", "widget_url": f'"{url}"'}, None),
+                        ({"widget": "on", "widget_url": '"https://claude.ai/code/artifact/c0ffee00-1111-4222-8333-444455556666"'}, None),
+                        ({"widget": "ask", "widget_url": '"https://example.com/w"'}, None),     # checked only when on
+                        ({"widget": "yes"}, "widget must"),
+                        ({"widget": "on", "widget_url": '"https://example.com/w"'}, "widget_url"),
+                        ({"widget": "on", "widget_url": '"https://claude.ai/chat/abc"'}, "widget_url")):
+            home = tmp_home(self)
+            set_keys(home, **kv)
+            code, res = check(home)
+            self.assertEqual(code, 1 if bad else 0, (kv, res["problems"]))
+            if bad:
+                self.assertTrue(any(bad in p for p in res["problems"]), (kv, res["problems"]))
+        import subprocess
+        import sys
+        r = subprocess.run([sys.executable, os.path.join(ENGINE, "tools", "instance.py"), "leakcheck", "-"], cwd=home,
+                           input=f"My widget is at {url} today.", capture_output=True, text=True,
+                           env={**os.environ, "MORNING_FOLD_HOME": home})
+        self.assertEqual(r.returncode, 0, r.stdout)                                 # without widget_url in reader.md the URL is no term
+        set_keys(home, widget_url=f'"{url}"')
+        r = subprocess.run([sys.executable, os.path.join(ENGINE, "tools", "instance.py"), "leakcheck", "-"], cwd=home,
+                           input=f"My widget is at {url} today.", capture_output=True, text=True,
+                           env={**os.environ, "MORNING_FOLD_HOME": home})
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("reader.md widget_url", [h["from"] for h in json.loads(r.stdout)["hits"]])
+
 
 class Update(unittest.TestCase):
     def test_none_is_no_instance_change(self):
@@ -85,8 +115,8 @@ class Update(unittest.TestCase):
         self.assertEqual(instance.instance_steps(secs[:3]), [])
         self.assertEqual(instance.instance_steps(secs), ["1. **Re-declare** the page.\n2. Pronunciation."])
         real = open(os.path.join(os.path.dirname(instance.__file__), "..", "CHANGELOG.md"), encoding="utf-8").read()
-        parts = [p for p in re.split(r"(?m)^(?=## )", real) if p.startswith("## 0.3")]
-        self.assertEqual(instance.instance_steps(parts), [])          # the shipped 0.3.x sections migrate nothing
+        parts = [p for p in re.split(r"(?m)^(?=## )", real) if p.startswith(("## 0.3", "## 0.5"))]
+        self.assertEqual(instance.instance_steps(parts), [])          # the shipped 0.3.x and 0.5 sections migrate nothing
 
 
 if __name__ == "__main__":

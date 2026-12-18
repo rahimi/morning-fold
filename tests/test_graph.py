@@ -42,13 +42,19 @@ class Graph(unittest.TestCase):
         add_nodes(home, [
             q("once", asked=[d(1)], status="open"),
             q("twice", asked=[d(8), d(1)], status="open"),
+            q("weekly", asked=[d(15), d(8), d(1)], status="open", repeat="weekly"),
+            q("weekly-due", asked=[d(14), d(7)], status="open", repeat="weekly"),
+            q("weekly-bad", asked=[None], status="open", repeat="weekly"),           # a malformed node can't crash brief
             q("done", asked=[d(3)], status="answered", answer="Yes", answered_on=d(2), acted="audio stays on"),
             q("old", asked=[d(90)], status="answered", answer="No", answered_on=d(80)),
             {"id": "story:s1", "type": "Story", "name": "S1", "props": {"date": d(2), "kicker": "People moves", "reactions": {"more": 1}}},
             {"id": "story:s0", "type": "Story", "name": "S0", "props": {"date": d(40), "kicker": "People moves", "reactions": {"less": 1}}},
         ], [{"id": "e:t1", "src": "story:s1", "rel": "ABOUT", "dst": "company:claimwise"}])
         b = run_json("graph.py", "brief", home=home)
-        self.assertEqual({x["qid"]: x["status"] for x in b["open_questions"]}, {"once": "open", "twice": "unanswered"})
+        self.assertEqual({x["qid"]: x["status"] for x in b["open_questions"]},
+                         {"once": "open", "twice": "unanswered", "weekly": "open", "weekly-due": "open", "weekly-bad": "open"})
+        self.assertEqual({x["qid"]: x.get("due") for x in b["open_questions"]},
+                         {"once": None, "twice": None, "weekly": False, "weekly-due": True, "weekly-bad": True})
         self.assertEqual([(a["qid"], a["acted"]) for a in b["recent_answers"]], [("done", "audio stays on")])
         self.assertEqual(b["reactions_30d"], {"by_kicker": {"People moves": {"more": 1}}, "by_entity": {"Claimwise": {"more": 1}}})
 
