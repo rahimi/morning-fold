@@ -79,6 +79,8 @@ class Check(unittest.TestCase):
         url = "https://claude.ai/artifact/c0ffee00-1111-4222-8333-444455556666"
         for kv, bad in (({"widget": "on"}, None),                                   # on, not created yet: the run creates it
                         ({"widget": "on", "widget_url": f'"{url}"'}, None),
+                        ({"widget": "on", "widget_url": '"https://claude.ai/code/artifact/c0ffee00-1111-4222-8333-444455556666"'}, None),
+                        ({"widget": "ask", "widget_url": '"https://example.com/w"'}, None),     # checked only when on
                         ({"widget": "yes"}, "widget must"),
                         ({"widget": "on", "widget_url": '"https://example.com/w"'}, "widget_url"),
                         ({"widget": "on", "widget_url": '"https://claude.ai/chat/abc"'}, "widget_url")):
