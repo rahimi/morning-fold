@@ -1,8 +1,13 @@
 // The Morning Fold: today's edition on the Home Screen. Each run publishes data.json (engine/tools/widget.py); the widget only draws it.
 // Everything about the paper comes from the data: masthead, language and labels, colours, page links.
 const FULL = { maxWidth: "infinity", maxHeight: "infinity" };
-const DEFAULT = { page: { light: "#F8F9FB", dark: "#151A24" }, ink: { light: "#1A2130", dark: "#E4E8EF" },
-  muted: { light: "#5D6678", dark: "#97A0B2" }, accent: { light: "#2B4C8C", dark: "#8FB0EC" } };   // the engine's issue colours
+const DEFAULT = { page: { light: "#FCFAF5", dark: "#151C31" }, ink: { light: "#1A2130", dark: "#E4E8EF" },
+  muted: { light: "#5D6678", dark: "#9AA4B8" }, accent: { light: "#2B4C8C", dark: "#8FB0EC" }, sun: { light: "#D8662F", dark: "#F0A86A" } };   // the engine's issue colours
+// The mark: the f with the sun rising off it, on a 16-unit square (x, y from 0 to 1 in its frame).
+const F16 = (...steps) => steps.map(([k, ...n]) => [k, ...n.map(v => v / 16)]);
+const MARK_F = F16(["M", 4, 14], ["L", 4, 5.6], ["C", 4, 2.7, 5.8, 1, 8.6, 1], ["L", 10, 1], ["L", 10, 2.2], ["L", 8.8, 2.2], ["C", 7.7, 2.2, 7, 3.2, 7, 5.6], ["L", 7, 14], ["Z"],
+  ["M", 2, 6], ["L", 9, 6], ["L", 9, 7], ["L", 2, 7], ["Z"], ["M", 2, 13], ["L", 9, 13], ["L", 9, 14], ["L", 2, 14], ["Z"]);
+const MARK_SUN = [["M", 13.4 / 16, 3.6 / 16], ["A", 11 / 16, 3.6 / 16, 2.4 / 16, 0, 360], ["Z"]];
 const LABELS = { listen: "Listen", brief: "In brief", story: "Story", forecast: "Forecast", today: "Today",
   from: "From", week: "Week ahead", empty: "Next issue in the morning" };
 const TITLE = "The Morning Fold";
@@ -57,7 +62,8 @@ widget = {
     const base = { containerBackground: { linear: [C.page, C.page] }, tint: C.accent, color: C.ink, lineGap: 2, padding: 4, ...FULL, spacing: 0, align: "leading" };
     const empty = !is || (!is.week && !is.stories.length) || (is.week && !is.dates.length && !is.theses.length && !is.audio);
     if (empty) { const big = f === "large" || f === "extraLarge" || f === "extraWide";
-      const paper = Icon("newspaper", { font: f === "extraLarge" ? 220 : big ? 120 : f === "medium" ? 72 : 28, color: { color: C.accent, opacity: 0.25 }, label: "Newspaper" });
+      const size = f === "extraLarge" ? 220 : big ? 120 : f === "medium" ? 72 : 28;
+      const paper = ZStack({ width: size, height: size, label: "The Morning Fold" }, Path({ d: MARK_F, fill: C.ink }), Path({ d: MARK_SUN, fill: C.sun }));
       const side = f === "medium" || f === "extraWide", words = VStack({ align: "leading", spacing: 8, ...FULL, frameAlign: "topLeading" }, f === "small" ? paper : serif(title, big ? 20 : 15, "bold", { lineLimit: 2, ...LEFT }),
         side || f === "small" ? null : paper, Spacer(), serif(L.empty, big ? 28 : f === "small" ? 15 : 20, "semibold", { lineLimit: 4, ...LEFT }));
       return side ? HStack({ ...base, spacing: 16, align: "center" }, words, paper) : VStack(base, words); }
