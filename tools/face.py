@@ -4,14 +4,14 @@
   pip install playwright pillow && python3 -m playwright install chromium
   python3 tools/face.py [--out docs/img] [--chromium PATH]
 
-Renders, with examples/instance as the instance and nothing else:
+Renders, with examples/instance as the instance and nothing else, in the engine's default look:
   issue-{phone,desktop}-{light,dark}.png   the edition template's sample pages (site.py template issue):
                                            phone = the cover, story-phone-* = its first story, desktop = cover and story side by side
   widget-<size>.png                        the Home Screen widget in its sizes, from site/widget/preview.json
 docs/img/week.svg (the weekly cycle) is drawn by hand and not touched here. Run it again after a template change;
 without one the PNGs come out the same (fonts load from Google Fonts, so render online).
 """
-import argparse, base64, io, json, os, subprocess, sys, tempfile
+import argparse, base64, io, json, os, re, subprocess, sys, tempfile
 from pathlib import Path
 
 ENGINE = Path(__file__).resolve().parent.parent
@@ -44,6 +44,8 @@ def main():
         issue = Path(tmp) / "issue.html"
         subprocess.run([sys.executable, str(ENGINE / "tools" / "site.py"), "template", "issue", "--out", str(issue)],
                        env=env, check=True, stdout=subprocess.DEVNULL)
+        # the engine's default look, not the example's own theme.css (which stays as the override demo)
+        issue.write_text(re.sub(r'<style id="fold-theme">.*?</style>', '<style id="fold-theme"></style>', issue.read_text(), flags=re.S))
         with sync_playwright() as p:
             browser = p.chromium.launch(executable_path=a.chromium)
 

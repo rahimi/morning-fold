@@ -15,16 +15,6 @@
   "empty": "Next issue in the morning"
  },
  "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000",
- "colors": {
-  "page": {
-   "light": "#fbf8f1",
-   "dark": "#181c16"
-  },
-  "accent": {
-   "light": "#2f6b4f",
-   "dark": "#8cc9a6"
-  }
- },
  "audio": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#listen",
  "stories": [
   {

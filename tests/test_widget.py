@@ -182,7 +182,8 @@ class Widget(unittest.TestCase):
         here = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "site", "widget")
         d, js = json.loads(read(os.path.join(here, "data.sample.json"))), read(os.path.join(here, "widget.js"))
         for k in ("date", "kind", "title", "lang", "labels", "url", "colors", "audio", "stories", "brief", "dates", "theses"):
-            self.assertIn(k, d)
+            if k != "colors":                                                    # the sample shows the default look
+                self.assertIn(k, d)
             self.assertIn("d." + k, js)                                          # every key the tool writes, the widget reads
         self.assertLessEqual(len(json.dumps(d).encode()), 16 * 1024)
 
