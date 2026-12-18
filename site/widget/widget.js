@@ -100,12 +100,11 @@ widget = {
     const lead = !is.week ? is.stories[0] : next ? { kicker: L.week, short: next.short, url: next.url, headline: sayDay(dayOf(next.date, "UTC"), locale, { weekday: "long", month: "long", day: "numeric" }) }
       : { kicker: title, short: L.week, headline: "", url: home }, rest = all.filter(x => !x.lead && x !== next);
     const avail = wide ? room - 32 : room - 50 - (xl ? 190 : 70), n = Math.max(1, Math.min(rest.length, Math.floor(avail / 48))), h = Math.min(56, avail / n);
-    const leadH = wide ? room : rest.length ? room - 50 - n * h : room, big = wide || leadH >= 110;
+    const leadH = wide ? room : room - 50 - (rest.length ? n * h : 0), big = wide || leadH >= 110;
     const leadBlock = link(lead.url, VStack({ align: "leading", spacing: 4, maxWidth: "infinity", height: leadH, frameAlign: "topLeading" },
       mono(lead.kicker, 15, { weight: "semibold", color: C.accent, minScale: 0.7, ...LEFT }),
       serif(lead.short, wide ? 28 : big ? 20 : 17, "bold", { lineLimit: 3, ...LEFT, accentable: true }),
       big && lead.headline ? serif(lead.headline, wide ? 20 : 15, "regular", { color: C.muted, lineLimit: 6, ...LEFT, padding: { top: 6 } }) : null, Spacer({ minLength: 0 })));
-    if (!rest.length) return VStack(base, leadBlock);
     const fold = Rectangle({ fill: { color: C.ink, opacity: 0.85 }, height: 2, maxWidth: "infinity" });
     const list = List({ id: "pages", spacing: 0 }, heading(stamp), rest.map(x => row(x, h, 2, true)));
     if (wide) return HStack({ ...base, spacing: 32, align: "top" }, VStack({ maxWidth: "infinity", maxHeight: "infinity", spacing: 8 }, leadBlock), VStack({ maxWidth: "infinity", maxHeight: "infinity" }, list));
