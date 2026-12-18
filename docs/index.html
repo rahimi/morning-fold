@@ -1,0 +1,779 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>The Morning Fold</title>
+<meta name="description" content="An open-source personal newspaper that Claude writes overnight for one reader.">
+<link rel="icon" type="image/svg+xml" href="brand/favicon.svg">
+<link rel="apple-touch-icon" href="brand/apple-touch-icon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..600;1,9..144,300..600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=IBM+Plex+Mono:wght@400;500&family=Bodoni+Moda:ital,opsz,wght@0,6..96,500;0,6..96,700;1,6..96,500&display=swap">
+<style>
+/* ============ palette ============
+   Stage: Dawn's sky (same in both themes: the night is the night).
+   Paper and data: the issue's ink and blue, P3's node colours, Dawn's sun as the one warm accent. */
+:root{
+  --paper:#f6f1e8; --page:#fcfaf5; --ink:#1a2130; --muted:#5d6678; --rule:#ddd5c6;
+  --accent:#2b4c8c; --sun:#d8662f; --sun-soft:#f0a86a; --onsun:#1a1208;
+  --sheet:#fbf8f1; --sheet-ink:#1a2130; --sheet-back:#e6dccb;
+  --n-source:#8d96a8; --n-article:#5d6678; --n-company:#177a86; --n-person:#b4691d; --n-reg:#7a4aa6; --n-event:#b13f5e; --n-thesis:#2b4c8c;
+  --shadow:rgba(20,24,40,.18);
+  --display:"Fraunces","Iowan Old Style","Palatino Linotype",Georgia,serif;
+  --serif:"Source Serif 4","Iowan Old Style",Georgia,serif;
+  --mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,monospace;
+  --paperface:"Bodoni Moda","Didot","Bodoni 72",Georgia,serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --paper:#0f1527; --page:#151c31; --ink:#e4e8ef; --muted:#9aa4b8; --rule:#283149;
+  --accent:#8fb0ec; --sun:#f0a86a; --sun-soft:#f0a86a; --onsun:#1a1208;
+  --sheet:#1b2132; --sheet-ink:#e4e8ef; --sheet-back:#2a3146;
+  --n-source:#6f788b; --n-article:#98a2b5; --n-company:#4fc0cf; --n-person:#e0954a; --n-reg:#b88ee0; --n-event:#e8708f; --n-thesis:#8fb0ec;
+  --shadow:rgba(0,0,0,.45); color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --paper:#0f1527; --page:#151c31; --ink:#e4e8ef; --muted:#9aa4b8; --rule:#283149;
+  --accent:#8fb0ec; --sun:#f0a86a; --sun-soft:#f0a86a; --onsun:#1a1208;
+  --sheet:#1b2132; --sheet-ink:#e4e8ef; --sheet-back:#2a3146;
+  --n-source:#6f788b; --n-article:#98a2b5; --n-company:#4fc0cf; --n-person:#e0954a; --n-reg:#b88ee0; --n-event:#e8708f; --n-thesis:#8fb0ec;
+  --shadow:rgba(0,0,0,.45); color-scheme:dark;}
+
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{background:var(--paper);color:var(--ink);font:400 17px/1.6 var(--serif);margin:0;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+h1,h2,h3{font-family:var(--display);font-weight:400;margin:0;letter-spacing:-.01em;font-optical-sizing:auto}
+p{margin:0 0 1em}
+a{color:var(--accent)}
+.kick{font:500 11px/1.3 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.wrap{max-width:1120px;margin:0 auto;padding-inline:max(16px,4vw)}
+
+/* ============ header bar ============ */
+.bar{position:fixed;top:0;left:0;right:0;z-index:50;padding-top:env(safe-area-inset-top,0px);color:#eef0f6;transition:background .4s,color .4s,box-shadow .4s}
+.bar .in{display:flex;align-items:center;gap:14px;height:54px;max-width:1240px;margin:0 auto;padding-inline:max(16px,3vw)}
+.bar.lit{background:color-mix(in srgb,var(--paper) 92%,transparent);color:var(--ink);box-shadow:0 1px 0 var(--rule);backdrop-filter:blur(8px)}
+.brand{display:flex;align-items:center;gap:9px;color:inherit;text-decoration:none}
+.logo-slot{display:inline-flex;align-items:center}
+.logo-slot img{width:auto;display:block}
+/* logo variants: -l = for light grounds, -d = for dark grounds */
+.lk-d{display:none!important}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .lk-l{display:none!important}:root:not([data-theme="light"]) .lk-d{display:block!important}}
+:root[data-theme="dark"] .lk-l{display:none!important}:root[data-theme="dark"] .lk-d{display:block!important}
+.bar .logo-slot img{height:28px}
+.bar:not(.lit) .lk-l{display:none!important}.bar:not(.lit) .lk-d{display:block!important}
+@media (max-width:760px){.bar .logo-slot img{height:22px}}
+.masthead{display:flex;justify-content:center;margin:0 0 clamp(36px,6vw,64px)}
+.masthead img{height:clamp(96px,13vw,150px)}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.tile{border-radius:10px;display:grid;place-items:center;padding:18px 14px;min-height:96px}
+.tile.l{background:#fdfaf4;border:1px solid #e2d9c6}.tile.d{background:#0b1430}
+.tile img{max-width:100%;height:30px;width:auto}.tile.st img{height:84px}
+.bar nav{margin-left:auto;display:flex;gap:20px;align-items:center}
+.bar nav a{color:inherit;text-decoration:none;font-size:15px;opacity:.85}
+.bar nav a:hover{opacity:1}
+.bar .gh{border:1px solid currentColor;border-radius:99px;padding:5px 14px;opacity:1}
+.tbtn{background:none;border:1px solid currentColor;color:inherit;border-radius:99px;width:32px;height:32px;cursor:pointer;opacity:.75;font-size:14px}
+@media (max-width:760px){.bar nav a.opt{display:none}}
+
+/* ============ the night: one scroll from dark to the unfolded paper ============ */
+#night{position:relative;height:820vh}
+.stage{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;color:#f3efe6;--hz:86%}
+.sky{position:absolute;inset:0;background:linear-gradient(180deg,var(--c1,#0b1430) 0%,var(--c2,#15224a) 55%,var(--c3,#1d2d5e) var(--hz))}
+.stars{position:absolute;inset:0 0 calc(100% - var(--hz)) 0;width:100%;height:var(--hz);opacity:var(--stars,1)}
+.stars circle{fill:#fff;opacity:.75}
+.stars .tw{animation:tw 4s ease-in-out infinite alternate}
+@keyframes tw{from{opacity:.25}to{opacity:.9}}
+.glow{position:absolute;left:var(--sx,70%);top:var(--hz);width:120vmax;height:80vmax;transform:translate(-50%,-50%);
+  background:radial-gradient(closest-side,rgba(255,196,130,.55),rgba(240,140,90,.18) 45%,transparent 72%);opacity:var(--glowa,0);pointer-events:none}
+.sunball{position:absolute;left:var(--sx,70%);top:var(--hz);width:var(--sd,240px);height:var(--sd,240px);border-radius:50%;
+  transform:translate(-50%,calc(var(--sy,1) * var(--sd,240px) * .62 - 50%));
+  background:radial-gradient(circle at 50% 40%,#fff2d6,#ffc98a 45%,#f08a4c 100%);box-shadow:0 0 90px 30px rgba(255,170,100,.35);opacity:var(--suno,0)}
+.ground{position:absolute;left:0;right:0;top:var(--hz);bottom:0;background:linear-gradient(180deg,var(--g1,#172649),var(--g2,#0e1733));border-top:1px solid rgba(255,220,180,var(--hl,.08))}
+.world{position:absolute;left:40%;right:2.5%;top:8.5%;bottom:calc(100% - var(--hz))}
+.world svg.g{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.g text{font-family:var(--serif);fill:#e9ecf3}
+.g .src text{font-size:13px;fill:#c9d0de;font-style:italic}
+.g .lbl{font-size:13.5px}
+.g .rel{font-size:13px;font-style:italic;fill:#aab3c6}
+.g .pct{font:600 12px var(--mono);fill:#0b1430}
+.g line{stroke:#9fb0cf;stroke-width:1.1;stroke-opacity:.55}
+.g .from{stroke-dasharray:2 4;stroke-opacity:.35}
+.legend{position:absolute;left:max(16px,5vw);bottom:calc(100% - var(--hz) + 20px);width:min(35vw,470px);display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12.5px;color:#c9d0de;opacity:var(--lg,0)}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px}
+
+/* captions: one at a time, fade and settle in place */
+.cap{position:absolute;left:max(16px,5vw);top:24vh;width:min(35vw,470px);opacity:0;visibility:hidden;transform:translateY(calc((1 - var(--o,0)) * 6px));transition:none}
+.cap .kick{color:#c8cfe0;margin-bottom:14px;display:block}
+.cap h2{font-size:clamp(30px,3.4vw,48px);line-height:1.08;font-weight:350;color:#fbf7ee;text-wrap:balance}
+.cap h2 em{font-style:italic}
+.cap p{margin-top:18px;font-size:18px;line-height:1.55;color:#d9deea;max-width:30em}
+.hero{top:20vh;width:min(42vw,600px)}
+.hero h1{font-size:clamp(44px,5.6vw,84px);line-height:1.0;font-weight:330;color:#fbf7ee;text-wrap:balance}
+.hero h1 em{font-style:italic;font-weight:300}
+.hero p{font-size:19px}
+.btns{display:flex;gap:12px;flex-wrap:wrap;margin-top:26px}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:99px;text-decoration:none;font-size:16px;border:1px solid transparent}
+.btn.sun{background:var(--sun-soft);color:var(--onsun)}
+.btn.ghost{border-color:rgba(255,255,255,.45);color:#f3efe6}
+.cue{position:absolute;left:50%;bottom:calc(100% - var(--hz) + 18px);transform:translateX(-50%);font-size:14px;color:#c8cfe0;opacity:var(--cue,1);font-style:italic;white-space:nowrap}
+.cue::after{content:"";display:block;width:1px;height:28px;margin:8px auto 0;background:linear-gradient(#c8cfe0,transparent)}
+
+/* the folded paper (from P1 Broadsheet) */
+.sheetwrap{position:absolute;inset:0;display:flex;justify-content:center;align-items:flex-start;perspective:1600px;perspective-origin:50% 20%;opacity:calc(var(--so,0) * var(--sf,1));pointer-events:none}
+.sheet{--u:0;position:relative;width:min(94%,600px);container-type:inline-size;transform-style:preserve-3d;
+  --hh:min(33vh,300px);
+  transform:translateY(calc(var(--hh) * .5 * (1 - var(--u)))) rotateX(calc(16deg * (1 - var(--u)))) scale(calc(.94 + .06 * var(--u)));}
+.half{position:relative;height:var(--hh);background:var(--sheet);color:var(--sheet-ink);overflow:hidden}
+.upper{transform:translateZ(1px);box-shadow:0 calc(24px * (1 - var(--u))) 50px -12px rgba(0,0,0,.5)}
+.lower{position:absolute;left:0;right:0;top:var(--hh);height:var(--hh);transform-origin:50% 0;transform-style:preserve-3d;transform:translateZ(-1px) rotateX(calc(-180deg * (1 - var(--u))))}
+.face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;background:var(--sheet);color:var(--sheet-ink);overflow:hidden}
+.face.back{transform:rotateX(180deg);background:var(--sheet-back)}
+.lower::after{content:"";position:absolute;inset:0;pointer-events:none;backface-visibility:hidden;background:linear-gradient(180deg,rgba(0,0,0,calc(.4*(1 - var(--u)))),transparent 60%)}
+.upper::after{content:"";position:absolute;left:0;right:0;bottom:0;height:22px;background:linear-gradient(0deg,rgba(0,0,0,calc(.06 + .14*(1 - var(--u)))),transparent)}
+.sin{padding:4.5cqw 5.5cqw;height:100%;display:flex;flex-direction:column}
+.mast{font:italic 500 8.4cqw/1 var(--paperface);text-align:center;letter-spacing:-.01em}
+.mrule{border-top:2px solid currentColor;border-bottom:1px solid currentColor;height:4px;margin:2.2cqw 0 1.4cqw}
+.dl{display:flex;justify-content:space-between;font:400 2.2cqw/1.3 var(--mono);letter-spacing:.04em;opacity:.75}
+.lead{display:grid;grid-template-columns:1.4fr 1fr;gap:4cqw;margin-top:3.4cqw;align-items:start}
+.lead h4{font:500 4.6cqw/1.08 var(--paperface);margin:0}
+.lead .dk{font:italic 400 2.5cqw/1.4 var(--serif);margin-top:1.6cqw;opacity:.8}
+.big{font:500 9cqw/1 var(--paperface);color:#2f6b4f}
+.big small{display:block;font:400 2.2cqw/1.35 var(--serif);color:var(--sheet-ink);opacity:.8;margin-top:1cqw}
+.toc{list-style:none;margin:2cqw 0 0;padding:0}
+.toc li{display:flex;gap:3cqw;padding:2.2cqw 0;border-bottom:1px solid color-mix(in srgb,var(--sheet-ink) 18%,transparent);font:500 3.6cqw/1.15 var(--paperface)}
+.toc li span{font:400 2.2cqw/2 var(--mono);opacity:.6;width:4cqw}
+.foot{margin-top:auto;display:flex;justify-content:space-between;font:400 2.1cqw/1.3 var(--mono);opacity:.65}
+.sghost{position:absolute;inset:0;display:grid;place-items:center;font:italic 500 7cqw var(--paperface);color:var(--sheet-ink);opacity:.08;transform:scaleY(-1)}
+
+/* phone layout of the stage */
+@media (max-width:760px){
+  .stage{--hz:63%}
+  .world{left:8px;right:8px;top:8%;bottom:calc(100% - var(--hz))}
+  .cap{left:16px;right:16px;width:auto;top:calc(var(--hz) + 3%)}
+  .cap h2{font-size:27px}
+  .cap p{font-size:16px;margin-top:10px}
+  .cap .kick{margin-bottom:8px}
+  .hero{top:15vh}
+  .hero h1{font-size:46px}
+  .hero p{font-size:17px}
+  .legend{display:none}
+  .sheet{width:100%;--hh:min(26vh,calc((100vw - 32px) * .5))}
+  .cue{display:none}
+}
+.dawnband{height:28vh;background:linear-gradient(180deg,var(--bandtop,#33283a),color-mix(in srgb,var(--bandtop,#33283a) 45%,var(--paper)) 45%,var(--paper))}
+
+/* ============ the morning and after ============ */
+section.s{padding-block:clamp(56px,9vw,120px)}
+.s h2{font-size:clamp(34px,4.4vw,58px);line-height:1.05;font-weight:350;text-wrap:balance}
+.s h2 em{font-style:italic;font-weight:300}
+.lede{font-size:20px;color:var(--muted);max-width:36em;margin-top:18px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:clamp(24px,5vw,72px);align-items:center}
+@media (max-width:860px){.grid2{grid-template-columns:1fr}}
+.card{background:var(--page);border:1px solid var(--rule);border-radius:14px;padding:22px}
+.lt{display:block}.dkimg{display:none}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .lt{display:none}:root:not([data-theme="light"]) .dkimg{display:block}}
+:root[data-theme="dark"] .lt{display:none}:root[data-theme="dark"] .dkimg{display:block}
+
+/* phone with the real demo pages */
+.phone{width:min(330px,100%);margin:0 auto;border-radius:44px;padding:12px;background:#14161c;box-shadow:0 30px 60px -20px var(--shadow),inset 0 0 0 1px #2b2f3a}
+.reel{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;border-radius:32px;scrollbar-width:none;aspect-ratio:390/760}
+.reel::-webkit-scrollbar{display:none}
+.reel figure{flex:0 0 100%;margin:0;scroll-snap-align:start}
+.reel img{width:100%;height:100%;object-fit:cover;object-position:top}
+.turn{display:flex;justify-content:center;gap:10px;align-items:center;margin-top:14px;font-size:14px;color:var(--muted)}
+.turn button{font:inherit;background:var(--page);color:var(--ink);border:1px solid var(--rule);border-radius:99px;padding:6px 14px;cursor:pointer}
+.mstack{display:grid;gap:18px}
+.mitem{display:grid;grid-template-columns:64px 1fr;gap:16px;align-items:start;padding-bottom:18px;border-bottom:1px solid var(--rule)}
+.mitem:last-child{border-bottom:0}
+.mitem h3{font-size:24px;line-height:1.15;margin-bottom:6px}
+.mitem p{margin:0;color:var(--muted)}
+.ico{width:56px;height:56px;border-radius:16px;background:var(--page);border:1px solid var(--rule);display:grid;place-items:center;color:var(--accent)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chip{font-size:14px;border:1px solid var(--rule);background:var(--page);border-radius:99px;padding:4px 12px;color:var(--ink)}
+.player{display:flex;align-items:center;gap:12px;margin-top:10px;background:var(--page);border:1px solid var(--rule);border-radius:99px;padding:6px 14px 6px 6px;max-width:340px;font-size:14px;color:var(--muted)}
+.player b{width:30px;height:30px;border-radius:50%;background:var(--ink);display:grid;place-items:center;color:var(--paper);font-size:11px;flex:none}
+.player i{flex:1;height:3px;background:var(--rule);border-radius:2px;position:relative}
+.player i::before{content:"";position:absolute;left:0;top:0;bottom:0;width:22%;background:var(--accent);border-radius:2px}
+
+/* week */
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin-top:40px}
+.day{background:var(--page);border:1px solid var(--rule);border-radius:12px;padding:14px 12px;min-height:170px;display:flex;flex-direction:column}
+.day .kick{margin-bottom:8px}
+.day h3{font-size:20px;margin-bottom:6px}
+.day p{font-size:14px;line-height:1.45;color:var(--muted);margin:0}
+.day.sat{background:#121a36;color:#eef0f6;border-color:#121a36}.day.sat p,.day.sat .kick{color:#b9c2d8}
+.day.sun{background:linear-gradient(180deg,#f6c58e,#ee9a5f);border-color:transparent;color:#2a1608}.day.sun p,.day.sun .kick{color:#4a2a14}
+@media (max-width:860px){.week{grid-template-columns:1fr 1fr}.day{min-height:0}.day.wk{grid-column:1/-1}}
+.frame{margin-top:36px;border-radius:14px;overflow:hidden;border:1px solid var(--rule);box-shadow:0 24px 60px -30px var(--shadow)}
+.frame img{width:100%;vertical-align:top}
+.note{font-size:14px;color:var(--muted);margin-top:10px;font-style:italic}
+
+/* film */
+.film{margin-top:36px;border-radius:16px;overflow:hidden;background:#0b1430;box-shadow:0 30px 70px -30px var(--shadow)}
+.film video{width:100%;display:block;aspect-ratio:16/9}
+
+/* how it works: the one technical corner */
+.how{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:40px}
+@media (max-width:960px){.how{grid-template-columns:1fr 1fr}}
+@media (max-width:560px){.how{grid-template-columns:1fr}}
+.how h3{font-size:22px;margin:12px 0 8px}
+.how p{font-size:15px;line-height:1.5;color:var(--muted);margin:0}
+.how svg{display:block;width:100%;height:auto}
+.rules{columns:2;column-gap:40px;margin:36px 0 0;padding:0;list-style:none}
+.rules li{break-inside:avoid;padding:10px 0;border-top:1px solid var(--rule);font-size:16px}
+.rules b{font-weight:600}
+@media (max-width:700px){.rules{columns:1}}
+.under{margin-top:28px;font-size:15px;color:var(--muted)}
+.under code{font:13px var(--mono);background:var(--page);border:1px solid var(--rule);border-radius:4px;padding:1px 5px}
+
+/* privacy, need, start */
+.priv{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:36px}
+@media (max-width:860px){.priv{grid-template-columns:1fr}}
+.priv h3{font-size:21px;margin-bottom:8px}
+.priv p{font-size:15.5px;color:var(--muted);margin:0}
+.need{list-style:none;padding:0;margin:30px 0 0}
+.need li{display:grid;grid-template-columns:40px 1fr;gap:14px;padding:16px 0;border-top:1px solid var(--rule)}
+.need .n{font:400 30px/1 var(--display);color:var(--sun)}
+.need b{display:block;font-weight:600}
+.need span{color:var(--muted);font-size:15.5px}
+.start{background:linear-gradient(170deg,#0e1a3f 0%,#22386f 55%,#b85a4a 92%,#f0a86a 100%);color:#f3efe6;border-radius:22px;padding:clamp(28px,5vw,60px);position:relative;overflow:hidden}
+.start h2{color:#fbf7ee}
+.start .say{font:italic 400 clamp(26px,3.2vw,40px)/1.2 var(--display);margin:22px 0;padding-left:18px;border-left:3px solid var(--sun-soft);max-width:22ch}
+.start p{color:#d9deea;max-width:34em}
+.start>*{position:relative;z-index:1}
+.start .sunlet{position:absolute;z-index:0;right:-70px;top:-90px;width:240px;height:240px;border-radius:50%;background:radial-gradient(circle at 50% 40%,#fff2d6,#ffc98a 45%,#f08a4c);opacity:.9}
+
+/* brand sheet */
+.brandgrid{display:grid;grid-template-columns:1.2fr 1fr;gap:14px;margin-top:36px}
+@media (max-width:860px){.brandgrid{grid-template-columns:1fr}}
+.logo-slot .fl{height:22px}
+.slotbox{border:1.5px dashed var(--muted);border-radius:12px;padding:22px;display:grid;place-items:center;min-height:150px;position:relative}
+.slotbox .tag{position:absolute;top:8px;left:12px}
+.slotbox svg{max-width:100%;height:auto}
+.icons{display:flex;align-items:flex-end;gap:18px;flex-wrap:wrap}
+.icons figure{margin:0;text-align:center}
+.ic132{width:132px;height:132px}.ic90{width:90px;height:90px}.ic32{width:32px;height:32px}.ic16{width:16px;height:16px}
+.icons figcaption{font-size:12px;color:var(--muted);margin-top:6px}
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+.sw div{border-radius:10px;height:74px;padding:8px;font:500 10.5px/1.3 var(--mono);display:flex;align-items:flex-end;border:1px solid var(--rule)}
+.type p{margin:0 0 10px}
+footer{padding:40px 0 60px;border-top:1px solid var(--rule);font-size:14px;color:var(--muted)}
+footer .row{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+
+/* reveal: fade in place, no movement beyond a few pixels */
+.rv{opacity:0;transform:translateY(8px);transition:opacity .9s ease,transform .9s ease}
+.rv.on{opacity:1;transform:none}
+
+/* film mode (used only to record demo.mp4) */
+html.filming .world{left:37%;right:1.5%;top:5%}
+html.filming .g .lbl{font-size:19px}html.filming .g .src text{font-size:17px}html.filming .g .rel{font-size:15px}
+.filmcap,.filmphone,.endcard{display:none}
+html.filming .bar,html.filming .legend,html.filming .cap,html.filming .cue,html.filming main>*:not(#night){display:none!important}
+html.filming .filmcap{display:block;position:absolute;left:64px;top:0;bottom:0;width:430px;display:flex;align-items:center}
+html.filming .filmcap div{font:350 50px/1.1 var(--display);color:#fbf7ee;opacity:var(--fo,0);transform:translateY(calc((1 - var(--fo,0))*6px));text-wrap:balance}
+html.filming .filmphone{display:block;position:absolute;left:55%;top:5%;height:90%;aspect-ratio:390/760;transform:translateX(-50%);border-radius:36px;padding:9px;background:#14161c;opacity:var(--po,0);box-shadow:0 30px 60px -20px rgba(0,0,0,.6)}
+.filmphone .pg{position:absolute;inset:9px;border-radius:28px;overflow:hidden}
+.filmphone .pg img{position:absolute;top:0;height:100%;width:100%;object-fit:cover;object-position:top}
+html.filming .endcard{display:flex;position:absolute;inset:0;flex-direction:column;align-items:center;justify-content:center;gap:18px;opacity:var(--eo,0);text-align:center}
+.endcard .wm img{height:200px;width:auto;display:block}
+.endcard .url{font:400 26px/1 var(--serif);color:#fff6e8;text-shadow:0 1px 14px rgba(40,18,40,.7),0 0 3px rgba(40,18,40,.5)}
+.endcard{transform:translateY(-40px)}
+
+/* reduced motion: the night as a still picture plus the story in plain text */
+@media (prefers-reduced-motion:reduce){
+  #night{height:auto}
+  .stage{position:relative}
+  .cap:not(.hero){display:none}
+  .stars .tw{animation:none}
+  .rv{opacity:1;transform:none;transition:none}
+  html{scroll-behavior:auto}
+}
+.story-static{display:none}
+@media (prefers-reduced-motion:reduce) and (max-width:760px){.hero{top:calc(var(--hz) + 2%)}.hero h1{font-size:34px}.hero p{font-size:15.5px;margin-top:10px}.btns{margin-top:14px}}
+@media (prefers-reduced-motion:reduce){.story-static{display:block}}
+</style>
+</head>
+<body>
+
+<header class="bar" id="bar"><div class="in">
+  <a class="brand" href="#top" aria-label="The Morning Fold, home">
+    <!-- LOGO SLOT (header): lockup-italic, dark variant over the night sky and in dark theme, light variant on paper -->
+    <span class="logo-slot" data-slot="logo-header"><img class="lk-l" src="brand/lockup-italic-light.svg" alt="The Morning Fold"><img class="lk-d" src="brand/lockup-italic-dark.svg" alt="The Morning Fold"></span>
+  </a>
+  <nav>
+    <a class="opt" href="#morning">The morning</a>
+    <a class="opt" href="#week">The week</a>
+    <a class="opt" href="#how">How it works</a>
+    <button class="tbtn" id="theme" type="button" aria-label="Switch between light and dark">◐</button>
+    <a class="gh" href="https://github.com/rahimi/morning-fold">GitHub</a>
+  </nav>
+</div></header>
+
+<main id="top">
+<section id="night" aria-label="One night, from dark to the morning paper">
+ <div class="stage" id="stage">
+  <div class="sky" id="sky"></div>
+  <svg class="stars" id="stars" viewBox="0 0 1000 700" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg>
+  <div class="glow"></div>
+  <div class="sunball"></div>
+  <div class="ground"></div>
+  <div class="world" id="world">
+    <svg class="g" id="g" aria-hidden="true">
+      <defs><radialGradient id="lg"><stop offset="0" stop-color="#fff3d6"/><stop offset=".35" stop-color="#ffd59a" stop-opacity=".8"/><stop offset="1" stop-color="#ffb070" stop-opacity="0"/></radialGradient></defs>
+      <g id="gsrc"></g><g id="gedge"></g><g id="gnode"></g><g id="glight"></g><g id="ghome"></g>
+    </svg>
+
+    <div class="sheetwrap" aria-hidden="true">
+     <div class="sheet" id="sheet">
+      <div class="half upper"><div class="sin">
+        <div class="mast">The Morning Fold</div>
+        <div class="mrule"></div>
+        <div class="dl"><span>Tuesday, 3 March 2026</span><span>Port Aldine</span></div>
+        <div class="lead">
+          <div><h4>Halcyon Mutual puts its claims bot on the payroll</h4>
+               <div class="dk">The fictional insurer moves motor-glass claims from pilot to production, and puts a number on it.</div></div>
+          <div class="big">38%<small>of glass claims settled without a handler in January, says Halcyon (sample figure)</small></div>
+        </div>
+      </div></div>
+      <div class="lower">
+        <div class="face front"><div class="sin">
+          <ul class="toc">
+            <li><span>II</span>The supervisor wants to see your model inventory</li>
+            <li><span>III</span>In brief</li>
+            <li><span>IV</span>Letter to the editor</li>
+          </ul>
+          <div class="foot"><span>Written overnight for one reader</span><span>Cover</span></div>
+        </div></div>
+        <div class="face back"><div class="sghost">The Morning Fold</div></div>
+      </div>
+     </div>
+    </div>
+  </div>
+
+  <div class="cap hero" data-a="-1" data-b=".085" id="c0">
+    <span class="kick">An open-source personal newspaper</span>
+    <h1>Written overnight <em>for one reader.</em></h1>
+    <p>While you sleep, Claude reads the sources you chose, remembers what matters and writes you a short paper for the morning.</p>
+    <div class="btns"><a class="btn sun" href="#start">Start your own</a><a class="btn ghost" href="#film">Watch the film · 30 s</a></div>
+  </div>
+  <div class="cap" data-a=".10" data-b=".225"><span class="kick">Before dawn</span><h2>Reporters go out to <em>your</em> sources.</h2><p>Only the ones you chose: trade papers, newsrooms, a regulator's notices, a podcast. They read what is new since the last edition.</p></div>
+  <div class="cap" data-a=".25" data-b=".375"><span class="kick">In the dark</span><h2>What they find goes into the paper's <em>memory.</em></h2><p>A fact is kept only with the sentence that proves it, quoted word for word. No quote, no fact.</p></div>
+  <div class="cap" data-a=".40" data-b=".50"><span class="kick">In the dark</span><h2>Facts connect to what it <em>already knew.</em></h2><p>People, companies, regulators and dates link up, so a story can recall what someone said last September.</p></div>
+  <div class="cap" data-a=".53" data-b=".635"><span class="kick">Toward morning</span><h2>Open questions become <em>forecasts.</em></h2><p>Each has a date and a probability that moves only with evidence. Here a new figure nudges one from 35 to 40 percent.</p></div>
+  <div class="cap" data-a=".665" data-b=".77"><span class="kick">Sunrise</span><h2>The best of it is <em>written up.</em></h2><p>A story has to clear a bar and have two independent origins. The rest goes into In brief, or waits for tomorrow.</p></div>
+  <div class="cap" data-a=".80" data-b="2"><span class="kick">Morning</span><h2>Your paper, ready <em>before you wake.</em></h2><p>It arrives on your phone as a notification: a cover, a few stories and a letter on the back page.</p></div>
+<div class="legend" aria-hidden="true">
+      <span><i style="background:#4fc0cf"></i>Company</span><span><i style="background:#e0954a"></i>Person</span><span><i style="background:#b88ee0"></i>Regulator</span><span><i style="background:#e8708f"></i>Date</span><span><i style="background:#98a2b5"></i>Article</span><span><i style="background:#8fb0ec"></i>Forecast</span>
+    </div>
+  <div class="cue" id="cue">Scroll through one night</div>
+
+  <!-- film-only layers (demo.mp4 is recorded from this page) -->
+  <div class="filmcap"><div id="fcap"></div></div>
+  <div class="filmphone"><div class="pg" id="fpg"></div></div>
+  <div class="endcard"><div class="wm"><img src="brand/lockup-stacked-dark.svg" alt="The Morning Fold"></div><div class="url">github.com/rahimi/morning-fold</div></div>
+ </div>
+</section>
+<div class="dawnband" id="band"></div>
+
+<div class="wrap story-static">
+  <ol style="padding-left:20px;font-size:18px;color:var(--muted)">
+    <li>Before dawn, reporters go out to the sources you chose and read every new article in full.</li>
+    <li>What they find goes into the paper's memory, each fact with the sentence that proves it.</li>
+    <li>Facts connect to what the paper already knew: people, companies, regulators, dates.</li>
+    <li>Open questions become forecasts with a date and a probability that moves only with evidence.</li>
+    <li>At sunrise the best of it is written up; the rest goes into In brief or waits.</li>
+    <li>Your paper is ready before you wake, on your phone.</li>
+  </ol>
+</div>
+
+<!-- ============ the morning ============ -->
+<section class="s" id="morning"><div class="wrap">
+  <!-- LOGO SLOT (masthead): lockup-stacked, first thing after sunrise -->
+  <div class="masthead logo-slot rv" data-slot="logo-masthead"><img class="lk-l" src="brand/lockup-stacked-light.svg" alt="The Morning Fold"><img class="lk-d" src="brand/lockup-stacked-dark.svg" alt="The Morning Fold"></div>
+  <span class="kick">Good morning</span>
+  <h2 class="rv">A cover, a few stories, <em>a letter.</em></h2>
+  <p class="lede rv">These are real pages from the engine's fictional example: a paper for someone who follows insurance and AI in a made-up port town. Swipe them here, or <a href="demo/issue.html">open the demo issue</a> and turn its pages.</p>
+  <div class="grid2" style="margin-top:44px">
+    <div class="rv">
+      <div class="phone"><div class="reel" id="reel" tabindex="0" aria-label="The demo issue, swipe to turn">
+        <figure><img class="lt" alt="Cover of the demo issue, Tuesday 3 March 2026, Port Aldine" src="site/page-0-light.webp"><img class="dkimg" alt="" src="site/page-0-dark.webp"></figure>
+        <figure><img class="lt" alt="Story: Halcyon Mutual puts its claims bot on the payroll" src="site/page-1-light.webp" loading="lazy"><img class="dkimg" alt="" src="site/page-1-dark.webp" loading="lazy"></figure>
+        <figure><img class="lt" alt="Story: The supervisor wants to see your model inventory" src="site/page-2-light.webp" loading="lazy"><img class="dkimg" alt="" src="site/page-2-dark.webp" loading="lazy"></figure>
+        <figure><img class="lt" alt="Back page: letter to the editor and the forecasts" src="site/page-4-light.webp" loading="lazy"><img class="dkimg" alt="" src="site/page-4-dark.webp" loading="lazy"></figure>
+      </div></div>
+      <div class="turn"><button id="pb" type="button">← Back</button><span id="pn">Cover</span><button id="pf" type="button">Turn →</button></div>
+    </div>
+    <div class="mstack">
+      <div class="mitem rv"><div class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="2.5" width="14" height="19" rx="3"/><path d="M9 7h6M9 10.5h6M9 14h4"/></svg></div>
+        <div><h3>Read it on your phone</h3><p>It arrives as a notification. Swipe one page at a time; on a wide screen it opens as a two-page spread. Every story says what the paper knew before today, and ends with what it means for you.</p></div></div>
+      <div class="mitem rv"><div class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg></div>
+        <div><h3>Or listen</h3><p>A spoken edition of about eight minutes, written for the ear, a few minutes after the text. English or German.</p>
+        <div class="player" aria-hidden="true"><b>▶</b><span>Listen</span><i></i><span>8 min</span></div></div></div>
+      <div class="mitem rv"><div class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 5h16v11H9l-5 4z"/></svg></div>
+        <div><h3>Answer the editor</h3><p>The letter asks up to three questions with one-tap answers, and each story has three buttons. Whatever you type into the reply box is read first by the next run.</p>
+        <div class="chips" aria-hidden="true"><span class="chip">More like this</span><span class="chip">Less of this</span><span class="chip">Something's off</span></div></div></div>
+      <div class="mitem rv"><div class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="18" height="8" rx="2"/></svg></div>
+        <div><h3>On your Home Screen</h3><p>On an iPhone or iPad, a widget shows today's headlines and the dates ahead. One tap opens the edition at that page. <a href="#widget">See the widget</a>.</p></div></div>
+    </div>
+  </div>
+</div></section>
+
+<!-- ============ the week ============ -->
+<section class="s" id="week" style="padding-top:0"><div class="wrap">
+  <span class="kick">The week</span>
+  <h2 class="rv">Five issues, a night of <em>dreaming,</em> a look ahead.</h2>
+  <div class="week">
+    <div class="day rv"><span class="kick">Mon</span><h3>Issue</h3><p>Plus a weekly search for every company and person you watch.</p></div>
+    <div class="day rv"><span class="kick">Tue</span><h3>Issue</h3><p>Two to six stories, In brief, a back page.</p></div>
+    <div class="day rv"><span class="kick">Wed</span><h3>Issue</h3><p>Your reply from yesterday is read first.</p></div>
+    <div class="day rv"><span class="kick">Thu</span><h3>Issue</h3><p>The back page shows the forecasts that moved.</p></div>
+    <div class="day rv"><span class="kick">Fri</span><h3>Issue</h3><p>A spoken edition too, while audio is on.</p></div>
+    <div class="day sat rv"><span class="kick">Sat</span><h3>Dreaming</h3><p>No paper. It tidies its memory, re-checks weak facts and learns from the week.</p></div>
+    <div class="day sun wk rv"><span class="kick">Sun</span><h3>Week ahead</h3><p>The dates that matter in the coming week, and every forecast on one board.</p></div>
+  </div>
+  <div class="frame rv"><img class="lt" alt="The demo week-ahead page: the week of 2 to 8 March, with a watch list and forecasts" src="site/week-light.webp" loading="lazy"><img class="dkimg" alt="" src="site/week-dark.webp" loading="lazy"></div>
+  <p class="note">The Sunday page from the fictional example, <a href="demo/week.html">open it here</a>. Which days do what is up to you.</p>
+</div></section>
+
+<!-- ============ the film ============ -->
+<section class="s" id="film" style="padding-top:0"><div class="wrap">
+  <span class="kick">The film</span>
+  <h2 class="rv">One night in <em>thirty seconds.</em></h2>
+  <div class="film rv"><video id="vid" src="demo.mp4" muted playsinline loop autoplay preload="metadata" poster="site/poster.jpg" aria-label="Silent film: one night of the Morning Fold, from the reporters going out to the paper unfolding"></video></div>
+  <p class="note">Silent. Every name in it is from the engine's fictional example.</p>
+</div></section>
+
+<!-- ============ how it works ============ -->
+<section class="s" id="how" style="padding-top:0"><div class="wrap">
+  <span class="kick">How it works</span>
+  <h2 class="rv">A memory, forecasts, and <em>rules it keeps.</em></h2>
+  <p class="lede rv">The short version for the curious. The paper is a set of instructions and small tools that Claude follows each night; everything it learns is kept as plain files you can open and read.</p>
+  <div class="how">
+    <div class="card rv">
+      <svg viewBox="0 0 200 90" aria-hidden="true"><g fill="none" stroke="var(--n-source)" stroke-dasharray="2 3"><path d="M20 15 L100 70M60 10 L100 70M140 12 L100 70M180 18 L100 70"/></g><g fill="var(--n-source)"><circle cx="20" cy="15" r="4"/><circle cx="60" cy="10" r="4"/><circle cx="140" cy="12" r="4"/><circle cx="180" cy="18" r="4"/></g><circle cx="100" cy="70" r="7" fill="var(--sun)"/></svg>
+      <h3>Your sources</h3><p>Feeds, web pages, company newsrooms, regulators and podcasts you name. A press release and its rewrites count once.</p></div>
+    <div class="card rv">
+      <svg viewBox="0 0 200 90" aria-hidden="true"><g stroke="var(--muted)" stroke-opacity=".5" fill="none"><path d="M40 60 L95 35 L150 62 M95 35 L120 12 M95 35 L60 15"/></g><circle cx="95" cy="35" r="8" fill="var(--n-company)"/><circle cx="40" cy="60" r="6" fill="var(--n-person)"/><circle cx="150" cy="62" r="6" fill="var(--n-reg)"/><circle cx="120" cy="12" r="5" fill="var(--n-event)"/><circle cx="60" cy="15" r="5" fill="var(--n-article)"/></svg>
+      <h3>A memory</h3><p>Every fact is a link between people, companies, rules and dates, with its quote. Old facts are marked out of date, never deleted.</p></div>
+    <div class="card rv">
+      <svg viewBox="0 0 200 90" aria-hidden="true" font-family="var(--mono)" font-size="8" fill="var(--muted)">
+        <path d="M24 10V76H192" fill="none" stroke="var(--rule)"/><text x="2" y="14">100</text><text x="8" y="79">0</text>
+        <path d="M24 43H192" stroke="var(--rule)" stroke-dasharray="2 3"/><text x="6" y="46">50</text>
+        <path d="M26 43H120" fill="none" stroke="var(--n-reg)" stroke-width="2"/>
+        <path d="M26 53H70V50H120" fill="none" stroke="var(--n-thesis)" stroke-width="2"/>
+        <circle cx="120" cy="50" r="3" fill="var(--n-thesis)"/><text x="126" y="53" fill="var(--n-thesis)">40%</text><text x="126" y="40" fill="var(--n-reg)">50%</text>
+        <path d="M160 10V76" stroke="var(--rule)" stroke-dasharray="2 3"/><text x="140" y="88">resolves</text></svg>
+      <h3>Forecasts</h3><p>Named claims with a date and a probability, moved only by evidence and scored when they resolve. None in the example has resolved yet, so there is no track record yet either.</p></div>
+    <div class="card rv">
+      <svg viewBox="0 0 200 90" aria-hidden="true"><rect x="40" y="8" width="120" height="74" rx="6" fill="none" stroke="var(--rule)"/><g stroke="var(--muted)" stroke-opacity=".6" stroke-width="3" stroke-linecap="round"><path d="M56 26H120M56 42H140M56 58H110"/></g><circle cx="150" cy="70" r="14" fill="var(--page)" stroke="var(--n-thesis)" stroke-width="2"/><path d="M143 70l5 5 9-10" fill="none" stroke="var(--n-thesis)" stroke-width="2"/></svg>
+      <h3>Rules it keeps</h3><p>A short list it never bends, and the rules you teach it by replying. On Saturdays it learns new ones from the week.</p></div>
+  </div>
+  <ul class="rules">
+    <li><b>No quote, no fact.</b> A fact enters the memory only with a short quote found in the saved article.</li>
+    <li><b>Two origins.</b> A story needs two independent origins for its main claim.</li>
+    <li><b>From the memory.</b> Every story carries one dated thing the paper knew before today.</li>
+    <li><b>Contradictions are kept.</b> The paper can say what it knew on any day.</li>
+    <li><b>Podcasts are claims,</b> never proof on their own.</li>
+    <li><b>Never invent</b> facts, numbers or quotes. Forecast history is never edited after the fact.</li>
+  </ul>
+  <p class="under">Under the hood, for developers: a scheduled Claude Code session in the cloud, reporter sub-agents, a handful of Python tools, a knowledge graph in plain <code>.jsonl</code> files, and the issue published as a Claude artifact. The engine's README has the full picture.</p>
+</div></section>
+
+<!-- ============ privacy ============ -->
+<section class="s" id="private" style="padding-top:0"><div class="wrap">
+  <span class="kick">Your paper stays yours</span>
+  <h2 class="rv">Everything it learns lives in <em>your</em> private repository.</h2>
+  <div class="priv">
+    <div class="card rv"><h3>Two repositories</h3><p>The engine is public and MIT licensed. Your profile, your sources and the paper's memory live in a private repository of your own, with the engine inside it.</p></div>
+    <div class="card rv"><h3>Nothing leaves without you</h3><p>Reporting problems back to the engine's maintainer is off unless you turn it on, and then every text is checked for leaks first.</p></div>
+    <div class="card rv"><h3>A reading record only you see</h3><p>Each edition notes when you opened it, which pages you saw and whether you played the audio, nothing finer. Only you can read it, and one setting turns it off.</p></div>
+  </div>
+</div></section>
+
+<!-- ============ what you need ============ -->
+<section class="s" id="need" style="padding-top:0"><div class="wrap grid2" style="align-items:start">
+  <div><span class="kick">What you need</span>
+  <h2 class="rv">Three things, <em>no server.</em></h2>
+  <p class="lede rv">The engine is free and open source. Each run draws on your Claude plan's usage, the way an interactive session does.</p></div>
+  <ol class="need">
+    <li class="rv"><span class="n">1</span><div><b>A Claude plan with Claude Code in the cloud</b><span>Pro, Max, Ultra, Team or Enterprise. On Team and Enterprise an admin must have scheduled tasks turned on.</span></div></li>
+    <li class="rv"><span class="n">2</span><div><b>A scheduled cloud routine</b><span>Runs the paper each morning, so your computer can stay off. Setup creates it with you.</span></div></li>
+    <li class="rv"><span class="n">3</span><div><b>A GitHub account</b><span>Holds your private repository: your profile, your sources and everything the paper learns.</span></div></li>
+  </ol>
+</div></section>
+
+<!-- ============ get started ============ -->
+<section class="s" id="start" style="padding-top:0"><div class="wrap">
+  <div class="start rv"><div class="sunlet" aria-hidden="true"></div>
+    <span class="kick" style="color:#c8cfe0">Get started</span>
+    <h2>Point Claude Code at the engine and say</h2>
+    <div class="say">“Set up my Morning Fold.”</div>
+    <p>Claude interviews you about your beats, the companies and people to watch, your sources and your schedule. It creates your private repository, tests the sources, shows you the design, publishes a first issue and schedules the run. It walks you through the few clicks only you can make.</p>
+    <div class="btns"><a class="btn sun" href="https://github.com/rahimi/morning-fold">github.com/rahimi/morning-fold</a></div>
+  </div>
+</div></section>
+
+<!-- ============ brand sheet ============ -->
+<section class="s" id="brand" style="padding-top:0"><div class="wrap">
+  <span class="kick">Brand sheet</span>
+  <h2 class="rv">Night sky, <em>morning paper.</em></h2>
+  <div class="brandgrid">
+    <div class="card"><span class="kick">Logo · lockups</span>
+      <!-- LOGO SLOT (brand sheet) -->
+      <div class="tiles" data-slot="logo-brand">
+        <div class="tile l st"><img src="brand/lockup-stacked-light.svg" alt="The Morning Fold"></div><div class="tile d st"><img src="brand/lockup-stacked-dark.svg" alt="The Morning Fold"></div>
+        <div class="tile l"><img src="brand/lockup-italic-light.svg" alt="The Morning Fold"></div><div class="tile d"><img src="brand/lockup-italic-dark.svg" alt="The Morning Fold"></div>
+      </div>
+      <p class="note">The mf ligature in Bodoni Moda Black, the f's ball terminal is the sun. Stacked for mastheads, italic inline for headers. Outlined paths, no font needed.</p>
+    </div>
+    <div class="card"><span class="kick">Icon · 1024 / 180 · favicon 32 / 16</span>
+      <div class="icons" style="margin-top:16px">
+        <!-- ICON SLOTS: icon.svg (mf) and favicon.svg (f) -->
+        <figure data-slot="icon-1024"><img class="ic132" src="brand/icon.svg" alt="The Morning Fold app icon"><figcaption>1024 (shown small)</figcaption></figure>
+        <figure data-slot="icon-180"><img class="ic90" src="brand/icon.svg" alt="The Morning Fold app icon"><figcaption>180</figcaption></figure>
+        <figure data-slot="icon-32"><img class="ic32" src="brand/favicon.svg" alt="The Morning Fold favicon"><figcaption>32</figcaption></figure>
+        <figure data-slot="icon-16"><img class="ic16" src="brand/favicon.svg" alt="The Morning Fold favicon"><figcaption>16</figcaption></figure>
+      </div>
+      <p class="note">App icon: mf on paper. Favicon: the f alone, with the sun ball; it turns to night colours in dark mode.</p>
+    </div>
+    <div class="card"><span class="kick">Palette</span>
+      <div class="sw" style="margin-top:12px">
+        <div style="background:#0b1430;color:#fff">Night #0b1430</div><div style="background:#22386f;color:#fff">Dusk #22386f</div><div style="background:#b85a4a;color:#fff">Ember #b85a4a</div><div style="background:#f0a86a;color:#1a1208">Sunrise #f0a86a</div>
+        <div style="background:#f6f1e8;color:#1a2130">Paper #f6f1e8</div><div style="background:#1a2130;color:#fff">Ink #1a2130</div><div style="background:#2b4c8c;color:#fff">Issue blue #2b4c8c</div><div style="background:#0f1527;color:#fff">Night paper #0f1527</div>
+        <div style="background:#4fc0cf;color:#0b1430">Company</div><div style="background:#e0954a;color:#0b1430">Person</div><div style="background:#b88ee0;color:#0b1430">Regulator</div><div style="background:#e8708f;color:#0b1430">Date</div>
+        <div style="background:#1c2238;color:#fff">Logo ink #1c2238</div><div style="background:#e8744a;color:#1a1208">Logo sun #e8744a</div>
+      </div></div>
+    <div class="card type"><span class="kick">Type</span>
+      <p style="font:350 40px/1.1 var(--display);margin-top:14px">Fraunces <em>for the voice</em></p>
+      <p>Source Serif 4 for reading, as in the paper itself.</p>
+      <p style="font:italic 500 26px/1.1 var(--paperface)">Bodoni Moda, the logo and the issue's masthead</p>
+      <p style="font:400 13px var(--mono);color:var(--muted)">IBM Plex Mono · small labels only</p></div>
+  </div>
+</div></section>
+</main>
+
+<footer><div class="wrap row">
+  <!-- LOGO SLOT (footer) -->
+  <span class="logo-slot" data-slot="logo-footer"><img class="lk-l fl" src="brand/lockup-italic-light.svg" alt="The Morning Fold"><img class="lk-d fl" src="brand/lockup-italic-dark.svg" alt="The Morning Fold"></span>
+  <span>Written overnight for one reader. MIT licensed. <a href="https://github.com/rahimi/morning-fold">github.com/rahimi/morning-fold</a></span>
+  <span style="flex-basis:100%">Port Aldine, Halcyon Mutual, the Northmark Insurance Authority and every source shown here belong to the engine's fictional example.</span>
+</div></footer>
+
+<script>
+(function(){
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const FILM=location.hash==='#film-record';
+const root=document.documentElement;
+if(FILM)root.classList.add('filming');
+const $=s=>document.querySelector(s);
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+const seg=(p,a,b)=>clamp((p-a)/(b-a));
+const ease=t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
+const back=t=>{const c=1.5;return 1+(c+1)*Math.pow(t-1,3)+c*Math.pow(t-1,2)};
+const lerp=(a,b,t)=>a+(b-a)*t;
+
+/* theme toggle */
+$('#theme').onclick=()=>{const dark=root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;root.dataset.theme=dark?'light':'dark';};
+
+/* stars (from P2 Dawn) */
+(function(){let s=7,o='';const r=()=>(s=(s*16807)%2147483647)/2147483647;
+ for(let i=0;i<110;i++){const x=r()*1000,y=r()*700,rr=.5+r()*1.5,tw=r()>.6?' class="tw"':'';o+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${rr.toFixed(2)}"${tw} style="animation-delay:${(r()*4).toFixed(2)}s"/>`}
+ $('#stars').innerHTML=o})();
+
+/* ---------- the example graph (from P3, plain words) ---------- */
+const COL={Source:'#c9d0de',Article:'#98a2b5',Company:'#4fc0cf',Person:'#e0954a',Regulator:'#b88ee0',Policy:'#b88ee0',Event:'#e8708f',Thesis:'#8fb0ec'};
+// id, type, label (| = line break), wide [x,y], narrow [x,y], appear-at
+const SRC=['Aldine Insurance Wire','Larkspan Risk Notes','Cat Capacity Review','Policy Desk','Risk Ledger','Northmark Authority news','The Claims Floor'];
+const N=[
+ ['art1','Article','Halcyon moves glass|claims to AI',[230,200],[92,150],.265],
+ ['hal','Company','Halcyon Mutual',[270,350],[110,240],.285],
+ ['ing','Person','Ingrid Solberg',[95,430],[30,305],.30],
+ ['evt','Event','Claims & Code 2026',[300,505],[150,335],.315],
+ ['art2','Article','Supervisor opens|inventory consultation',[620,205],[300,150],.33],
+ ['nia','Regulator','Northmark Insurance|Authority',[560,350],[285,245],.345],
+ ['pol','Policy','AI model inventory|consultation',[750,430],[350,315],.36],
+ ['clo','Event','Consultation closes|30 April',[830,300],[372,200],.375],
+ ['th1','Thesis','Supervisor requires|a model inventory',[660,560],[290,405],.535],
+ ['th2','Thesis','Two insurers report|claims savings',[430,575],[100,405],.545]];
+const E=[ // from, to, plain relation, appear-at
+ ['art1','hal','about',.405],['ing','hal','chief data officer',.415],['hal','evt','speaks at',.425],
+ ['art2','nia','about',.435],['nia','pol','opened',.445],['pol','clo','closes',.455],
+ ['pol','th1','evidence for',.56],['hal','th2','evidence for',.585]];
+const SRCLINK={art1:3,art2:4};
+const svg=$('#g'),gs=$('#gsrc'),ge=$('#gedge'),gn=$('#gnode'),gl=$('#glight'),gh=$('#ghome');
+const NS=svg.namespaceURI;
+const mk=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e};
+let narrow=false,VW=1000,VH=560,H=[500,560],SP=[],nodes={},edges=[],lights=[],rows=[];
+function build(){
+ narrow=innerWidth<=760 && !FILM;
+ VW=narrow?400:880;VH=narrow?470:680;
+ svg.setAttribute('viewBox',`0 0 ${VW} ${VH}`);svg.setAttribute('preserveAspectRatio','xMidYMax meet');
+ H=[VW/2,VH-4];
+ gs.innerHTML=ge.innerHTML=gn.innerHTML=gl.innerHTML=gh.innerHTML='';
+ SP=SRC.map((name,i)=>{let x,y;
+   if(narrow){x=[14,130,240,300,386,80,300][i];y=[30,62,30,62,30,96,96][i];}
+   else{x=50+i*130;y=i%2?84:34;}
+   const g=mk('g',{class:'src'},gs);
+   mk('circle',{cx:x,cy:y,r:narrow?3:3.6,fill:COL.Source},g);
+   const t=mk('text',{x:x,y:narrow?y-8:y-11,'text-anchor':narrow&&i===0?'start':narrow&&i===4?'end':'middle','font-size':narrow?10:14.5},g);t.textContent=name;
+   return {x,y,g}});
+ nodes={};
+ N.forEach(([id,type,label,w,n,at])=>{const [x,y]=narrow?n:w;const g=mk('g',{},gn);
+   const r=type==='Thesis'?(narrow?13:17):(type==='Article'?(narrow?5:6.5):(narrow?6.5:8.5));
+   let ring=null,arc=null,pct=null;
+   if(type==='Thesis'){ring=mk('circle',{cx:x,cy:y,r:r+5,fill:'none',stroke:'rgba(255,255,255,.18)','stroke-width':3},g);
+     arc=mk('circle',{cx:x,cy:y,r:r+5,fill:'none',stroke:COL.Thesis,'stroke-width':3,transform:`rotate(-90 ${x} ${y})`},g);}
+   const body=mk('rect',{x:x-r,y:y-r,width:2*r,height:2*r,rx:r,fill:COL[type]},g);
+   if(type==='Thesis'){pct=mk('text',{x:x,y:y+4,'text-anchor':'middle',class:'pct','font-size':narrow?9:11},g);}
+   const lines=label.split('|');const t=mk('text',{x:x,y:y+r+(narrow?13:17)+(type==='Thesis'?5:0),'text-anchor':'middle',class:'lbl','font-size':narrow?10:15},g);
+   lines.forEach((l,i)=>{const ts=mk('tspan',{x:x,dy:i?(narrow?12:18):0},t);ts.textContent=l});
+   if(narrow&&x<60){t.setAttribute('text-anchor','start');t.querySelectorAll('tspan').forEach(s=>s.setAttribute('x',x-r))}
+   if(narrow&&x>340){t.setAttribute('text-anchor','end');t.querySelectorAll('tspan').forEach(s=>s.setAttribute('x',x+r))}
+   if(!narrow&&x>800){t.setAttribute('text-anchor','end');t.querySelectorAll('tspan').forEach(s=>s.setAttribute('x',x+r))}
+   nodes[id]={id,type,x,y,r,g,body,t,ring,arc,pct,at,tx:x,ty:y,tw:2*r}});
+ edges=E.map(([a,b,rel,at])=>{const A=nodes[a],B=nodes[b];const L=Math.hypot(B.x-A.x,B.y-A.y);
+   const l=mk('line',{x1:A.x,y1:A.y,x2:B.x,y2:B.y,'stroke-dasharray':L,'stroke-dashoffset':L},ge);
+   const mx=(A.x+B.x)/2,my=(A.y+B.y)/2,dx=B.x-A.x,dy=B.y-A.y,ox=-dy/L*10,oy=dx/L*10;
+   const t=mk('text',{x:mx+ox,y:my+oy+4,'text-anchor':'middle',class:'rel'},ge);t.textContent=rel;if(narrow)t.style.display='none';
+   return {l,t,L,at}});
+ Object.entries(SRCLINK).forEach(([id,si])=>{const A=nodes[id],S=SP[si];const L=Math.hypot(S.x-A.x,S.y-A.y);
+   const l=mk('line',{x1:S.x,y1:S.y,x2:A.x,y2:A.y,class:'from','stroke-dasharray':'2 4'},ge);edges.push({l,src:true,at:A.at})});
+ mk('circle',{cx:H[0],cy:H[1],r:narrow?16:22,fill:'url(#lg)'},gh);mk('circle',{cx:H[0],cy:H[1],r:2.6,fill:'#fff3d6'},gh);
+ // reporters: one per source; returning lights land on a fact
+ const land=['evt','ing','hal','art1','art2','nia','pol'];
+ lights=SRC.map((_,i)=>{const g=mk('g',{},gl);const halo=mk('circle',{r:narrow?7:9,fill:'url(#lg)'},g);const dot=mk('circle',{r:1.8,fill:'#fff6e0'},g);return {g,halo,dot,i,land:land[i]}});
+ layoutRows();
+}
+// condensed rows: where the facts become lines of type on the folded page
+function layoutRows(){
+ const up=$('#sheet .upper');if(!up)return;
+ const sv=svg.getBoundingClientRect(),ur=up.getBoundingClientRect();
+ const sc=Math.min(sv.width/VW,sv.height/VH),ox=sv.left+(sv.width-VW*sc)/2,oy=sv.top+(sv.height-VH*sc);
+ const L=(ur.left-ox)/sc,T=(ur.top-oy)/sc,W=ur.width/sc,Hh=ur.height/sc;
+ const ids=N.map(n=>n[0]);const widths=[.88,.62,.8,.55,.72,.5,.84,.6,.4,.36];
+ ids.forEach((id,k)=>{const n=nodes[id];const row=k;const y=T+Hh*(.32+row*.064);const w=W*widths[k]*.9;
+   n.tx=L+W*.06+w/2;n.ty=y;n.tw=w});
+}
+
+/* sky colours by progress (stops from P2 Dawn; ground stays dusky so the captions keep their contrast) */
+const SKY=[[0,'#0b1430','#15224a','#1d2d5e','#172649','#0e1733'],[.45,'#0e1a3f','#22386f','#3b3f6f','#22305a','#121a38'],
+ [.64,'#1c2a58','#4a4a7c','#b85a4a','#2c2c50','#171a34'],[.82,'#2f4680','#8a6270','#e8945a','#352b44','#1c1a30'],[1,'#3d5f9a','#a97a70','#f0a86a','#3a2c3e','#211b30']];
+const hx=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const mix=(a,b,t)=>{const A=hx(a),B=hx(b);return `rgb(${A.map((v,i)=>Math.round(v+(B[i]-v)*t)).join(',')})`};
+function sky(p){let i=0;while(i<SKY.length-2&&p>SKY[i+1][0])i++;const a=SKY[i],b=SKY[i+1],t=clamp((p-a[0])/(b[0]-a[0]));return [1,2,3,4,5].map(k=>mix(a[k],b[k],t))}
+
+const stage=$('#stage'),night=$('#night'),sheet=$('#sheet'),caps=[...document.querySelectorAll('.cap')];
+let P=0,CLOCK=0;
+function render(p,clock){
+ const st=stage.style;
+ const [c1,c2,c3,g1,g2]=sky(p);
+ st.setProperty('--c1',c1);st.setProperty('--c2',c2);st.setProperty('--c3',c3);st.setProperty('--g1',g1);st.setProperty('--g2',g2);
+ st.setProperty('--stars',(1-.85*seg(p,.62,.9)).toFixed(3));
+ const sr=ease(seg(p,.63,.93));
+ st.setProperty('--sy',(1-sr*1.25).toFixed(3));st.setProperty('--suno',p>.6?1:0);
+ st.setProperty('--glowa',seg(p,.55,.9).toFixed(3));st.setProperty('--hl',(.08+.4*seg(p,.6,.9)).toFixed(3));
+ const wr=$('#world').getBoundingClientRect();
+ st.setProperty('--sx',(wr.left+wr.width/2)+'px');
+ st.setProperty('--sd',Math.min(innerWidth*.3,narrow?200:300)+'px');
+ st.setProperty('--cue',(1-seg(p,.01,.04)).toFixed(3));
+ st.setProperty('--lg',(seg(p,.3,.34)*(1-seg(p,.655,.68))).toFixed(3));
+ document.getElementById('band').style.setProperty('--bandtop',g2);
+ // captions: one at a time, fade in place
+ caps.forEach(c=>{const a=+c.dataset.a,b=+c.dataset.b;const o=RM?(c.id==='c0'?1:0):Math.min(seg(p,a,a+.018),1-seg(p,b-.018,b));
+   c.style.setProperty('--o',o.toFixed(3));c.style.opacity=o.toFixed(3);c.style.visibility=o>.01?'visible':'hidden'});
+ // sources: stars with names
+ const fadeSrc=1-seg(p,.655,.70);
+ SP.forEach((s,i)=>{const k=seg(p,.085+i*.01,.105+i*.01);s.g.style.opacity=(k*fadeSrc).toFixed(3)});
+ // home light at the horizon
+ gh.style.opacity=(1-seg(p,.6,.66)).toFixed(3);
+ // reporters
+ const lw=seg(p,.10,.13)*(1-seg(p,.44,.49));const toNode=seg(p,.22,.27);
+ lights.forEach(L=>{const S=SP[L.i],T=nodes[L.land];
+   const ph=((clock/3.6)+L.i*.141)%1;let x,y,a=1,carry=false;
+   const tx=lerp(H[0],T.x,toNode),ty=lerp(H[1],T.y,toNode);
+   if(ph<.42){const t=ease(ph/.42);const cx=(H[0]+S.x)/2+(S.x-H[0])*.2,cy=(H[1]+S.y)/2+40;x=(1-t)*(1-t)*H[0]+2*(1-t)*t*cx+t*t*S.x;y=(1-t)*(1-t)*H[1]+2*(1-t)*t*cy+t*t*S.y;a=seg(ph,0,.06)}
+   else if(ph<.55){x=S.x;y=S.y;a=1}
+   else{const t=ease((ph-.55)/.45);carry=true;const cx=(tx+S.x)/2-(S.x-tx)*.15,cy=(ty+S.y)/2-10;x=(1-t)*(1-t)*S.x+2*(1-t)*t*cx+t*t*tx;y=(1-t)*(1-t)*S.y+2*(1-t)*t*cy+t*t*ty;a=1-seg(ph,.95,1)}
+   L.g.setAttribute('transform',`translate(${x.toFixed(1)} ${y.toFixed(1)})`);L.g.style.opacity=(a*lw).toFixed(3);
+   L.dot.setAttribute('fill',carry&&toNode>.5?COL[T.type]:'#fff6e0')});
+ // nodes appear, then condense into lines of type
+ const cd=ease(seg(p,.665,.765));const lab=1-seg(p,.655,.69);
+ Object.values(nodes).forEach(n=>{let k=seg(p,n.at,n.at+.022);const sc=k<1?back(k):1;
+   const x=lerp(n.x,n.tx,cd),y=lerp(n.y,n.ty,cd);const r=n.r*clamp(sc,0,1.3);
+   const w=lerp(2*r,n.tw,cd),h=lerp(2*r,Math.max(3,n.r*.5),cd);
+   n.body.setAttribute('x',(x-w/2).toFixed(1));n.body.setAttribute('y',(y-h/2).toFixed(1));n.body.setAttribute('width',Math.max(0,w).toFixed(1));n.body.setAttribute('height',Math.max(0,h).toFixed(1));n.body.setAttribute('rx',Math.min(h/2,w/2).toFixed(1));
+   n.body.setAttribute('fill',cd>0?mix(hx2(COL[n.type]),'#e9e4d8',cd):COL[n.type]);
+   n.g.style.opacity=Math.min(1,k*1.5).toFixed(3);n.t.style.opacity=(lab*seg(k,.4,1)).toFixed(3);
+   if(n.ring){n.ring.style.opacity=n.arc.style.opacity=lab;
+     let v=0;if(n.id==='th1')v=.5*seg(p,.545,.575);else{v=.35*seg(p,.555,.585)+.05*seg(p,.6,.625)}
+     const C=2*Math.PI*(n.r+5);n.arc.setAttribute('stroke-dasharray',`${(C*v).toFixed(1)} ${C.toFixed(1)}`);
+     n.pct.textContent=v>0?Math.round(v*100)+'%':'';n.pct.style.opacity=lab;
+     n.pct.setAttribute('fill',n.id==='th2'&&p>.6&&p<.64?'#0b1430':'#0b1430')}});
+ edges.forEach(e=>{const k=seg(p,e.at,e.at+.02);const f=1-seg(p,.655,.69);
+   if(e.src){e.l.style.opacity=(k*f*.9).toFixed(3);return}
+   e.l.setAttribute('stroke-dashoffset',(e.L*(1-k)).toFixed(1));e.l.style.opacity=f;e.t.style.opacity=(seg(k,.6,1)*f).toFixed(3)});
+ // the sheet: appears where the facts condensed, then unfolds (P1)
+ const so=seg(p,.745,.79);$('.sheetwrap').style.setProperty('--so',so.toFixed(3));
+ svg.style.opacity=(1-seg(p,.77,.80)).toFixed(3);
+ const u=ease(seg(p,.80,.95));sheet.style.setProperty('--u',u.toFixed(4));
+}
+function hx2(c){return c}
+// mix() needs hex; COL is hex already
+
+function progress(){const r=night.getBoundingClientRect();const span=night.offsetHeight-innerHeight;return clamp(-r.top/Math.max(1,span))}
+let tick=false;
+function frame(now){
+ if(FILM)return;
+ CLOCK=now/1000;
+ if(!RM)P=progress();
+ render(P,CLOCK);
+ const day=document.getElementById('morning').getBoundingClientRect().top<60+innerHeight*.1||night.getBoundingClientRect().bottom<54;
+ $('#bar').classList.toggle('lit',day);
+ requestAnimationFrame(frame);
+}
+build();
+if(RM){P=.64;CLOCK=0;render(P,0);/* still picture: the graph complete, first light */}
+addEventListener('resize',()=>{build();render(P,CLOCK)});
+if(!FILM)requestAnimationFrame(frame);
+if(RM){$('#bar').classList.remove('lit');addEventListener('scroll',()=>$('#bar').classList.toggle('lit',night.getBoundingClientRect().bottom<54),{passive:true})}
+
+/* reveal blocks: fade in place */
+if(!RM&&!FILM){const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('on');io.unobserve(e.target)}}),{rootMargin:'0px 0px -10% 0px'});document.querySelectorAll('.rv').forEach(el=>io.observe(el))}
+else document.querySelectorAll('.rv').forEach(el=>el.classList.add('on'));
+
+/* phone pages */
+const reel=$('#reel'),pn=$('#pn'),n=reel.children.length;
+const idx=()=>Math.round(reel.scrollLeft/reel.clientWidth);
+const lab=()=>{const i=idx();pn.textContent=i===0?'Cover':'Page '+i+' of '+(n-1)};
+const to=i=>reel.scrollTo({left:clamp(i,0,n-1)*reel.clientWidth,behavior:RM?'auto':'smooth'});
+$('#pf').onclick=()=>to(idx()+1);$('#pb').onclick=()=>to(idx()-1);
+reel.addEventListener('scroll',()=>requestAnimationFrame(lab),{passive:true});
+/* video */
+const v=$('#vid');if(RM){v.removeAttribute('autoplay');v.pause();v.controls=true}
+
+/* ---------- film mode: demo.mp4 is recorded from this function ---------- */
+if(FILM){
+ const LINES=[[.4,4.0,'Written overnight for one reader.'],[4.85,8.6,'Reporters go out to your sources.'],[9.45,12.75,'Every fact keeps its quote.'],
+   [13.6,16.5,'Forecasts move with evidence.'],[17.35,21.0,'At sunrise, it is written up.'],[21.85,25.4,'Your paper, ready before you wake.']];
+ const F=.35;
+ const PK=[[0,0],[4.0,.03],[4.6,.10],[8.6,.25],[12.75,.45],[13.2,.50],[16.6,.645],[17.0,.66],[20.4,.80],[22.6,.97],[30,1]];
+ const pAt=t=>{for(let i=0;i<PK.length-1;i++){const [a,pa]=PK[i],[b,pb]=PK[i+1];if(t<=b)return lerp(pa,pb,clamp((t-a)/(b-a)))}return 1};
+ const fpg=$('#fpg');document.querySelectorAll('#reel img.lt').forEach(im=>{const c=new Image();c.src=im.src;c.alt='';fpg.appendChild(c)});
+ window.FILM_LINES=LINES.concat([[26.5,29.6,'(stacked logo) · github.com/rahimi/morning-fold']]);
+ window.seek=t=>{
+   const p=pAt(t);render(p,t);
+   const fc=$('#fcap');let o=0,txt='';
+   for(const [a,b,s] of LINES){if(t>=a-F&&t<=b+F){txt=s;o=Math.min(seg(t,a-F,a),1-seg(t,b,b+F))}}
+   fc.textContent=txt;fc.parentNode.style.setProperty('--fo',o.toFixed(3));
+   const po=seg(t,22.6,23.2)*(1-seg(t,25.9,26.4));stage.style.setProperty('--po',po.toFixed(3));
+   $('.sheetwrap').style.setProperty('--sf',(1-seg(t,22.6,23.2)).toFixed(3));
+   const tp=ease(clamp((t-23.4)/0.9,0,1))+ease(clamp((t-24.3)/0.9,0,1))*0+0;
+   const step=t<23.4?0:Math.min(3,Math.floor((t-23.4)/0.8)+ease(clamp(((t-23.4)%0.8)/0.5)));
+   fpg.querySelectorAll('img').forEach((im,i)=>{im.style.transform=`translateX(${(clamp(i-step,-1,1)*100).toFixed(2)}%)`});
+   stage.style.setProperty('--eo',seg(t,26.0,26.5).toFixed(3));
+   return {p,line:txt,o,eo:seg(t,26.0,26.5)};
+ };
+ window.FILM_READY=true;
+}
+})();
+</script>
+</body>
+</html>
