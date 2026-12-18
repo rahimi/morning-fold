@@ -15,7 +15,7 @@
    "corroboration_search": "items list copies: none; graph also-list: none; WebSearch 'Halcyon Mutual 38 percent glass claims': insurer's own release found (primary source, counts 2)",
    "result": "story"}
  ],
- "dossiers": [{"story": 1, "entities": ["Halcyon Mutual", "Claimwise"]}],
+ "dossiers": [{"story": 1, "entities": ["Halcyon Mutual", "Tallyfern"]}],
  "desk_check": "one claim lacked its source in the draft; added",
  "rival_read": "argued the share says nothing about cost; My read qualified",
  "grounding_refused": [],

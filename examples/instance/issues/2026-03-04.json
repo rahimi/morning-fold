@@ -4,10 +4,10 @@
  "kind": "issue",
  "note": "FICTIONAL example: the issue record with letter questions and the folded thesis board (0.4.0).",
  "stories": [
-  {"kicker": "People moves · Claims", "headline": "Corvane names a claims chief from Claimwise",
-   "short": "Corvane hires a Claimwise chief",
+  {"kicker": "People moves · Claims", "headline": "Corvane names a claims chief from Tallyfern",
+   "short": "Corvane hires a Tallyfern chief",
    "deck": "The insurer hires its vendor's head of delivery to run claims operations.",
-   "body": ["Corvane Insurance Group hired Claimwise's head of delivery, Tomas Ferreira, to run claims operations."],
+   "body": ["Corvane Insurance Group hired Tallyfern's head of delivery, Tomas Ferreira, to run claims operations."],
    "my_read": "An insurer hiring from its vendor usually means the vendor's product is staying.",
    "sources": ["https://example.com/policy-desk/corvane-claims-chief"],
    "score": {"impact": 2, "novelty": 3, "origins": 2, "depth": 1, "total": 8}}
