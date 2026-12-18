@@ -772,8 +772,11 @@ def cmd_brief(args):
     def qline(q):     # asked twice without an answer: unanswered, never asked again (RUN.md, the questions ledger)
         p = q.get("props", {})
         st = "unanswered" if len(p.get("asked", [])) >= 2 else "open"
-        return {"id": q["id"], "qid": p.get("qid"), "question": q["name"], "why": (q.get("text") or "")[:200],
+        line = {"id": q["id"], "qid": p.get("qid"), "question": q["name"], "why": (q.get("text") or "")[:200],
                 "options": p.get("options"), "asked": p.get("asked", []), "status": st}
+        if p.get("repeat") == "weekly":     # asked again each week until answered: open, due 7 days after it was last asked
+            line.update(status="open", repeat="weekly", due=max(p.get("asked") or [""]) <= week_ago)
+        return line
     questions = [n for n in nodes.values() if n["type"] == "Question"]
     reactions = {"by_kicker": collections.defaultdict(collections.Counter), "by_entity": collections.defaultdict(collections.Counter)}
     for st in nodes.values():
@@ -1332,7 +1335,7 @@ def cmd_help(args):
             "Signal": "name = the claim, text = what was seen where, props {published, kind, status: open|confirmed|refuted, confirmed_on, confirmed_by, last_checked}",
             "Source": "props {url, feed, kind, group, lang, cadence, status, last_read, failures, failed_on, stories} (fetch.py sources sets last_read, failures, failed_on; audit counts its articles of the last 30 days)",
             "Story": "name = headline, text = deck, props {date, issue, kicker, position, reactions: {more, less, off} counts from the page}; edges CITES articles, ABOUT entities",
-            "Question": "name = the question as asked, text = why it was asked, props {qid, options, asked: [dates], status: open|answered|unanswered|dropped, answer, answered_on, acted: what changed}",
+            "Question": "name = the question as asked, text = why it was asked, props {qid, options, asked: [dates], status: open|answered|unanswered|dropped, answer, answered_on, acted: what changed, repeat: 'weekly' (asked again each week until answered; brief marks it due)}",
             "Issue": "name, props {number, date, kind: issue|week-ahead, url}; edges CONTAINS stories",
             "Article": "name = headline, text = dense summary, props {url, published, lang, source, kind?, show?}; edge FROM its Source",
             "Event": "name, props {date, end_date, kind, location}",
