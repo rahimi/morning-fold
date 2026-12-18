@@ -11,6 +11,8 @@ Renders, with examples/instance as the instance and nothing else, in the engine'
   docs/img/widget-<size>.png               the Home Screen widget in its sizes, from site/widget/preview.json
   docs/demo/issue.html, docs/demo/week.html   the site's live demo: the issue and week-ahead pages as site.py builds them
   docs/site/page-<n>-<scheme>.webp, week-<scheme>.webp   the demo's pages for the site's phone and week pictures
+  docs/widget/widget.js, and site/widget/data.sample.json into docs/index.html's widget-data block: the site draws the
+                                           widget with the engine's own code and sample
   docs/demo.mp4, docs/site/poster.jpg      the site's silent film, recorded frame by frame from docs/index.html#film-record
                                            only with --film (needs ffmpeg): one frame in a few runs comes out a pixel
                                            different, so record it again only when the page's night or the demo changed
@@ -70,6 +72,17 @@ def opened(browser, path, scheme, **kw):
 
 def shot(page, **kw):
     return page.screenshot(animations="disabled", caret="hide", **kw)
+
+
+def widget_files():
+    write(DOCS / "widget" / "widget.js", (ENGINE / "site" / "widget" / "widget.js").read_bytes())
+    data = (ENGINE / "site" / "widget" / "data.sample.json").read_text().strip().replace("</", "<\\/")
+    index = DOCS / "index.html"
+    html, n = re.subn(r'(<script type="application/json" id="widget-data">).*?(</script>)',
+                      lambda m: m.group(1) + "\n" + data + "\n" + m.group(2), index.read_text(), count=1, flags=re.S)
+    if not n:
+        sys.exit("docs/index.html has no widget-data block")
+    write(index, html)
 
 
 def readme_pictures(browser):
@@ -137,6 +150,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         for kind in ("issue", "week"):
             write(DOCS / "demo" / f"{kind}.html", page(kind, tmp))
+        widget_files()
         with sync_playwright() as p:
             browser = p.chromium.launch(executable_path=a.chromium)
             readme_pictures(browser)

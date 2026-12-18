@@ -167,6 +167,7 @@ section.s{padding-block:clamp(56px,9vw,120px)}
 .lede{font-size:20px;color:var(--muted);max-width:36em;margin-top:18px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:clamp(24px,5vw,72px);align-items:center}
 @media (max-width:860px){.grid2{grid-template-columns:1fr}}
+.grid2>*{min-width:0}
 .card{background:var(--page);border:1px solid var(--rule);border-radius:14px;padding:22px}
 .lt{display:block}.dkimg{display:none}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .lt{display:none}:root:not([data-theme="light"]) .dkimg{display:block}}
@@ -205,6 +206,42 @@ section.s{padding-block:clamp(56px,9vw,120px)}
 .frame{margin-top:36px;border-radius:14px;overflow:hidden;border:1px solid var(--rule);box-shadow:0 24px 60px -30px var(--shadow)}
 .frame img{width:100%;vertical-align:top}
 .note{font-size:14px;color:var(--muted);margin-top:10px;font-style:italic}
+
+/* the widget: the engine's own site/widget/widget.js, drawn in the page */
+.home{width:390px;margin:0 auto;border-radius:52px;padding:12px;background:#14161c;box-shadow:0 30px 60px -20px var(--shadow),inset 0 0 0 1px #2b2f3a}
+.screen{position:relative;height:640px;border-radius:40px;overflow:hidden}
+.wall{position:absolute;inset:0;transition:opacity 1.6s ease}
+.wall.n{background:linear-gradient(180deg,#0b1430 0%,#22386f 62%,#b85a4a 100%)}
+.wall.d{background:linear-gradient(180deg,#3d5f9a 0%,#a97a70 60%,#f0a86a 100%);opacity:0}
+.home.day .wall.d{opacity:1}
+.slot{position:absolute;left:12px;top:44px;transition:opacity .8s ease}
+.slot.b{opacity:0}.home.day .slot.a{opacity:0}.home.day .slot.b{opacity:1}
+.apps{position:absolute;left:24px;right:24px;top:432px;display:grid;grid-template-columns:repeat(4,60px);justify-content:space-between;row-gap:30px}
+.apps i{height:60px;border-radius:15px;background:rgba(255,255,255,.2)}
+.hcap{min-height:3.2em;text-align:center;margin:16px auto 0;max-width:24em;font-style:italic;color:var(--muted);transition:opacity .5s ease}
+.wpanel{margin-top:40px;border-radius:20px;padding:clamp(14px,3vw,28px);background:linear-gradient(170deg,#22386f,#6b4a68 70%,#b85a4a)}
+.wtabs{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.wtabs button{font:inherit;font-size:14px;background:rgba(255,255,255,.14);color:#fbf7ee;border:1px solid rgba(255,255,255,.35);border-radius:99px;padding:5px 14px;cursor:pointer}
+.wtabs button[aria-pressed="true"]{background:#fbf7ee;color:#1a2130}
+.wtabs .sep{width:12px}
+.wrow{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start;margin-top:20px}
+.wrow figure{margin:0}
+.wrow figcaption{font-size:13px;color:#e4e8ef;margin-top:8px}
+.wg{position:relative;box-sizing:border-box;border-radius:22px;padding:16px;overflow:hidden;display:flex;flex-direction:column;font:400 15px/1.2 -apple-system,system-ui,"Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased;box-shadow:0 10px 30px -12px rgba(0,0,0,.45)}
+.wg *{box-sizing:border-box}
+.wg [hidden]{display:none!important}
+.wg a{color:inherit;text-decoration:none}
+.wg a:focus-visible{outline:2px solid currentColor;outline-offset:1px;border-radius:6px}
+.wg .st{display:flex;min-width:0;min-height:0}
+.wg .tx{display:flex;min-width:0}
+.wg .tx>span{display:block;min-width:0;max-width:100%;overflow:hidden}
+.wg .one>span{white-space:nowrap;text-overflow:ellipsis}
+.wg .clamp>span{display:-webkit-box;-webkit-box-orient:vertical}
+.wg .pager{display:flex;gap:2px;margin-left:auto;flex:none}
+.wg .pager{gap:0}.wg .pager button{width:50px;height:32px;border:0;background:none;color:inherit;cursor:pointer;padding:0;opacity:.55}
+.wg.small .pager button{width:25px}
+.wg .pager button:disabled{opacity:.25;cursor:default}
+@media (max-width:420px){.wrow{gap:14px}}
 
 /* film */
 .film{margin-top:36px;border-radius:16px;overflow:hidden;background:#0b1430;box-shadow:0 30px 70px -30px var(--shadow)}
@@ -416,6 +453,145 @@ html.filming .endcard{display:flex;position:absolute;inset:0;flex-direction:colu
   </div>
 </div></section>
 
+<!-- ============ the widget ============ -->
+<section class="s" id="widget" style="padding-top:0"><div class="wrap">
+  <span class="kick">On your Home Screen</span>
+  <h2 class="rv">The paper, <em>one tap away.</em></h2>
+  <p class="lede rv">A widget for your iPhone or iPad shows the edition and fills itself after each one. What you see here is drawn by the widget's own code from its fictional sample.</p>
+  <div class="grid2" style="margin-top:44px;align-items:start">
+    <div class="rv">
+      <div class="home" id="home"><div class="screen" role="img" aria-label="A Home Screen at dawn: before the run the widget shows Friday's edition, after it Sunday's week ahead">
+        <div class="wall n"></div><div class="wall d"></div>
+        <div class="slot a" id="slotA"></div><div class="slot b" id="slotB"></div>
+        <div class="apps" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </div></div>
+      <p class="hcap" id="hcap">After the run, the week ahead fills it, with no tap.</p>
+    </div>
+    <div class="mstack">
+      <div class="mitem rv"><div class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7 8h10M7 12h10M7 16h6"/></svg></div>
+        <div><h3>What it shows</h3><p>Today's headlines, In brief, the dates due in the next three weeks and, when the edition has audio, a Listen row. On Sundays, the week ahead: its dates and the forecasts.</p></div></div>
+      <div class="mitem rv"><div class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11m0-1.5a1.5 1.5 0 0 1 3 0V11m0-.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-.5a6 6 0 0 1-4.8-2.4L5 15.5a1.5 1.5 0 0 1 2.4-1.8L9 15"/></svg></div>
+        <div><h3>One tap, that page</h3><p>Tap a row and the edition opens at that page. Here a tap opens the demo issue.</p></div></div>
+      <div class="mitem rv"><div class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 5h16v11H9l-5 4z"/></svg></div>
+        <div><h3>How you get it</h3><p>The letter asks once a week: Yes, No or Later. After a Yes, the next edition makes the widget and tells you how to put it on your Home Screen. Or decide in your profile: ask, on or off.</p></div></div>
+      <div class="mitem rv"><div class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10.5 18.5h3"/></svg></div>
+        <div><h3>What it needs</h3><p>iOS 26.4 or later and the newest Claude app, signed in to the same account. It comes with 0.5.0, now a release candidate.</p></div></div>
+    </div>
+  </div>
+  <div class="wpanel rv">
+    <div class="wtabs" role="group" aria-label="Which edition and look">
+      <button type="button" data-k="day" data-v="issue" aria-pressed="true">Weekday</button><button type="button" data-k="day" data-v="week" aria-pressed="false">Sunday</button>
+      <span class="sep"></span>
+      <button type="button" data-k="look" data-v="light" aria-pressed="false">Light</button><button type="button" data-k="look" data-v="dark" aria-pressed="false">Dark</button>
+    </div>
+    <div class="wrow" id="wrow"></div>
+  </div>
+  <p class="note">Small, medium and large, drawn by <code>site/widget/widget.js</code> from <code>site/widget/data.sample.json</code>. On a phone it uses the system's fonts.</p>
+</div></section>
+
+<script type="application/json" id="widget-data">
+{
+ "at": "2026-12-18T14:06:45Z",
+ "date": "2026-12-18",
+ "kind": "issue",
+ "title": "The Morning Fold",
+ "lang": "en",
+ "labels": {
+  "listen": "Listen",
+  "brief": "In brief",
+  "story": "Story",
+  "forecast": "Forecast",
+  "today": "Today",
+  "from": "From",
+  "week": "Week ahead",
+  "empty": "Next issue in the morning"
+ },
+ "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000",
+ "audio": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#listen",
+ "stories": [
+  {
+   "page": 1,
+   "kicker": "Insurance · Claims AI",
+   "short": "Halcyon's claims bot goes live",
+   "headline": "Halcyon Mutual puts its claims bot on the payroll",
+   "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#p1"
+  },
+  {
+   "page": 2,
+   "kicker": "People moves · Claims",
+   "short": "Corvane hires a Tallyfern chief",
+   "headline": "Corvane names a claims chief from Tallyfern",
+   "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#p2"
+  }
+ ],
+ "brief": [
+  {
+   "short": "Tallyfern signs a second insurer",
+   "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#p3"
+  }
+ ],
+ "dates": [
+  {
+   "date": "2026-12-21",
+   "title": "Halcyon results",
+   "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#p0"
+  },
+  {
+   "date": "2026-12-22",
+   "title": "Corvane trading update",
+   "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#p0"
+  },
+  {
+   "date": "2026-12-23",
+   "title": "NIA AI roundtable",
+   "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#p0"
+  },
+  {
+   "date": "2026-12-29",
+   "title": "Claims & Code 2027",
+   "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#p0"
+  },
+  {
+   "date": "2027-01-05",
+   "title": "Brightwater Re investor day",
+   "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#p0"
+  }
+ ],
+ "theses": [
+  {
+   "short": "Supervisor requires inventory",
+   "p": 0.5,
+   "move": 0.05,
+   "history": [
+    0.3,
+    0.35,
+    0.4,
+    0.38,
+    0.45,
+    0.5
+   ],
+   "resolves": "2027-06-30",
+   "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#p4"
+  },
+  {
+   "short": "Two insurers report savings",
+   "p": 0.35,
+   "move": -0.1,
+   "history": [
+    0.3,
+    0.35,
+    0.4,
+    0.38,
+    0.45,
+    0.35
+   ],
+   "resolves": "2026-12-31",
+   "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#p4"
+  }
+ ]
+}
+</script>
+
 <!-- ============ the week ============ -->
 <section class="s" id="week" style="padding-top:0"><div class="wrap">
   <span class="kick">The week</span>
@@ -557,6 +733,18 @@ html.filming .endcard{display:flex;position:absolute;inset:0;flex-direction:colu
   <span style="flex-basis:100%">Port Aldine, Halcyon Mutual, the Northmark Insurance Authority and every source shown here belong to the engine's fictional example.</span>
 </div></footer>
 
+<script>
+/* What the Claude app gives a widget's code, enough to draw the engine's widget.js in this page: each call returns a
+   node, the page lays the nodes out with CSS (widgetDraw, below). */
+var widget, storage = { data: null, get: (k, d) => (k === "data" && storage.data) || d };
+const widgetNode = type => (props, ...kids) => ({ type, props: props || {}, kids: kids.flat(Infinity).filter(k => k != null && k !== false) });
+var VStack = widgetNode("v"), HStack = widgetNode("h"), ZStack = widgetNode("z"), List = widgetNode("list"), Header = widgetNode("header");
+var Spacer = p => ({ type: "spacer", props: p || {}, kids: [] }), Rectangle = p => ({ type: "rect", props: p || {}, kids: [] });
+var Path = p => ({ type: "path", props: p || {}, kids: [] }), Chart = p => ({ type: "chart", props: p || {}, kids: [] });
+var Link = (url, node) => ({ ...node, url });
+window.Text = (s, p) => ({ type: "text", s, props: p || {}, kids: [] });
+</script>
+<script src="widget/widget.js"></script>
 <script>
 (function(){
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -748,6 +936,135 @@ $('#pf').onclick=()=>to(idx()+1);$('#pb').onclick=()=>to(idx()-1);
 reel.addEventListener('scroll',()=>requestAnimationFrame(lab),{passive:true});
 /* video */
 const v=$('#vid');if(RM){v.removeAttribute('autoplay');v.pause();v.controls=true}
+
+/* ---------- the widget, drawn by the engine's own widget.js from its sample data ---------- */
+(function(){
+ if(typeof widget!=='object'||!widget)return;
+ const SAMPLE=JSON.parse($('#widget-data').textContent);
+ const SIZES={small:[162,162],medium:[342,162],large:[342,358]};
+ const FONT={serif:'ui-serif,"New York","Iowan Old Style",Georgia,serif',monospaced:'ui-monospace,"SF Mono",Menlo,"IBM Plex Mono",monospace'};
+ const WEIGHT={regular:400,medium:500,semibold:600,bold:700,heavy:800};
+ // Sunday's week ahead: the same sample as the week-ahead edition two days on (Saturday has none)
+ const day=(d,n)=>new Date(Date.parse(d)+n*864e5).toISOString().slice(0,10);
+ const WEEK={...SAMPLE,kind:'week',date:day(SAMPLE.date,2),url:SAMPLE.url.replace(/#.*$/,'')};
+ // a row opens the demo at that page (the cover for the Listen row: the demo has no audio)
+ const href=(u,week)=>week?'demo/week.html':'demo/issue.html#'+((/#(p\d+)$/.exec(u)||[,'p0'])[1]);
+ async function tree(data,family,now){
+   storage.data=data;const [w,h]=SIZES[family];
+   const ctx={family,width:w,height:h,now,timeZone:'UTC',locale:'en',state:{issue:null}};
+   await widget.load(ctx);return widget.render(ctx);
+ }
+ function draw(n,dark,dir,week){
+   const P=n.props,col=v=>v&&typeof v==='object'?v[dark?'dark':'light']:v;
+   const el=document.createElement(n.url?'a':'div'),s=el.style;
+   if(n.url){el.href=href(n.url,week)}
+   if(P.width!=null){s.width=P.width+'px';s.flexShrink=0}
+   if(P.height!=null){s.height=P.height+'px';s.flexShrink=0}
+   const grow=k=>{s.flex='1 1 0';s[k]=0},fill=()=>{s.alignSelf='stretch'};
+   if(P.maxWidth==='infinity')dir==='h'?grow('minWidth'):dir==='v'?fill():s.width='100%';
+   if(P.maxHeight==='infinity')dir==='v'?grow('minHeight'):dir==='h'?fill():s.height='100%';
+   if(P.padding!=null){const p=P.padding;s.padding=typeof p==='number'?p+'px':`${p.top??p.vertical??0}px ${p.trailing??p.horizontal??0}px ${p.bottom??p.vertical??0}px ${p.leading??p.horizontal??0}px`}
+   if(P.background)s.background=col(P.background);
+   if(P.cornerRadius)s.borderRadius=P.cornerRadius+'px';
+   if(P.label)el.setAttribute('aria-label',P.label);
+   const fa=P.frameAlign||'';
+   if(n.type==='text'){
+     el.className='tx '+((P.lineLimit||1)>1?'clamp':'one');
+     const sp=document.createElement('span');sp.textContent=n.s;el.appendChild(sp);
+     const size=P.font||15;
+     sp.style.cssText=`font-size:${size}px;font-weight:${WEIGHT[P.weight]||400};color:${col(P.color)||'inherit'};line-height:calc(1.2em + 2px)`+
+       (FONT[P.design]?`;font-family:${FONT[P.design]}`:'')+(P.monospacedDigit?';font-variant-numeric:tabular-nums':'')+
+       ((P.lineLimit||1)>1?`;-webkit-line-clamp:${P.lineLimit}`:'');
+     const ta=P.textAlign==='center'?'center':P.textAlign==='trailing'?'right':'left';
+     sp.style.textAlign=ta;s.alignItems='center';s.justifyContent=ta==='center'?'center':ta==='right'?'flex-end':(fa.includes('eading')||P.maxWidth?'flex-start':'center');
+     if(P.minScale)el.dataset.min=size*P.minScale;
+     if(P.padding&&P.padding.top)s.alignItems='flex-start';
+     return el;
+   }
+   if(n.type==='spacer'){s.flex='1 1 0';s[dir==='h'?'minWidth':'minHeight']=(P.minLength??8)+'px';return el}
+   if(n.type==='rect'){const f=P.fill||{};s.background=col(f.color||f);s.opacity=f.opacity??1;if(dir==='v'&&P.maxWidth)s.alignSelf='stretch';return el}
+   if(n.type==='path'){
+     const d=P.d.map(([k,...v])=>k==='A'?`M${v[0]+v[2]} ${v[1]}A${v[2]} ${v[2]} 0 1 1 ${v[0]-v[2]} ${v[1]}A${v[2]} ${v[2]} 0 1 1 ${v[0]+v[2]} ${v[1]}`:k+v.join(' ')).join('');
+     el.innerHTML=`<svg viewBox="0 0 1 1" width="100%" height="100%" style="position:absolute;inset:0" aria-hidden="true"><path d="${d}" fill="${col(P.fill)}"/></svg>`;
+     s.position='absolute';s.inset='0';return el;
+   }
+   if(n.type==='chart'){
+     const w=P.width,h=P.height,r=(P.mark&&P.mark.dot||0)/2,v=P.data,[lo,hi]=P.domain||[0,1];
+     const pt=(x,i)=>[r+(w-2*r)*i/(v.length-1),r+(h-2*r)*(1-(x-lo)/(hi-lo))];
+     const pts=v.map(pt),last=pts[pts.length-1],c=col(P.color);
+     el.innerHTML=`<svg width="${w}" height="${h}" aria-hidden="true"><polyline points="${pts.map(p=>p.map(q=>q.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="${c}" stroke-width="${P.lineWidth||2}" stroke-linejoin="round" stroke-linecap="round"/>${r?`<circle cx="${last[0]}" cy="${last[1]}" r="${r}" fill="${c}"/>`:''}</svg>`;
+     return el;
+   }
+   // stacks, Header, List
+   const kind=n.type==='h'||n.type==='header'?'h':n.type==='z'?'z':'v';
+   el.classList.add('st');
+   if(kind==='z'){s.position='relative';s.display='grid';s.placeItems='center'}
+   else{
+     s.flexDirection=kind==='h'?'row':'column';s.gap=(P.spacing??(n.type==='list'?0:8))+'px';
+     const al=P.align||'center';
+     if(kind==='v'){s.alignItems=al==='leading'?'flex-start':al==='trailing'?'flex-end':'center';s.justifyContent=fa.startsWith('top')?'flex-start':fa.startsWith('bottom')?'flex-end':'center'}
+     else{s.alignItems=al==='top'?'flex-start':al==='bottom'?'flex-end':'center';s.justifyContent=fa.includes('eading')?'flex-start':fa.includes('railing')?'flex-end':'center'}
+     if(n.type==='list'){s.flex='1 1 0';s.minHeight=0;s.alignSelf='stretch';s.justifyContent='flex-start';s.alignItems='stretch';el.classList.add('list')}
+     if(n.type==='header'){s.alignSelf='stretch';el.classList.add('hdr')}
+   }
+   n.kids.forEach(k=>el.appendChild(draw(k,dark,kind,week)));
+   return el;
+ }
+ // after layout: shrink one-line texts down to their minScale, and page a List as the host does (rows that fit, two arrows)
+ function settle(root,ink){
+   root.querySelectorAll('.tx.one[data-min]').forEach(t=>{const sp=t.firstChild;let f=parseFloat(sp.style.fontSize);
+     while(sp.scrollWidth>sp.clientWidth+.5&&f>+t.dataset.min){f=Math.max(+t.dataset.min,f-.5);sp.style.fontSize=f+'px'}});
+   root.querySelectorAll('.list').forEach(L=>{const hd=L.querySelector(':scope>.hdr'),rows=[...L.children].filter(c=>c!==hd);
+     if(!rows.length)return;const rh=rows[0].getBoundingClientRect().height||1,per=Math.max(1,Math.floor((L.getBoundingClientRect().height-(hd?hd.getBoundingClientRect().height:0))/rh+.01));
+     if(rows.length<=per)return;let pg=0;const pages=Math.ceil(rows.length/per);
+     const box=document.createElement('div');box.className='pager';
+     const btn=(d,label,path)=>{const b=document.createElement('button');b.type='button';b.setAttribute('aria-label',label);b.style.color=ink;
+       b.innerHTML=`<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+       b.onclick=e=>{e.preventDefault();pg=Math.min(pages-1,Math.max(0,pg+d));show()};box.appendChild(b);return b};
+     const up=btn(-1,'Previous page','M9 2L4 7l5 5'),dn=btn(1,'Next page','M5 2l5 5-5 5');
+     const show=()=>{rows.forEach((r,i)=>r.hidden=Math.floor(i/per)!==pg);up.disabled=pg===0;dn.disabled=pg===pages-1};
+     (hd||L).appendChild(box);show()});
+ }
+ async function widgetEl(data,family,now,dark){
+   const t=await tree(data,family,now),[w,h]=SIZES[family],P=t.props,col=v=>v&&typeof v==='object'?v[dark?'dark':'light']:v;
+   const el=document.createElement('div');el.className='wg '+family;el.style.width=w+'px';el.style.height=h+'px';
+   el.style.background=col(P.containerBackground&&P.containerBackground.linear?P.containerBackground.linear[0]:P.containerBackground);
+   el.style.color=col(P.color);
+   const inner=draw(t,dark,'root',data.kind==='week');inner.style.width='100%';inner.style.height='100%';inner.style.flex='1 1 0';
+   el.appendChild(inner);return el;
+ }
+ const isDark=()=>root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;
+ const morning=d=>Date.parse(d+'T07:30:00Z');
+ const place=async(host,el)=>{host.replaceChildren(el);settle(el,el.style.color)};
+ // the strip: small, medium, large
+ const pick={day:'issue',look:null};
+ async function strip(){
+   const dark=pick.look?pick.look==='dark':isDark(),data=pick.day==='week'?WEEK:SAMPLE,row=$('#wrow');
+   const figs=await Promise.all(Object.keys(SIZES).map(async f=>{const fig=document.createElement('figure');
+     fig.appendChild(await widgetEl(data,f,morning(data.date),dark));
+     const cap=document.createElement('figcaption');cap.textContent=f[0].toUpperCase()+f.slice(1);fig.appendChild(cap);return fig}));
+   row.replaceChildren(...figs);row.querySelectorAll('.wg').forEach(w=>settle(w,w.style.color));
+   document.querySelectorAll('.wtabs button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===(b.dataset.k==='day'?pick.day:(pick.look||(dark?'dark':'light'))))));
+ }
+ document.querySelectorAll('.wtabs button').forEach(b=>b.onclick=()=>{pick[b.dataset.k]=b.dataset.v;strip()});
+ // the home screen: Sunday before dawn (Friday's edition, marked as old) and after the run (the week ahead)
+ const home=$('#home'),cap=$('#hcap');
+ const LINES=['Before dawn on Sunday: still Friday\'s edition.','After the run, the week ahead fills it, with no tap.'];
+ async function scene(){const dark=isDark(),now=morning(WEEK.date);
+   await place($('#slotA'),await widgetEl(SAMPLE,'large',now-2*36e5,dark));
+   await place($('#slotB'),await widgetEl(WEEK,'large',now,dark));}
+ let step=1,timer=0;
+ function turn(){step=1-step;cap.style.opacity=0;
+   setTimeout(()=>{home.classList.toggle('day',step===1);cap.textContent=LINES[step];cap.style.opacity=1},500);
+   timer=setTimeout(turn,7000)}
+ home.classList.add('day');
+ const fit=()=>{const k=Math.min(1,home.parentNode.clientWidth/390);home.style.zoom=k<1?k:''};
+ const redraw=()=>{fit();scene();strip()};
+ redraw();addEventListener('resize',fit);
+ new MutationObserver(redraw).observe(root,{attributes:true,attributeFilter:['data-theme']});
+ matchMedia('(prefers-color-scheme: dark)').addEventListener('change',redraw);
+ if(!RM&&!FILM){new IntersectionObserver(es=>es.forEach(e=>{clearTimeout(timer);if(e.isIntersecting){step=1;turn()}}),{threshold:.4}).observe(home)}
+})();
 
 /* ---------- film mode: demo.mp4 is recorded from this function ---------- */
 if(FILM){
