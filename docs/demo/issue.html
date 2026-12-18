@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!--
+  The Morning Fold: daily issue template. Do not edit a copy of it by hand: write today's pages to a file and run
+    python3 engine/tools/site.py template issue --body <pages.html> --date YYYY-MM-DD --out <issue.html>
+  which fills the masthead, place, language and telemetry setting from reader.md, pours the instance's site/theme.css
+  into the fold-theme style slot, puts the pages into the book element, the reply block onto the back page, the
+  audio player under the cover's dateline and a reaction bar on every story page, and sets the edition date.
+
+  CONTRACT (described in words on purpose; this comment holds no tags)
+  - The book element (the main element with class book) holds the pages and nothing else. Everything around it
+    is the engine: head, CSS, page navigation, script.
+  - The pages shipped inside the book are a FICTIONAL SAMPLE; each carries the data-sample attribute, and
+    check_issue.py refuses a page where one survives.
+  - Pages are section elements with class page, direct children of the book, ids p0 (cover), p1 ... pN.
+  - The reply block (synced from site/desk_snippet.html by tools/sync_snippets.py) sits on the back page exactly
+    once. In the pages file, mark its place with a comment line reading REPLY alone; site.py inserts it there. Its
+    script also wires the letter's question buttons, the story reactions and the reading telemetry.
+  - The audio block (synced from site/audio_snippet.html) sits on the cover after the dateline; site.py puts it
+    there. It stays hidden until the run has stored that edition's audio.
+  - A story page is a page with a My read block (class read); site.py adds its reaction bar (class react) before
+    the folio. Do not write one yourself.
+  - Questions in the letter: a list with class ask, one item per question with data-qid (the Question's slug, unique in the paper's ledger, e.g. audio-keep) and,
+    when the answers are not yes or no, data-options with up to 4 answers separated by bars. At most 3.
+  - Theses: the moved ones as items; the rest in one item with class still ("Unchanged: name p% · ...").
+
+  THEMING: colours and fonts are the CSS custom properties on :root (light) and in the dark-mode blocks.
+  Override them in the instance's site/theme.css (any subset; it may start with an @import of web fonts).
+-->
+<title>The Morning Fold</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="fold:edition" content="YYYY-MM-DD">
+<meta name="fold:lang" content="en">
+<meta name="fold:telemetry" content="on">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,500;0,6..96,700;1,6..96,500&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a book. Folded (narrow) = one page per view, swipe; unfolded (wide) = two-page spread. */
+:root{
+  --paper:#f6f1e8; --page:#fcfaf5; --ink:#1a2130; --muted:#5d6678; --rule:#ddd5c6; --accent:#2b4c8c; --ok:#2f7a4a; --no:#a3402f; --sun:#d8662f;
+  --display:"Bodoni Moda", "Didot", Georgia, serif;
+  --body:"Source Serif 4", Georgia, "Times New Roman", serif;
+  --mono:"IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0f1527; --page:#151c31; --ink:#e4e8ef; --muted:#9aa4b8; --rule:#283149; --accent:#8fb0ec; --ok:#7fc79a; --no:#ee9a8a; --sun:#f0a86a; color-scheme:dark}}
+:root[data-theme="dark"]{--paper:#0f1527; --page:#151c31; --ink:#e4e8ef; --muted:#9aa4b8; --rule:#283149; --accent:#8fb0ec; --ok:#7fc79a; --no:#ee9a8a; --sun:#f0a86a; color-scheme:dark}
+html,body{height:100%}
+body{background:var(--paper);color:var(--ink);font-family:var(--body);font-size:17px;line-height:1.55;
+  padding-left:max(16px, env(safe-area-inset-left,0px));padding-right:max(16px, env(safe-area-inset-right,0px));
+  padding-block:12px;box-sizing:border-box;display:flex;flex-direction:column;gap:10px}
+.book{flex:1;min-height:0;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;
+  scrollbar-width:none;border-radius:6px;box-shadow:0 1px 2px rgba(0,0,0,.08),0 10px 30px rgba(20,30,60,.10);background:var(--page)}
+.book::-webkit-scrollbar{display:none}
+.page{flex:0 0 100%;min-width:0;scroll-snap-align:start;overflow-y:auto;box-sizing:border-box;
+  padding:28px 22px 32px;display:flex;flex-direction:column;gap:14px}
+@media (min-width:720px){
+  .page{flex-basis:50%;padding:40px 44px}
+  .page:nth-child(odd){border-right:1px solid var(--rule)}
+}
+.kicker{font-family:var(--mono);font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+h1,h2{font-family:var(--display);font-weight:500;text-wrap:balance;margin:0;line-height:1.08}
+h2{font-size:clamp(28px,5.5vw,36px)}
+.deck{font-style:italic;color:var(--muted);font-size:18px;margin:0}
+p{margin:0;max-width:62ch}
+.read{border-top:1px solid var(--rule);padding-top:12px;display:flex;flex-direction:column;gap:6px}
+.read b{font-family:var(--mono);font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;font-weight:500;color:var(--accent)}
+.num{font-family:var(--display);font-size:44px;line-height:1;color:var(--accent);font-variant-numeric:tabular-nums}
+.stat{display:flex;align-items:baseline;gap:12px}
+.stat span{color:var(--muted);font-size:15px}
+.folio{margin-top:auto;font-family:var(--mono);font-size:11px;color:var(--muted);display:flex;justify-content:space-between;padding-top:18px}
+/* cover */
+.cover{justify-content:flex-start}
+.mast{font-family:var(--display);font-size:clamp(32px,6vw,56px);font-style:italic;letter-spacing:-.01em;border-bottom:3px double var(--sun);padding-bottom:10px}
+.dateline{font-family:var(--mono);font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px 16px}
+.toc{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-direction:column}
+.toc li{display:grid;grid-template-columns:2.2em 1fr;gap:4px;padding:12px 0;border-bottom:1px solid var(--rule)}
+.toc li span{font-family:var(--mono);font-size:12px;color:var(--accent);padding-top:4px}
+.toc a{color:var(--ink);text-decoration:none;font-family:var(--display);font-size:19px;line-height:1.2}
+@media (max-width:719px){.page{padding:20px 18px 24px}.cover{gap:10px}.hint{font-size:13px}}
+.toc a:focus-visible,.nav button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hint{font-size:14px;color:var(--muted);font-style:italic}
+.src{font-size:14px;list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px}
+.src a{color:var(--accent)}
+.nav{display:flex;align-items:center;justify-content:space-between;font-family:var(--mono);font-size:12px;color:var(--muted)}
+.nav button{font:inherit;color:var(--ink);background:none;border:1px solid var(--rule);border-radius:999px;padding:8px 16px;cursor:pointer}
+.nav button:disabled{opacity:.35;cursor:default}
+@media (prefers-reduced-motion:reduce){.book{scroll-behavior:auto}}
+/* You heard it: claims from the reader's podcasts, checked */
+.heard{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:12px}
+.heard li{border-top:1px solid var(--rule);padding-top:10px;display:flex;flex-direction:column;gap:4px}
+.heard .who{font-family:var(--mono);font-size:11.5px;color:var(--muted)}
+.heard .claim{font-family:var(--display);font-size:19px;line-height:1.25}
+.heard .verdict{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;border:1px solid currentColor;border-radius:999px;padding:2px 9px;align-self:flex-start}
+.v-ok{color:var(--ok)}.v-no{color:var(--no)}.v-open{color:var(--muted)}
+.heard .why{font-size:15px;color:var(--muted)}
+.heard .why a{color:var(--accent)}
+/* From the memory: what the paper knew before today, dated */
+.mem{border-left:2px solid var(--accent);padding-left:12px}
+.mem b{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;font-weight:500;color:var(--accent);margin-right:6px}
+/* In brief: the items below the story threshold, one paragraph each */
+.briefs{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:12px}
+.briefs li{border-top:1px solid var(--rule);padding-top:10px;display:flex;flex-direction:column;gap:3px}
+.briefs .bk{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+.briefs .bh{font-family:var(--display);font-size:19px;line-height:1.2}
+.briefs p{font-size:15.5px}
+.briefs .bs{font-family:var(--mono);font-size:11px;color:var(--muted)}
+/* Theses on the back page: name, probability, move since the last issue, one line why */
+.theses{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:8px;font-size:15px}
+.theses li{display:grid;grid-template-columns:1fr auto;gap:2px 12px;border-top:1px solid var(--rule);padding-top:8px}
+.theses .tn{font-weight:600;line-height:1.3}
+.theses .tp{font-family:var(--mono);font-size:13px;color:var(--accent);white-space:nowrap}
+.theses .tw{grid-column:1/-1;color:var(--muted);font-size:14px}
+.theses .record{display:block;font-family:var(--mono);font-size:11px;color:var(--muted);border-top:0}
+.theses .still{display:block;font-family:var(--mono);font-size:12px;line-height:1.5;color:var(--muted)}
+</style>
+<style id="fold-theme"></style>
+
+<main class="book" id="book" aria-label="The Morning Fold">
+  <!-- Sample pages start: a fictional example, replaced by site.py with today's pages. -->
+
+  <section class="page cover" id="p0" data-sample>
+    <div class="mast">The Morning Fold</div>
+    <div class="dateline"><span>Tuesday, 3 March 2026</span><span>Port Aldine</span></div>
+<!-- AUDIO:start -->
+<style>
+.listen{display:grid;grid-template-columns:auto auto auto minmax(60px,1fr) auto;align-items:center;gap:8px;max-width:520px}
+.listen[hidden],.listen [hidden]{display:none}
+.listen button{display:grid;place-items:center;width:34px;height:34px;padding:0;color:var(--accent);background:transparent;border:1px solid var(--rule);border-radius:50%;cursor:pointer}
+.listen button.main{width:42px;height:42px;color:var(--page);background:var(--accent);border-color:var(--accent)}
+.listen svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.listen .main svg{fill:currentColor;stroke:none}
+.listen button:focus-visible,.listen input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.listen input{width:100%;min-width:0;accent-color:var(--accent);margin:0}
+.listen .time{font-family:var(--mono);font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.listen #listen-gone{grid-column:1/-1}
+</style>
+<div class="listen" id="listen" role="group" aria-label="Listen" hidden>
+  <button type="button" class="main" id="listen-play" aria-label="Listen"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="listen-icon" d="M8 5v14l11-7z"/></svg></button>
+  <button type="button" id="listen-back" aria-label="Back 15 seconds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg></button>
+  <button type="button" id="listen-fwd" aria-label="Forward 15 seconds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v4.5h-4.5"/></svg></button>
+  <input type="range" id="listen-seek" min="0" max="1" step="1" value="0" aria-label="Position">
+  <span class="time" id="listen-time"></span>
+  <span class="time" id="listen-gone" hidden></span>
+  <audio id="listen-audio" preload="none"></audio>
+</div>
+<script>
+(async function(){
+  const box=document.getElementById('listen');
+  if(!box||!window.claude||!claude.use) return;
+  const meta=n=>(document.querySelector(`meta[name="fold:${n}"]`)||{}).content||'';
+  const edition=meta('edition');
+  const [db,user]=await Promise.all([claude.use('db'),claude.use('user')]);
+  if(!db||!user||!(await user.isOwner())) return;
+  const $=id=>document.getElementById('listen-'+id), audio=$('audio'), play=$('play'), seek=$('seek'), time=$('time');
+  const label=(()=>{ try{ return new Date(edition+'T12:00:00').toLocaleDateString(meta('lang')||undefined,{weekday:'long',day:'numeric',month:'long'}); }catch(e){ return edition; } })();
+  const T={"en":{"listen":"Listen","play":"Play","pause":"Pause","min":"min","back":"Back 15 seconds","fwd":"Forward 15 seconds","seek":"Position","gone":"Episode no longer available"},
+           "de":{"listen":"Anhören","play":"Abspielen","pause":"Pause","min":"Min.","back":"15 Sekunden zurück","fwd":"15 Sekunden vor","seek":"Position","gone":"Folge nicht mehr verfügbar"}};
+  const t=T[meta('lang').split(/[-_]/)[0].toLowerCase()]||T.en;      // the paper's language; any other gets English
+  box.setAttribute('aria-label',t.listen); seek.setAttribute('aria-label',t.seek);
+  $('back').setAttribute('aria-label',t.back); $('fwd').setAttribute('aria-label',t.fwd);
+  let total=0, dragging=false, failed='';
+  const gone=on=>[...box.children].forEach(c=>c.hidden=(c===$('gone'))!==on);     // the controls, or the one line instead
+  const mmss=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+  const show=()=>{
+    const at=audio.currentTime||0, of=`${mmss(at)} / ${mmss(total)}`;
+    seek.max=Math.max(1,Math.floor(total));
+    if(!dragging){ seek.value=Math.floor(at); time.textContent=of; seek.setAttribute('aria-valuetext',of); }
+    $('icon').setAttribute('d',audio.paused?'M8 5v14l11-7z':'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z');   // play or pause, same size
+    play.setAttribute('aria-label',!audio.paused?t.pause:at>0?t.play:`${t.listen} · ${Math.max(1,Math.round(total/60))} ${t.min}`);
+  };
+  // The run uploads the episode as an asset and sets audio/<edition> = {url, seconds, ...}; it may arrive after the text.
+  db.collection('audio').doc(edition).onSnapshot(s=>{
+    const d=s.exists?s.data():null, url=d&&typeof d.url==='string'?d.url:'';
+    if(!(url.startsWith('/_blob/')||url.startsWith('https://'))){ box.hidden=true; return; }
+    if(url===failed){ box.hidden=false; return; }               // that episode failed: its line stays, no dead controls
+    if(audio.getAttribute('src')!==url){ audio.src=url; gone(false); }
+    if(!isFinite(audio.duration)) total=Number(d.seconds)||0;      // the doc's length until the file gives its own
+    show(); box.hidden=false;
+  },()=>{});
+  const to=s=>{ audio.currentTime=Math.min(Math.max(0,s),total||Infinity); show(); };
+  audio.addEventListener('error',()=>{ failed=audio.getAttribute('src'); $('gone').textContent=t.gone; gone(true); });   // expired or deleted
+  audio.addEventListener('loadedmetadata',()=>{ if(isFinite(audio.duration)) total=audio.duration; show(); });
+  ['timeupdate','play','pause','ended'].forEach(e=>audio.addEventListener(e,show));
+  play.addEventListener('click',()=>{ if(audio.ended) audio.currentTime=0; audio.paused?audio.play().catch(()=>{}):audio.pause(); });
+  $('back').addEventListener('click',()=>to(audio.currentTime-15)); $('fwd').addEventListener('click',()=>to(audio.currentTime+15));
+  seek.addEventListener('input',()=>{ dragging=true; time.textContent=`${mmss(seek.value)} / ${mmss(total)}`; });
+  seek.addEventListener('change',()=>{ dragging=false; to(Number(seek.value)); });
+  audio.addEventListener('play',()=>{
+    if(!('mediaSession' in navigator)) return;
+    if(window.MediaMetadata) navigator.mediaSession.metadata=new MediaMetadata({title:label, artist:document.title, album:document.title});
+    const on=(a,f)=>{ try{ navigator.mediaSession.setActionHandler(a,f); }catch(e){} };    // an action the browser lacks throws
+    on('play',()=>audio.play().catch(()=>{})); on('pause',()=>audio.pause());
+    on('seekbackward',d=>to(audio.currentTime-((d&&d.seekOffset)||15))); on('seekforward',d=>to(audio.currentTime+((d&&d.seekOffset)||15)));
+    on('seekto',d=>{ if(d&&isFinite(d.seekTime)) to(d.seekTime); });
+  });
+})();
+</script>
+<!-- AUDIO:end -->
+    <p class="hint">Folded, swipe through one page at a time. Unfold the phone and the issue becomes a two-page spread.</p>
+    <ul class="toc">
+      <li><span>I</span><a href="#p1">Halcyon Mutual puts its claims bot on the payroll</a></li>
+      <li><span>II</span><a href="#p2">The supervisor wants to see your model inventory</a></li>
+      <li><span>III</span><a href="#p3">In brief</a></li>
+      <li><span>IV</span><a href="#p4">Letter to the editor</a></li>
+    </ul>
+    <div class="folio"><span>Written overnight for one reader</span><span>Cover</span></div>
+  </section>
+
+  <!-- Story pages: between min_stories and max_stories (reader.md), one per story above the bar; ids p1..pN, then In brief, then the back page. -->
+  <section class="page" id="p1" data-sample>
+    <div class="kicker">Insurance · Claims AI</div>
+    <h2>Halcyon Mutual puts its claims bot on the payroll</h2>
+    <p class="deck">The fictional insurer moves motor-glass claims from pilot to production, and puts a number on it.</p>
+    <div class="stat"><div class="num">38%</div><span>of glass claims settled without a handler in January, says Halcyon (sample figure)</span></div>
+    <p>Halcyon Mutual told the (fictional) trade weekly Policy Desk that its claims assistant now settles simple glass claims end to end. Its own release gives the same figure; the vendor, Tallyfern, claims a higher one.</p>
+    <p class="mem"><b>From the memory</b>Sample: last September, Halcyon's chief data officer Ingrid Solberg said production would wait for the supervisor's guidance. Every story carries one dated claim like this from the graph or the archive.</p>
+    <p>The two outlets agree on the share; they disagree on cost. Policy Desk quotes a broker who expects premiums to follow; Halcyon does not say.</p>
+    <div class="read"><b>My read</b><p>A sample "My read": a specific consequence for the reader, a decision or a forecast, never a summary of the story above.</p></div>
+    <div class="react" data-page="p1" hidden></div>
+    <div class="folio"><span>Policy Desk · Halcyon Mutual</span><span>1</span></div>
+  </section>
+
+  <section class="page" id="p2" data-sample>
+    <div class="kicker">Regulation · AI</div>
+    <h2>The supervisor wants to see your model inventory</h2>
+    <p class="deck">A fictional regulator's consultation asks insurers to list every AI model that touches a customer.</p>
+    <p>The Northmark Insurance Authority opened a consultation on AI governance, open until 30 April. Two trade outlets and the authority's own paper agree on the core ask: an inventory of models, owners and controls.</p>
+    <div class="read"><b>My read</b><p>Sample text. Say what the reader should do, watch or decide, and tie it to a thesis where one bears on it.</p></div>
+    <div class="react" data-page="p2" hidden></div>
+    <div class="folio"><span>Northmark Insurance Authority · Risk Ledger</span><span>2</span></div>
+  </section>
+
+  <section class="page" id="p3" data-sample>
+    <!-- In brief: items below the story bar, up to max_in_brief, one paragraph each; leave the page out when there are none. -->
+    <div class="kicker">In brief</div>
+    <ul class="briefs">
+      <li><span class="bk">Insurtech · Deals</span>
+        <span class="bh">Tallyfern signs a second insurer</span>
+        <p>Two or three sentences: what happened, and why it matters to the reader in one clause.</p>
+        <span class="bs">Source · Source</span></li>
+    </ul>
+    <div class="folio"><span>Below the line, still worth knowing</span><span>3</span></div>
+  </section>
+
+  <section class="page" id="p4" data-sample>
+    <!-- You heard it: only when the reader's own podcasts (group "heard") had checked claims since the last edition. -->
+    <div class="kicker">You heard it</div>
+    <ul class="heard">
+      <li><span class="who">Sample Show · 1 Mar · A Guest</span>
+        <span class="claim">"Example claim as said on the show."</span>
+        <span class="verdict v-ok">Holds up</span>
+        <span class="why">One line on what the written record says, with <a href="#">the source</a>.</span></li>
+    </ul>
+    <div class="kicker" style="margin-top:12px">Back page</div>
+    <h2>Letter to the editor</h2>
+    <p>A short letter to the reader. Each question below reads as a plain question; the page adds the answer buttons.</p>
+    <ul class="ask">
+      <li data-qid="regulation-full-page">Was the regulation story worth a full page?</li>
+      <li data-qid="name-search-day" data-options="Mondays|Fridays|Never">When should the paper search every watched name?</li>
+    </ul>
+<!-- REPLY:start -->
+<style>
+.reply{display:flex;flex-direction:column;gap:8px;border:1px solid var(--rule);border-radius:6px;padding:14px;margin-top:6px}
+.reply[hidden]{display:none}
+.reply label{font-family:var(--mono);font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+.reply textarea{font:inherit;font-size:16px;color:var(--ink);background:transparent;border:1px solid var(--rule);border-radius:4px;padding:10px;resize:vertical;min-height:4.5em;width:100%;box-sizing:border-box}
+.reply textarea:focus-visible,.reply button:focus-visible,.desk-opts button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.reply .bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.reply button{font-family:var(--mono);font-size:12px;color:var(--page);background:var(--accent);border:0;border-radius:999px;padding:9px 18px;cursor:pointer}
+.reply button:disabled{opacity:.45;cursor:default}
+.reply .status{font-size:14px;color:var(--muted);font-style:italic}
+.reply ol{list-style:none;padding:0;margin:4px 0 0;display:flex;flex-direction:column;gap:8px;font-size:14px}
+.reply ol li{border-top:1px solid var(--rule);padding-top:8px}
+.reply .when{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.desk-outcome{color:var(--muted);margin-top:2px;font-size:14px}
+.desk-outcome b{font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+ul.ask{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:10px}
+ul.ask li{display:flex;flex-direction:column;gap:6px}
+.react[hidden]{display:none}
+.desk-opts{display:flex;flex-wrap:wrap;gap:6px}
+.desk-opts button{font-family:var(--mono);font-size:11.5px;color:var(--accent);background:transparent;border:1px solid var(--rule);border-radius:999px;padding:6px 12px;cursor:pointer}
+.desk-opts button[aria-pressed="true"]{color:var(--page);background:var(--accent);border-color:var(--accent)}
+.desk-opts button:disabled{opacity:.45;cursor:default}
+</style>
+<section class="reply" id="reply" data-desk hidden aria-label="Reply to the editor">
+  <label for="reply-text">Reply to the editor</label>
+  <textarea id="reply-text" rows="3" placeholder="One line is enough. Tomorrow's run reads it."></textarea>
+  <div class="bar"><button id="reply-send" type="button" disabled>Send</button><span class="status" id="reply-status" role="status"></span></div>
+  <ol id="reply-log" aria-label="Your recent replies"></ol>
+</section>
+<script>
+(async function(){
+  if(!window.claude||!claude.use) return;
+  const meta=n=>(document.querySelector(`meta[name="fold:${n}"]`)||{}).content||'';
+  const edition=meta('edition');
+  const T={"en":{"locale":"en-GB","reply":"Reply to the editor","hint":"One line is enough. Tomorrow’s run reads it.","send":"Send","sending":"Sending…","sent":"Sent. Tomorrow’s run reads it.",
+    "failed":"Not sent. Try again in a moment.","noload":"Earlier replies can’t be loaded right now.","recent":"Your recent replies","handled":"handled","waiting":"waiting for the next run",
+    "editor":"Editor","more":"More like this","less":"Less of this","off":"Something’s off","Yes":"Yes","No":"No"},
+   "de":{"locale":"de-DE","reply":"Antwort an die Redaktion","hint":"Eine Zeile genügt. Der nächste Lauf liest sie.","send":"Senden","sending":"Wird gesendet…","sent":"Gesendet. Der nächste Lauf liest sie.",
+    "failed":"Nicht gesendet. Bitte gleich noch einmal versuchen.","noload":"Frühere Antworten lassen sich gerade nicht laden.","recent":"Letzte Antworten","handled":"erledigt","waiting":"wartet auf den nächsten Lauf",
+    "editor":"Redaktion","more":"Mehr davon","less":"Weniger davon","off":"Da stimmt etwas nicht","Yes":"Ja","No":"Nein"}};
+  const t=T[meta('lang').split(/[-_]/)[0].toLowerCase()]||T.en;      // the paper's language; any other gets English
+  const [db,user]=await Promise.all([claude.use('db'),claude.use('user')]);
+  if(!db||!user||!(await user.isOwner())) return;
+  if(document.readyState==='loading') await new Promise(r=>document.addEventListener('DOMContentLoaded',r,{once:true}));   // the week page renders its questions later
+  const kind=document.getElementById('week')?'week-ahead':'issue';
+  const el=(tag,cls,text)=>{ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; };
+  const within=p=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),10000))]);   // a write that hangs counts as failed
+  const outcome=d=>{ const o=el('div','desk-outcome'); if(d&&d.status==='handled'&&d.outcome) o.append(el('b',null,t.editor+' '),document.createTextNode(d.outcome)); return o; };
+
+  // Reply box: free text for the next run (collection replies).
+  const box=document.getElementById('reply');
+  if(box){
+    const text=document.getElementById('reply-text'), send=document.getElementById('reply-send'),
+          status=document.getElementById('reply-status'), log=document.getElementById('reply-log');
+    box.setAttribute('aria-label',t.reply); box.querySelector('label').textContent=t.reply; text.placeholder=t.hint;
+    send.textContent=t.send; log.setAttribute('aria-label',t.recent);
+    box.hidden=false;
+    const col=db.collection('replies');
+    text.addEventListener('input',()=>{ send.disabled=!text.value.trim(); });
+    send.addEventListener('click',async()=>{
+      const t=text.value.trim(); if(!t) return;
+      send.disabled=true; status.textContent=t.sending;
+      try{
+        await within(col.add({edition, text:t, sent_at:new Date().toISOString(), status:'new'}));
+        text.value=''; status.textContent=t.sent;
+      }catch(e){ status.textContent=t.failed; send.disabled=false; }
+    });
+    const fmt=s=>{ try{return new Date(s).toLocaleDateString(t.locale,{weekday:'short',day:'numeric',month:'short'});}catch(e){return '';} };
+    const timer=setTimeout(()=>{ if(!log.childElementCount) status.textContent=t.noload; },10000);
+    col.orderBy('sent_at','desc').limit(5).onSnapshot(snap=>{
+      if(!snap.metadata.fromCache) clearTimeout(timer);
+      log.replaceChildren(...snap.docs.map(d=>{
+        const r=d.data()||{}, li=el('li');
+        li.append(el('div','when',fmt(r.sent_at)+' · '+(r.status==='handled'?t.handled:t.waiting)), el('div',null,r.text||''), outcome(r));
+        return li;
+      }));
+    },()=>{ clearTimeout(timer); });
+  }
+
+  // One-tap choices bound to one doc: tap a choice to send it, tap it again to take it back, tap another to change it.
+  function choices(host, ref, options, body){
+    const row=el('div','desk-opts');
+    let note=el('div','desk-outcome'), cur=null, busy=false;
+    const btns=options.map(([value,label])=>{
+      const b=el('button',null,label); b.type='button'; b.setAttribute('aria-pressed','false');
+      b.addEventListener('click',async()=>{
+        if(busy) return; busy=true; btns.forEach(x=>x.disabled=true);
+        try{ await within(cur===value?ref.delete():ref.set({...body(value), edition, sent_at:new Date().toISOString(), status:'new'})); }
+        catch(e){ note.textContent=t.failed; }
+        busy=false; btns.forEach(x=>x.disabled=false);
+      });
+      return b;
+    });
+    row.append(...btns); host.append(row,note);
+    ref.onSnapshot(s=>{
+      const d=s.exists?s.data():null;
+      cur=d?(d.answer??d.reaction):null;
+      btns.forEach((b,i)=>b.setAttribute('aria-pressed',String(cur===options[i][0])));
+      const n=outcome(d); note.replaceWith(n); note=n;
+    },()=>{});
+  }
+
+  // Questions in the letter: <ul class="ask"><li data-qid="audio-keep" data-options="Yes|No">…</li></ul> -> answers/<edition>:<qid>
+  document.querySelectorAll('ul.ask li[data-qid]').forEach(li=>{
+    const question=li.textContent.trim(), opts=(li.dataset.options||'Yes|No').split('|').map(s=>s.trim()).filter(Boolean);
+    choices(li, db.collection('answers').doc(`${edition}:${li.dataset.qid}`), opts.map(o=>[o,li.dataset.options?o:t[o]]),
+      a=>({qid:li.dataset.qid, question, answer:a, options:opts}));
+  });
+
+  // Reactions under My read (site.py puts one bar on every story page) -> reactions/<edition>:<page>
+  document.querySelectorAll('.react[data-page]').forEach(bar=>{
+    const page=bar.closest('section'), txt=s=>(((page&&page.querySelector(s))||{}).textContent||'').trim();
+    choices(bar, db.collection('reactions').doc(`${edition}:${bar.dataset.page}`),
+      [['more',t.more],['less',t.less],['off',t.off]],
+      r=>({page:bar.dataset.page, headline:txt('h2'), kicker:txt('.kicker'), reaction:r}));
+    bar.hidden=false;
+  });
+
+  // Reading telemetry (reader.md telemetry: on): one coarse doc per edition, reading/<edition>, written while the page
+  // is visible at most every 30 s, and once as it is hidden. It holds first and last open, the number of opens, which
+  // pages were seen, whether the back page was reached, and whether the audio was started or finished and its
+  // furthest second. Nothing else: no time per page, no scroll positions, no device.
+  if(meta('telemetry')!=='on') return;        // fail closed: no meta, no telemetry
+  const ref=db.collection('reading').doc(edition);
+  let snap; try{ snap=await ref.get(); }catch(e){ return; }      // unread, a write would overwrite the counts
+  const old=(snap&&snap.exists&&snap.data())||{}, now=new Date().toISOString();
+  const seen=new Set(old.pages_seen||[]), audio={started:false, finished:false, seconds:0, ...(old.audio||{})};
+  let back=!!old.reached_back_page, dirty=true, last=0;
+  const flush=async()=>{
+    if(!dirty) return; dirty=false; last=Date.now();
+    try{ await ref.set({edition, kind, opened_at:old.opened_at||now, last_open:now, opens:(old.opens||0)+1,
+      pages_seen:[...seen], reached_back_page:back, audio:{...audio}, updated_at:new Date().toISOString()}); }catch(e){ dirty=true; }
+  };
+  const mark=()=>{ dirty=true; if(!document.hidden&&Date.now()-last>=30000) flush(); };
+  const pages=[...document.querySelectorAll('main.book > section.page')];
+  const watch=pages.length?pages:[document.getElementById('reply')].filter(Boolean);
+  const io=new IntersectionObserver(es=>es.forEach(e=>{
+    if(!e.isIntersecting||document.hidden) return;
+    if(pages.length) seen.add(e.target.id);
+    if(e.target===watch[watch.length-1]) back=true;
+    mark();
+  }),{threshold:.6});
+  watch.forEach(p=>io.observe(p));
+  const a=document.querySelector('#listen audio');
+  if(a){
+    a.addEventListener('play',()=>{ audio.started=true; mark(); });
+    a.addEventListener('ended',()=>{ audio.finished=true; mark(); });
+    a.addEventListener('timeupdate',()=>{ const s=Math.floor(a.currentTime); if(s>audio.seconds){ audio.seconds=s; dirty=true; } });
+  }
+  setInterval(()=>{ if(!document.hidden&&Date.now()-last>=30000) flush(); },30000);
+  document.addEventListener('visibilitychange',()=>{ if(document.hidden) flush(); });
+  setTimeout(()=>{ if(!document.hidden) flush(); },2000);   // after the first page has been seen
+})();
+</script>
+<!-- REPLY:end -->
+    <div class="kicker" style="margin-top:12px">Theses</div>
+    <ul class="theses">
+      <li><span class="tn">Two large insurers report AI claims savings this year</span><span class="tp">40% ↑</span>
+        <span class="tw">One line why it moved.</span></li>
+      <li class="still">Unchanged: The supervisor requires an AI model inventory 50%</li>
+      <li class="record">Track record: one line from graph.py score, once anything has resolved or been confirmed.</li>
+    </ul>
+    <div class="kicker" style="margin-top:12px">Sources</div>
+    <ul class="src">
+      <li><a href="#" target="_blank" rel="noopener">Every source the issue used, as a link</a></li>
+    </ul>
+    <div class="folio"><span>Next issue: tomorrow</span><span>4</span></div>
+  </section>
+  <!-- Sample pages end. -->
+</main>
+
+<nav class="nav" aria-label="Pages">
+  <button id="prev" type="button">← Back</button>
+  <span id="where">Cover</span>
+  <button id="next" type="button">Turn →</button>
+</nav>
+
+<script>
+(function(){
+  const book=document.getElementById('book'), pages=[...book.children];
+  const prev=document.getElementById('prev'), next=document.getElementById('next'), where=document.getElementById('where');
+  const T={"en":{"pages":"Pages","back":"← Back","turn":"Turn →","cover":"Cover","page":"Page {i} of {n}"},
+           "de":{"pages":"Seiten","back":"← Zurück","turn":"Weiter →","cover":"Titel","page":"Seite {i} von {n}"}};
+  const t=T[((document.querySelector('meta[name="fold:lang"]')||{}).content||'').split(/[-_]/)[0].toLowerCase()]||T.en;
+  prev.textContent=t.back; next.textContent=t.turn; prev.parentNode.setAttribute('aria-label',t.pages);
+  const perView=()=>window.matchMedia('(min-width:720px)').matches?2:1;
+  const pageW=()=>book.clientWidth/perView();
+  const idx=()=>Math.round(book.scrollLeft/pageW());
+  function update(){
+    const i=idx(), n=perView(), last=pages.length-n;
+    prev.disabled=i<=0; next.disabled=i>=last;
+    where.textContent = n===2 ? (i===0?t.cover+' · 1':`${i} – ${Math.min(i+1,pages.length-1)}`) : (i===0?t.cover:t.page.replace('{i}',i).replace('{n}',pages.length-1));
+  }
+  function go(i){ book.scrollTo({left:i*pageW(),behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'}); }
+  prev.addEventListener('click',()=>go(Math.max(0,idx()-perView())));
+  next.addEventListener('click',()=>go(Math.min(pages.length-perView(),idx()+perView())));
+  book.addEventListener('scroll',()=>requestAnimationFrame(update),{passive:true});
+  window.addEventListener('resize',update);
+  document.querySelectorAll('.toc a').forEach(a=>a.addEventListener('click',e=>{
+    e.preventDefault(); const i=pages.indexOf(document.querySelector(a.getAttribute('href')));
+    go(perView()===2? i-(i%2) : i);
+  }));
+  document.addEventListener('keydown',e=>{ if(e.target.closest&&e.target.closest('input,textarea')) return;   // the slider and the reply box keep their arrows
+    if(e.key==='ArrowRight')next.click(); if(e.key==='ArrowLeft')prev.click(); });
+  update();
+})();
+</script>

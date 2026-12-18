@@ -11,6 +11,8 @@ A personal newspaper that Claude writes overnight for one reader. Every morning 
 
 **To start:** point Claude Code at this repository and say "Set up my Morning Fold." ([Getting started](#getting-started))
 
+**See it:** [rahimi.github.io/morning-fold](https://rahimi.github.io/morning-fold/), the project site, with a demo issue to page through and the widget.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/img/issue-phone-dark.png">
@@ -45,14 +47,13 @@ A widget on your iPhone or iPad Home Screen shows today's edition: the headlines
 How you get it: while `reader.md`'s `widget` setting is `ask` (the default), the letter asks once a week: Yes, No or Later. After a Yes (or with `widget: on`) the next edition creates it and tells you how to put it on your Home Screen; `widget: off` means none. It needs iOS 26.4 or later and the newest Claude app, signed in to the same account. It comes with 0.5.0, now a release candidate (see [Updates](#updates-and-release-candidates)).
 
 <p align="center">
-  <img src="docs/img/widget-small.png" alt="Widget, small" width="81">
-  <img src="docs/img/widget-medium.png" alt="Widget, medium" width="171">
-  <img src="docs/img/widget-large.png" alt="Widget, large" width="171">
-  <img src="docs/img/widget-extra-large.png" alt="Widget, extra large" width="171">
-  <img src="docs/img/widget-ipad-extra-large.png" alt="Widget, iPad extra large" width="371">
+  <img src="docs/img/widget-small.png" alt="The widget, small: Friday's first story, Halcyon's claims bot goes live" width="162">
+  <img src="docs/img/widget-medium.png" alt="The widget, medium: the date and the first two stories" width="342">
+  <img src="docs/img/widget-large.png" alt="The widget, large: the lead story above a fold, then the other pages: a story, Listen, dates due" width="342">
+  <img src="docs/img/widget-week.png" alt="The widget, large, on Sunday: the week ahead, led by its next date" width="342">
 </p>
 
-<sub>The widget's sizes as the Claude app previews them: small, medium, large, extra large (iOS 27 or later) and iPad extra large. The preview hides the words and numbers.</sub>
+<sub>Small, medium and large on a weekday, and large on Sunday: drawn by <code>site/widget/widget.js</code> from its fictional sample, as on the <a href="https://rahimi.github.io/morning-fold/#widget">project site</a>. On a phone it uses the system's fonts.</sub>
 
 ## The week
 
