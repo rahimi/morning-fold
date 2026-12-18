@@ -23,7 +23,7 @@ A merged change reaches no paper until the maintainer tags a release; how that w
 
 ## The README's pictures and the site
 
-`docs/img/` holds the README's pictures; `docs/` is also the project site (GitHub Pages, published from `main` `/docs`): `docs/index.html` with its live demo in `docs/demo/` and its film `docs/demo.mp4`. All of it comes from the fictional example instance. After a change to a template, the widget or the site's page, rebuild and commit the result:
+`docs/img/` holds the README's pictures; `docs/` is also the project site (GitHub Pages, published from `main` `/docs`): `docs/index.html` with its live demo in `docs/demo/` and its film `docs/demo.mp4`; `docs/brand/social-preview.png` is the repository's social preview (GitHub takes it only by hand, in Settings). All of it comes from the fictional example instance. After a change to a template, the widget or the site's page, rebuild and commit the result:
 
 ```bash
 pip install playwright pillow && python3 -m playwright install chromium    # dev only, not in requirements.txt
@@ -31,7 +31,7 @@ python3 tools/face.py                     # --chromium PATH to use a Chromium yo
 python3 tools/face.py --film              # also the film and its poster (needs ffmpeg), after a change to the page's night or the demo
 ```
 
-A rerun without changes writes the same files (render online: the pages load their fonts from Google Fonts); the film may come out a pixel different, so record it only when it changed. Written by hand: `docs/index.html`, `docs/brand/` and the weekly-cycle diagram `docs/img/week.svg`. Text on the site follows the rules of the README: every claim must be true of the current release.
+A rerun without changes writes the same files (render online: the pages load their fonts from Google Fonts); the film may come out a pixel different, so record it only when it changed. Written by hand: `docs/index.html`, the logos in `docs/brand/` and the weekly-cycle diagram `docs/img/week.svg`. Text on the site follows the rules of the README: every claim must be true of the current release.
 
 ## Engine problems from a reader's run
 

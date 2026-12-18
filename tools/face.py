@@ -11,12 +11,14 @@ Renders, with examples/instance as the instance and nothing else, in the engine'
   docs/img/widget-<size>.png               the Home Screen widget in its sizes, from site/widget/preview.json
   docs/demo/issue.html, docs/demo/week.html   the site's live demo: the issue and week-ahead pages as site.py builds them
   docs/site/page-<n>-<scheme>.webp, week-<scheme>.webp   the demo's pages for the site's phone and week pictures
+  docs/brand/social-preview.png            the repository's social preview (1280 x 640): the stacked logo and the demo's cover
+                                           (GitHub takes it only by hand: Settings, Social preview)
   docs/widget/widget.js, and site/widget/data.sample.json into docs/index.html's widget-data block: the site draws the
                                            widget with the engine's own code and sample
   docs/demo.mp4, docs/site/poster.jpg      the site's silent film, recorded frame by frame from docs/index.html#film-record
                                            only with --film (needs ffmpeg): one frame in a few runs comes out a pixel
                                            different, so record it again only when the page's night or the demo changed
-docs/index.html (the site), docs/brand/ and docs/img/week.svg are written by hand and not touched here. Run it again
+docs/index.html (the site), the logos in docs/brand/ and docs/img/week.svg are written by hand and not touched here. Run it again
 after a template change; without one the files come out the same (fonts load from Google Fonts, so render online).
 """
 import argparse, base64, io, json, os, re, shutil, subprocess, sys, tempfile
@@ -116,6 +118,36 @@ def site_pictures(browser):
         page.close()
 
 
+SOCIAL = """<!doctype html><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,350;1,9..144,300&display=swap">
+<style>
+body{margin:0;width:1280px;height:640px;overflow:hidden;position:relative;display:flex;align-items:center;gap:72px;padding:0 104px;
+  box-sizing:border-box;background:linear-gradient(170deg,#0e1a3f 0%,#22386f 52%,#b85a4a 90%,#f0a86a 100%);color:#fbf7ee}
+.sun{position:absolute;right:-90px;bottom:-150px;width:420px;height:420px;border-radius:50%;
+  background:radial-gradient(circle at 50% 40%,#fff2d6,#ffc98a 45%,#f08a4c)}
+.words{flex:1}.words img{height:210px;display:block}
+p{font:350 46px/1.12 Fraunces,Georgia,serif;margin:40px 0 0}em{font-style:italic;font-weight:300}
+.phone{position:relative;width:292px;border-radius:44px;padding:11px;background:#14161c;box-shadow:0 30px 60px -20px rgba(0,0,0,.6)}
+.phone img{width:100%;display:block;border-radius:34px}
+</style><div class="sun"></div>
+<div class="words"><img src="LOGO" alt=""><p>Written overnight<br><em>for one reader.</em></p></div>
+<div class="phone"><img src="COVER" alt=""></div>"""
+
+
+def social_preview(browser, tmp):
+    html = Path(tmp) / "social.html"
+    html.write_text(SOCIAL.replace("LOGO", (DOCS / "brand" / "lockup-stacked-dark.svg").as_uri())
+                    .replace("COVER", (DOCS / "site" / "page-0-light.webp").as_uri()))
+    page = browser.new_page(viewport={"width": 1280, "height": 640})
+    page.goto(html.as_uri(), wait_until="networkidle")
+    page.evaluate("document.fonts.ready")
+    from PIL import Image
+    out = io.BytesIO()
+    Image.open(io.BytesIO(shot(page))).convert("RGB").save(out, "PNG", optimize=True)
+    write(DOCS / "brand" / "social-preview.png", out.getvalue())
+    page.close()
+
+
 def film(browser, tmp):
     """docs/demo.mp4: the page's own film mode (window.seek(t) draws second t), one frame at a time, no audio track."""
     ffmpeg = shutil.which("ffmpeg") or sys.exit("the film needs ffmpeg")
@@ -155,6 +187,7 @@ def main():
             browser = p.chromium.launch(executable_path=a.chromium)
             readme_pictures(browser)
             site_pictures(browser)
+            social_preview(browser, tmp)
             browser.close()
             if a.film:
                 film(p.chromium.launch(executable_path=a.chromium), tmp)
