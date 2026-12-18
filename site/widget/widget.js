@@ -8,6 +8,7 @@ const F16 = (...steps) => steps.map(([k, ...n]) => [k, ...n.map(v => v / 16)]);
 const MARK_F = F16(["M", 4, 14], ["L", 4, 5.6], ["C", 4, 2.7, 5.8, 1, 8.6, 1], ["L", 10, 1], ["L", 10, 2.2], ["L", 8.8, 2.2], ["C", 7.7, 2.2, 7, 3.2, 7, 5.6], ["L", 7, 14], ["Z"],
   ["M", 2, 6], ["L", 9, 6], ["L", 9, 7], ["L", 2, 7], ["Z"], ["M", 2, 13], ["L", 9, 13], ["L", 9, 14], ["L", 2, 14], ["Z"]);
 const MARK_SUN = [["M", 13.4 / 16, 3.6 / 16], ["A", 11 / 16, 3.6 / 16, 2.4 / 16, 0, 360], ["Z"]];
+const mark = size => ZStack({ width: size, height: size, label: "The Morning Fold" }, Path({ d: MARK_F, fill: C.ink }), Path({ d: MARK_SUN, fill: C.sun }));
 const LABELS = { listen: "Listen", brief: "In brief", story: "Story", forecast: "Forecast", today: "Today",
   from: "From", week: "Week ahead", empty: "Next issue in the morning" };
 const TITLE = "The Morning Fold";
@@ -62,8 +63,7 @@ widget = {
     const base = { containerBackground: { linear: [C.page, C.page] }, tint: C.accent, color: C.ink, lineGap: 2, padding: 4, ...FULL, spacing: 0, align: "leading" };
     const empty = !is || (!is.week && !is.stories.length) || (is.week && !is.dates.length && !is.theses.length && !is.audio);
     if (empty) { const big = f === "large" || f === "extraLarge" || f === "extraWide";
-      const size = f === "extraLarge" ? 220 : big ? 120 : f === "medium" ? 72 : 28;
-      const paper = ZStack({ width: size, height: size, label: "The Morning Fold" }, Path({ d: MARK_F, fill: C.ink }), Path({ d: MARK_SUN, fill: C.sun }));
+      const paper = mark(f === "extraLarge" ? 220 : big ? 120 : f === "medium" ? 72 : 28);
       const side = f === "medium" || f === "extraWide", words = VStack({ align: "leading", spacing: 8, ...FULL, frameAlign: "topLeading" }, f === "small" ? paper : serif(title, big ? 20 : 15, "bold", { lineLimit: 2, ...LEFT }),
         side || f === "small" ? null : paper, Spacer(), serif(L.empty, big ? 28 : f === "small" ? 15 : 20, "semibold", { lineLimit: 4, ...LEFT }));
       return side ? HStack({ ...base, spacing: 16, align: "center" }, words, paper) : VStack(base, words); }
@@ -80,7 +80,7 @@ widget = {
       ...is.theses.map(x => ({ kind: "thesis", tab: String(Math.round(x.p * 100)), label: L.forecast, text: x.short, url: x.url, history: x.history }))];
     // The motif: each row is a page of the edition, its number on a tab; the lead's tab is filled in the paper's accent.
     const plate = x => mono(x.tab, 15, { weight: "bold", color: x.lead ? C.page : x.kind === "date" || x.kind === "listen" ? C.accent : C.ink, background: x.lead ? C.accent : well, cornerRadius: 8, width: 32, height: 32, textAlign: "center", monospacedDigit: true });
-    const heading = s => Header({ height: 32 }, link(home, mono(s + " ›", 13, { weight: "semibold", color: old ? C.accent : C.ink, minScale: 0.8, height: 32, ...LEFT })));
+    const heading = s => Header({ height: 32 }, link(home, HStack({ spacing: 6 }, mark(14), mono(s + " ›", 13, { weight: "semibold", color: old ? C.accent : C.ink, minScale: 0.8, height: 32, ...LEFT }))));
     const stamp = (old ? L.from + " " : "") + (old ? short({ date: is.date }) : when);
     if (f === "small") { const h = H - 68;
       return VStack(headed, List({ id: "pages", spacing: 0 }, heading(sayDay(day, locale, { weekday: "short" })),
