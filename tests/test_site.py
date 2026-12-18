@@ -186,5 +186,41 @@ class Week(unittest.TestCase):
         run("site.py", "template", "week", "--json", src, "--date", "2026-03-01", "--out", out, home=home, check=True)
         self.assertTrue(any("at most 3" in p for p in check_issue.check_week(open(out, encoding="utf-8").read())[0]))
 
+
+class DefaultLook(unittest.TestCase):
+    """The default (mf) look: text tokens keep WCAG AA 4.5:1 on page and paper, light and dark; the widget's
+    defaults are the issue template's colours."""
+    TEXT = ("ink", "muted", "accent", "ok", "no", "results", "conference", "deadline", "other", "up", "down")
+
+    @staticmethod
+    def ratio(a, b):
+        lum = lambda h: sum(w * ((c / 12.92) if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4)
+                            for w, c in zip((0.2126, 0.7152, 0.0722), (int(h[i:i + 2], 16) / 255 for i in (1, 3, 5))))
+        hi, lo = sorted((lum(a), lum(b)), reverse=True)
+        return (hi + 0.05) / (lo + 0.05)
+
+    @staticmethod
+    def tokens(name):
+        css = open(os.path.join(ENGINE, "site", name), encoding="utf-8").read()
+        block = lambda rx: dict(re.findall(r"--([a-z]+):(#[0-9a-f]{6})", re.search(rx, css, re.S).group(1)))
+        return {"light": block(r":root\{(.*?)\}"), "dark": block(r':root\[data-theme="dark"\]\{(.*?)\}')}
+
+    def test_contrast(self):
+        for name in ("issue_template.html", "week_template.html"):
+            for mode, t in self.tokens(name).items():
+                for fg in (k for k in self.TEXT if k in t):
+                    for bg in ("page", "paper"):
+                        with self.subTest(name=name, mode=mode, fg=fg, bg=bg):
+                            self.assertGreaterEqual(self.ratio(t[fg], t[bg]), 4.5)
+                self.assertGreaterEqual(self.ratio(t["page"], t["accent"]), 4.5)   # button text on the accent
+
+    def test_widget_defaults_match_the_issue(self):
+        js = open(os.path.join(ENGINE, "site", "widget", "widget.js"), encoding="utf-8").read()
+        default = re.search(r"const DEFAULT = (\{.*?\});", js, re.S).group(1)
+        issue = self.tokens("issue_template.html")
+        for tok, light, dark in re.findall(r'(\w+): \{ light: "(#\w+)", dark: "(#\w+)" \}', default):
+            self.assertEqual((light.lower(), dark.lower()), (issue["light"][tok], issue["dark"][tok]), tok)
+
+
 if __name__ == "__main__":
     unittest.main()
