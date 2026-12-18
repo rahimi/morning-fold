@@ -26,6 +26,7 @@ const dayOf = (when, zone) => {
 const sayDay = (day, locale, options = { weekday: "short", month: "short", day: "numeric" }) => formatOf(locale, { ...options, timeZone: "UTC" }).format(new Date(day * DAY));
 const midnights = (now, n = 3) => Array.from({ length: n }, (_, i) => { const d = new Date(now); return { at: new Date(d.getFullYear(), d.getMonth(), d.getDate() + i + 1).getTime() + 1000, state: {} }; });
 const safe = u => (typeof u === "string" && /^https:\/\/claude\.ai\//.test(u) ? u : "");
+const link = (u, node) => (u ? Link(u, node) : node);   // no Link without an address
 const str = (v, n) => (typeof v === "string" ? v.trim().slice(0, n) : "");
 
 widget = {
@@ -41,7 +42,7 @@ widget = {
     ctx.state.issue = { date: d.date, week, url, title: str(d.title, 40) || TITLE, lang: str(d.lang, 12), labels, colors, audio: safe(d.audio),
       stories: week ? [] : arr(d.stories, 8).filter(s => str(s.short, 60)).map((s, i) => ({ page: +s.page || i + 1, kicker: str(s.kicker, 60), short: str(s.short, 60), headline: str(s.headline, 200) || str(s.short, 60), url: safe(s.url) || url })),
       brief: week ? [] : arr(d.brief, 12).filter(s => str(s.short, 60)).map(s => ({ short: str(s.short, 60), url: safe(s.url) || url })),
-      dates: arr(d.dates, 12).filter(x => str(x.title, 40) && !isNaN(dayOf(x.date, "UTC"))).map(x => ({ date: x.date, title: str(x.title, 40), url: safe(x.url) || url })),
+      dates: arr(d.dates, 12).filter(x => str(x.title, 40) && !isNaN(dayOf(x.date, "UTC"))).map(x => ({ date: x.date, end: str(x.end, 10), title: str(x.title, 40), url: safe(x.url) || url })),
       theses: arr(d.theses, 12).filter(x => str(x.short, 40) && typeof x.p === "number").map(x => ({ short: str(x.short, 40), p: Math.min(1, Math.max(0, x.p)), url: safe(x.url) || url,
         history: (Array.isArray(x.history) ? x.history : []).filter(v => typeof v === "number").slice(-12).map(v => Math.min(1, Math.max(0, v))) })) };
   },
@@ -64,25 +65,25 @@ widget = {
     const home = is.week ? is.url : is.url && is.url.replace(/#.*$/, "") + "#p0", headed = { ...base, padding: { horizontal: 4, bottom: 4 } };
     const short = x => sayDay(dayOf(x.date, "UTC"), locale, { month: "short", day: "numeric" });
     // Rows: stories, the listen row, dates due, in brief, then forecasts when the paper sends them.
-    const due = is.dates.map(x => ({ ...x, n: dayOf(x.date, "UTC") - today })).filter(x => x.n >= 0 && x.n <= 21);
+    const due = is.dates.map(x => ({ ...x, n: dayOf(x.date, "UTC") - today })).filter(x => (x.n >= 0 || dayOf(x.end, "UTC") >= today) && x.n <= 20);   // a running event stays until its end
     const all = [
       ...is.stories.map((s, i) => ({ kind: "story", tab: String(s.page), label: L.story + " " + s.page, text: s.short, url: s.url, lead: i === 0 })),
       ...(is.audio ? [{ kind: "listen", tab: "▶", label: L.listen, text: L.listen, url: is.audio }] : []),
-      ...due.map(x => ({ kind: "date", tab: String(new Date(dayOf(x.date, "UTC") * DAY).getUTCDate()), label: x.n === 0 ? L.today : short(x), text: (x.n === 0 ? L.today : short(x)) + ": " + x.title, short: x.title, date: x.date, url: x.url })),
+      ...due.map(x => ({ kind: "date", tab: String(new Date(dayOf(x.date, "UTC") * DAY).getUTCDate()), label: x.n <= 0 ? L.today : short(x), text: (x.n <= 0 ? L.today : short(x)) + ": " + x.title, short: x.title, date: x.date, url: x.url })),
       ...is.brief.map(s => ({ kind: "brief", tab: "·", label: L.brief, text: s.short, url: s.url })),
       ...is.theses.map(x => ({ kind: "thesis", tab: String(Math.round(x.p * 100)), label: L.forecast, text: x.short, url: x.url, history: x.history }))];
     // The motif: each row is a page of the edition, its number on a tab; the lead's tab is filled in the paper's accent.
     const plate = x => mono(x.tab, 15, { weight: "bold", color: x.lead ? C.page : x.kind === "date" || x.kind === "listen" ? C.accent : C.ink, background: x.lead ? C.accent : well, cornerRadius: 8, width: 32, height: 32, textAlign: "center", monospacedDigit: true });
-    const heading = s => Header({ height: 32 }, Link(home, mono(s + " ›", 13, { weight: "semibold", color: old ? C.accent : C.ink, minScale: 0.8, height: 32, ...LEFT })));
+    const heading = s => Header({ height: 32 }, link(home, mono(s + " ›", 13, { weight: "semibold", color: old ? C.accent : C.ink, minScale: 0.8, height: 32, ...LEFT })));
     const stamp = (old ? L.from + " " : "") + (old ? short({ date: is.date }) : when);
     if (f === "small") { const h = H - 68;
       return VStack(headed, List({ id: "pages", spacing: 0 }, heading(sayDay(day, locale, { weekday: "short" })),
         all.map(x => VStack({ align: "leading", spacing: 4, height: h, maxWidth: "infinity", frameAlign: "topLeading" },
-          HStack({ spacing: 8 }, Link(x.url, plate(x)), mono(old ? short({ date: is.date }) : x.label, 13, { color: old ? C.accent : C.muted, minScale: 0.7, maxWidth: "infinity", frameAlign: "leading" })),
+          HStack({ spacing: 8 }, link(x.url, plate(x)), mono(old ? short({ date: is.date }) : x.label, 13, { color: old ? C.accent : C.muted, minScale: 0.7, maxWidth: "infinity", frameAlign: "leading" })),
           Spacer({ minLength: 0 }), serif(x.short || x.text, 13, "semibold", { lineLimit: 3, ...LEFT }))))); }
     const spark = (x, w) => x.history && x.history.length > 1
       ? Chart({ type: "line", data: [...x.history], color: C.accent, xAxis: false, yAxis: false, domain: [0, 1], lineWidth: 2, mark: { at: -1, dot: 6 }, width: w, height: 26, label: is.lang === "de" ? "Prognoseverlauf" : "Forecast history" }) : null;
-    const row = (x, h, lines, wide) => Link(x.url, HStack({ spacing: 12, height: h, maxWidth: "infinity" }, plate(x),
+    const row = (x, h, lines, wide) => link(x.url, HStack({ spacing: 12, height: h, maxWidth: "infinity" }, plate(x),
       serif(x.text, wide && x.kind === "thesis" ? 13 : 15, x.kind === "story" ? "semibold" : "regular", { lineLimit: lines, ...LEFT }),
       wide && x.kind === "thesis" ? spark(x, 56) : null));
     if (f === "medium") { const h = (H - 68) / 2;
@@ -94,7 +95,7 @@ widget = {
       : { kicker: title, short: L.week, headline: "", url: home }, rest = all.filter(x => !x.lead && x !== next);
     const avail = wide ? room - 32 : room - 50 - (xl ? 190 : 70), n = Math.max(1, Math.min(rest.length, Math.floor(avail / 48))), h = Math.min(56, avail / n);
     const leadH = wide ? room : rest.length ? room - 50 - n * h : room, big = wide || leadH >= 110;
-    const leadBlock = Link(lead.url, VStack({ align: "leading", spacing: 4, maxWidth: "infinity", height: leadH, frameAlign: "topLeading" },
+    const leadBlock = link(lead.url, VStack({ align: "leading", spacing: 4, maxWidth: "infinity", height: leadH, frameAlign: "topLeading" },
       mono(lead.kicker, 15, { weight: "semibold", color: C.accent, minScale: 0.7, ...LEFT }),
       serif(lead.short, wide ? 28 : big ? 20 : 17, "bold", { lineLimit: 3, ...LEFT, accentable: true }),
       big && lead.headline ? serif(lead.headline, wide ? 20 : 15, "regular", { color: C.muted, lineLimit: 6, ...LEFT, padding: { top: 6 } }) : null, Spacer({ minLength: 0 })));

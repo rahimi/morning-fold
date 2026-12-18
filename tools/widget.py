@@ -13,7 +13,7 @@
       30, are left out and listed under `warnings`. Prints {"out", "stories", "brief", "dates", "theses", "warnings"}.
 
 Page anchors follow the template's order: the cover p0, stories p1..pN, In brief p(N+1) when there is any, then
-the back page. A story or In brief item with its own `page` (3 or "p3", written when extra pages shift the ids) keeps
+the back page. `back_page` in the issue record, and a story or In brief item with its own `page` (3 or "p3", written when extra pages shift the ids) keeps
 it; the back page is then the page after the highest one.
 """
 import argparse
@@ -84,21 +84,30 @@ def build(date, week=False, audio=False, empty=False):
                            for k, s in enumerate(iss.get("stories") or [])]
         briefs = [(b["short"].strip(), page(b, n + 1)) for b in iss.get("in_brief") or []]
         data["brief"] = [{"short": t, "url": f"{url}#p{pg}"} for t, pg in briefs]
-        back = f"{url}#p{max([n + bool(briefs)] + [x['page'] for x in data['stories']] + [pg for _, pg in briefs]) + 1}"
+        last = max([n + bool(briefs)] + [x["page"] for x in data["stories"]] + [pg for _, pg in briefs])
+        back = f"{url}#p{page({'page': iss.get('back_page')}, last + 1)}"
         moved = any(t.get("moved") for t in iss.get("theses") or [])
     nodes, _ = graph.load()
-    end = (datetime.date.fromisoformat(date) + datetime.timedelta(days=21)).isoformat()
+    end = (datetime.date.fromisoformat(date) + datetime.timedelta(days=20)).isoformat()    # 21 days, today included
+    day = lambda v: str(v or "")[:10] if re.match(r"\d{4}-\d{2}-\d{2}(T|$)", str(v or "")) else ""
     dates = []
-    for e in nodes.values():
+    for e in (e for e in nodes.values() if e["type"] == "Event"):
         p = e.get("props", {})
-        d = p.get("date") or ""
-        if e["type"] != "Event" or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d) or not date <= d <= end:
+        d, until = day(p.get("date")), day(p.get("end_date"))
+        try:
+            d and datetime.date.fromisoformat(d) and (not until or datetime.date.fromisoformat(until))
+            if not d and not re.fullmatch(r"\d{4}(-\d{2})?", str(p.get("date") or "0000")):
+                raise ValueError
+        except ValueError:
+            warnings.append(f"event {e['id']}: date {p.get('date')!r} / end_date {p.get('end_date')!r} is no day; left out")
+            continue
+        if not d or not (date <= d <= end or d < date <= until):       # month-only dates are no day to show
             continue
         title = next((t.strip() for t in (p.get("short"), e["name"]) if t and len(t.strip()) <= LIMITS["date"]), None)
         if not title:
             warnings.append(f"event {e['id']} ({d}): no name or props.short of at most {LIMITS['date']} characters; left out")
             continue
-        dates.append({"date": d, "title": title, "url": url if week else url + "#p0"})
+        dates.append({"date": max(d, date), "title": title, "url": url if week else url + "#p0", **({"end": until} if until else {})})
     data["dates"] = sorted(dates, key=lambda x: (x["date"], x["title"]))[:12]
     if week or moved:
         theses = []
