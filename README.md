@@ -9,6 +9,8 @@
 
 A personal newspaper that Claude writes overnight for one reader. Every morning it reads your sources, keeps what it learns in a memory where every fact carries a verbatim quote, and publishes an issue you swipe through on your phone.
 
+**To start:** point Claude Code at this repository and say "Set up my Morning Fold." ([Getting started](#getting-started))
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/img/issue-phone-dark.png">
