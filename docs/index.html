@@ -15,7 +15,7 @@
 :root{
   --paper:#f6f1e8; --page:#fcfaf5; --ink:#1a2130; --muted:#5d6678; --rule:#ddd5c6;
   --accent:#2b4c8c; --sun:#d8662f; --sun-soft:#f0a86a; --onsun:#1a1208;
-  --sheet:#fbf8f1; --sheet-ink:#1a2130; --sheet-back:#e6dccb;
+  --sheet:#fbf8f1; --sheet-ink:#1a2130;
   --n-source:#8d96a8; --n-article:#5d6678; --n-company:#177a86; --n-person:#b4691d; --n-reg:#7a4aa6; --n-event:#b13f5e; --n-thesis:#2b4c8c;
   --shadow:rgba(20,24,40,.18);
   --display:"Fraunces","Iowan Old Style","Palatino Linotype",Georgia,serif;
@@ -27,13 +27,13 @@
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --paper:#0f1527; --page:#151c31; --ink:#e4e8ef; --muted:#9aa4b8; --rule:#283149;
   --accent:#8fb0ec; --sun:#f0a86a; --sun-soft:#f0a86a; --onsun:#1a1208;
-  --sheet:#1b2132; --sheet-ink:#e4e8ef; --sheet-back:#2a3146;
+  --sheet:#1b2132; --sheet-ink:#e4e8ef;
   --n-source:#6f788b; --n-article:#98a2b5; --n-company:#4fc0cf; --n-person:#e0954a; --n-reg:#b88ee0; --n-event:#e8708f; --n-thesis:#8fb0ec;
   --shadow:rgba(0,0,0,.45); color-scheme:dark;}}
 :root[data-theme="dark"]{
   --paper:#0f1527; --page:#151c31; --ink:#e4e8ef; --muted:#9aa4b8; --rule:#283149;
   --accent:#8fb0ec; --sun:#f0a86a; --sun-soft:#f0a86a; --onsun:#1a1208;
-  --sheet:#1b2132; --sheet-ink:#e4e8ef; --sheet-back:#2a3146;
+  --sheet:#1b2132; --sheet-ink:#e4e8ef;
   --n-source:#6f788b; --n-article:#98a2b5; --n-company:#4fc0cf; --n-person:#e0954a; --n-reg:#b88ee0; --n-event:#e8708f; --n-thesis:#8fb0ec;
   --shadow:rgba(0,0,0,.45); color-scheme:dark;}
 
@@ -74,7 +74,7 @@ a{color:var(--accent)}
 @media (max-width:760px){.bar nav a.opt{display:none}}
 
 /* ============ the night: one scroll from dark to the unfolded paper ============ */
-#night{position:relative;height:820vh}
+#night{position:relative;height:440vh}
 .stage{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;color:#f3efe6;--hz:86%}
 .sky{position:absolute;inset:0;background:linear-gradient(180deg,var(--c1,#0b1430) 0%,var(--c2,#15224a) 55%,var(--c3,#1d2d5e) var(--hz))}
 .stars{position:absolute;inset:0 0 calc(100% - var(--hz)) 0;width:100%;height:var(--hz);opacity:var(--stars,1)}
@@ -90,10 +90,11 @@ a{color:var(--accent)}
 .world{position:absolute;left:40%;right:2.5%;top:8.5%;bottom:calc(100% - var(--hz))}
 .world svg.g{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .g text{font-family:var(--serif);fill:#e9ecf3}
-.g .src text{font-size:13px;fill:#c9d0de;font-style:italic}
-.g .lbl{font-size:13.5px}
-.g .rel{font-size:13px;font-style:italic;fill:#aab3c6}
-.g .pct{font:600 12px var(--mono);fill:#0b1430}
+/* --px: CSS pixels per graph unit (set by build()), so no label renders below 12.4 px however small the graph is drawn */
+.g .src text{font-size:max(13px,calc(12.4px * var(--px,0)));fill:#c9d0de;font-style:italic}
+.g .lbl{font-size:max(13.5px,calc(12.4px * var(--px,0)))}
+.g .rel{font-size:max(13px,calc(12.4px * var(--px,0)));font-style:italic;fill:#aab3c6}
+.g .pct{font:600 max(12px,calc(12.4px * var(--px,0))) var(--mono);fill:#0b1430}
 .g line{stroke:#9fb0cf;stroke-width:1.1;stroke-opacity:.55}
 .g .from{stroke-dasharray:2 4;stroke-opacity:.35}
 .legend{position:absolute;left:max(16px,5vw);bottom:calc(100% - var(--hz) + 20px);width:min(35vw,470px);display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12.5px;color:#c9d0de;opacity:var(--lg,0)}
@@ -123,10 +124,12 @@ a{color:var(--accent)}
   transform:translateY(calc(var(--hh) * .5 * (1 - var(--u)))) rotateX(calc(16deg * (1 - var(--u)))) scale(calc(.94 + .06 * var(--u)));}
 .half{position:relative;height:var(--hh);background:var(--sheet);color:var(--sheet-ink);overflow:hidden}
 .upper{transform:translateZ(1px);box-shadow:0 calc(24px * (1 - var(--u))) 50px -12px rgba(0,0,0,.5)}
-.lower{position:absolute;left:0;right:0;top:var(--hh);height:var(--hh);transform-origin:50% 0;transform-style:preserve-3d;transform:translateZ(-1px) rotateX(calc(-180deg * (1 - var(--u))))}
-.face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;background:var(--sheet);color:var(--sheet-ink);overflow:hidden}
-.face.back{transform:rotateX(180deg);background:var(--sheet-back)}
-.lower::after{content:"";position:absolute;inset:0;pointer-events:none;backface-visibility:hidden;background:linear-gradient(180deg,rgba(0,0,0,calc(.4*(1 - var(--u)))),transparent 60%)}
+.lower{position:absolute;left:0;right:0;top:var(--hh);height:var(--hh);transform-origin:50% 0;transform:rotateX(calc(-90deg * (1 - var(--u))))}
+/* The lower half swings down from its crease and never passes behind the upper half: no back face to sort, so WebKit
+   draws it as Chromium does. Without 3D transforms it fades in flat. */
+@supports not (transform-style:preserve-3d){.sheet{transform:none}.lower{transform:none;opacity:var(--u)}}
+.face{position:absolute;inset:0;background:var(--sheet);color:var(--sheet-ink);overflow:hidden}
+.lower::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,calc(.4*(1 - var(--u)))),transparent 60%)}
 .upper::after{content:"";position:absolute;left:0;right:0;bottom:0;height:22px;background:linear-gradient(0deg,rgba(0,0,0,calc(.06 + .14*(1 - var(--u)))),transparent)}
 .sin{padding:4.5cqw 5.5cqw;height:100%;display:flex;flex-direction:column}
 .mast{font:italic 500 8.4cqw/1 var(--paperface);text-align:center;letter-spacing:-.01em}
@@ -135,13 +138,12 @@ a{color:var(--accent)}
 .lead{display:grid;grid-template-columns:1.4fr 1fr;gap:4cqw;margin-top:3.4cqw;align-items:start}
 .lead h4{font:500 4.6cqw/1.08 var(--paperface);margin:0}
 .lead .dk{font:italic 400 2.5cqw/1.4 var(--serif);margin-top:1.6cqw;opacity:.8}
-.big{font:500 9cqw/1 var(--paperface);color:#2f6b4f}
+.big{font:500 9cqw/1 var(--paperface);color:var(--accent)}
 .big small{display:block;font:400 2.2cqw/1.35 var(--serif);color:var(--sheet-ink);opacity:.8;margin-top:1cqw}
 .toc{list-style:none;margin:2cqw 0 0;padding:0}
 .toc li{display:flex;gap:3cqw;padding:2.2cqw 0;border-bottom:1px solid color-mix(in srgb,var(--sheet-ink) 18%,transparent);font:500 3.6cqw/1.15 var(--paperface)}
 .toc li span{font:400 2.2cqw/2 var(--mono);opacity:.6;width:4cqw}
 .foot{margin-top:auto;display:flex;justify-content:space-between;font:400 2.1cqw/1.3 var(--mono);opacity:.65}
-.sghost{position:absolute;inset:0;display:grid;place-items:center;font:italic 500 7cqw var(--paperface);color:var(--sheet-ink);opacity:.08;transform:scaleY(-1)}
 
 /* phone layout of the stage */
 @media (max-width:760px){
@@ -161,7 +163,7 @@ a{color:var(--accent)}
 .dawnband{height:28vh;background:linear-gradient(180deg,var(--bandtop,#33283a),color-mix(in srgb,var(--bandtop,#33283a) 45%,var(--paper)) 45%,var(--paper))}
 
 /* ============ the morning and after ============ */
-section.s{padding-block:clamp(56px,9vw,120px)}
+section.s{padding-block:clamp(56px,9vw,120px);scroll-margin-top:40px}
 .s h2{font-size:clamp(34px,4.4vw,58px);line-height:1.05;font-weight:350;text-wrap:balance}
 .s h2 em{font-style:italic;font-weight:300}
 .lede{font-size:20px;color:var(--muted);max-width:36em;margin-top:18px}
@@ -379,7 +381,6 @@ html.filming .endcard{display:flex;position:absolute;inset:0;flex-direction:colu
           </ul>
           <div class="foot"><span>Written overnight for one reader</span><span>Cover</span></div>
         </div></div>
-        <div class="face back"><div class="sghost">The Morning Fold</div></div>
       </div>
      </div>
     </div>
@@ -774,7 +775,7 @@ const N=[
  ['art1','Article','Halcyon moves glass|claims to AI',[230,200],[92,150],.265],
  ['hal','Company','Halcyon Mutual',[270,350],[110,240],.285],
  ['ing','Person','Ingrid Solberg',[95,430],[30,305],.30],
- ['evt','Event','Claims & Code 2026',[300,505],[150,335],.315],
+ ['evt','Event','Claims & Code 2026',[300,505],[138,340],.315],
  ['art2','Article','Supervisor opens|inventory consultation',[620,205],[300,150],.33],
  ['nia','Regulator','Northmark Insurance|Authority',[560,350],[285,245],.345],
  ['pol','Policy','AI model inventory|consultation',[750,430],[350,315],.36],
@@ -794,25 +795,27 @@ function build(){
  narrow=innerWidth<=760 && !FILM;
  VW=narrow?400:880;VH=narrow?470:680;
  svg.setAttribute('viewBox',`0 0 ${VW} ${VH}`);svg.setAttribute('preserveAspectRatio','xMidYMax meet');
+ const wb=$('#world').getBoundingClientRect();if(!FILM)svg.style.setProperty('--px',(1/Math.min(wb.width/VW,wb.height/VH)).toFixed(3));
  H=[VW/2,VH-4];
  gs.innerHTML=ge.innerHTML=gn.innerHTML=gl.innerHTML=gh.innerHTML='';
  SP=SRC.map((name,i)=>{let x,y;
-   if(narrow){x=[14,130,240,300,386,80,300][i];y=[30,62,30,62,30,96,96][i];}
+   const left=[0,2,3,6].includes(i);   // narrow: two columns of names beside their stars
+   if(narrow){x=left?10:390;y=26+[0,0,1,2,2,1,3][i]*24;}
    else{x=50+i*130;y=i%2?84:34;}
    const g=mk('g',{class:'src'},gs);
    mk('circle',{cx:x,cy:y,r:narrow?3:3.6,fill:COL.Source},g);
-   const t=mk('text',{x:x,y:narrow?y-8:y-11,'text-anchor':narrow&&i===0?'start':narrow&&i===4?'end':'middle','font-size':narrow?10:14.5},g);t.textContent=name;
+   const t=mk('text',narrow?{x:left?x+8:x-8,y:y+4.5,'text-anchor':left?'start':'end'}:{x:x,y:y-11,'text-anchor':'middle'},g);t.textContent=name;
    return {x,y,g}});
  nodes={};
  N.forEach(([id,type,label,w,n,at])=>{const [x,y]=narrow?n:w;const g=mk('g',{},gn);
-   const r=type==='Thesis'?(narrow?13:17):(type==='Article'?(narrow?5:6.5):(narrow?6.5:8.5));
+   const r=type==='Thesis'?(narrow?15:17):(type==='Article'?(narrow?5:6.5):(narrow?6.5:8.5));
    let ring=null,arc=null,pct=null;
    if(type==='Thesis'){ring=mk('circle',{cx:x,cy:y,r:r+5,fill:'none',stroke:'rgba(255,255,255,.18)','stroke-width':3},g);
      arc=mk('circle',{cx:x,cy:y,r:r+5,fill:'none',stroke:COL.Thesis,'stroke-width':3,transform:`rotate(-90 ${x} ${y})`},g);}
    const body=mk('rect',{x:x-r,y:y-r,width:2*r,height:2*r,rx:r,fill:COL[type]},g);
    if(type==='Thesis'){pct=mk('text',{x:x,y:y+4,'text-anchor':'middle',class:'pct','font-size':narrow?9:11},g);}
-   const lines=label.split('|');const t=mk('text',{x:x,y:y+r+(narrow?13:17)+(type==='Thesis'?5:0),'text-anchor':'middle',class:'lbl','font-size':narrow?10:15},g);
-   lines.forEach((l,i)=>{const ts=mk('tspan',{x:x,dy:i?(narrow?12:18):0},t);ts.textContent=l});
+   const lines=label.split('|');const t=mk('text',{x:x,y:y+r+(narrow?15:17)+(type==='Thesis'?5:0),'text-anchor':'middle',class:'lbl','font-size':narrow?10:15},g);
+   lines.forEach((l,i)=>{const ts=mk('tspan',{x:x,dy:i?(narrow?14:18):0},t);ts.textContent=l});
    if(narrow&&x<60){t.setAttribute('text-anchor','start');t.querySelectorAll('tspan').forEach(s=>s.setAttribute('x',x-r))}
    if(narrow&&x>340){t.setAttribute('text-anchor','end');t.querySelectorAll('tspan').forEach(s=>s.setAttribute('x',x+r))}
    if(!narrow&&x>800){t.setAttribute('text-anchor','end');t.querySelectorAll('tspan').forEach(s=>s.setAttribute('x',x+r))}

@@ -26,7 +26,7 @@ ENGINE = Path(__file__).resolve().parent.parent
 DOCS = ENGINE / "docs"
 PHONE = {"width": 390, "height": 844}
 DESKTOP = {"width": 1280, "height": 800}
-FILM = {"width": 1280, "height": 720, "fps": 25, "seconds": 29.6, "poster": 16.0}
+FILM = {"width": 1280, "height": 720, "fps": 25, "seconds": 29.6, "poster": 16.4}
 
 
 def png(raw):
