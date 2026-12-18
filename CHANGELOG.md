@@ -2,6 +2,16 @@
 
 What each engine release changes in a reader's paper, newest first. Instances take the latest release tag (`reader.md`'s `engine_updates`); the dreaming run installs it and tells the reader the first section below. "Instance changes" lists what an instance must change by hand or by the run before the release works; most releases have none.
 
+## 0.5.0
+
+### What changes in your paper
+- **A Home Screen widget.** On an iPhone or iPad (iOS 26.4 or later, the newest Claude app), a widget shows today's headlines, In brief, the dates of the next three weeks and, when one is there, the Listen row; one tap opens the edition at that page. On Sundays it shows the week ahead with the forecasts. The letter asks once a week whether you want it (Yes, No or Later); after a Yes the next edition creates it and says how to put it on your Home Screen. The widget fills itself after each edition, with no tap.
+- The paper keeps a short name for every story, In brief item and thesis, so the widget never cuts a headline.
+- Nothing to set up: the new settings `widget` and `widget_url` start as "ask" and empty, so the paper asks before it makes anything. Reply "no widget" to stop the question.
+
+### Instance changes
+- None.
+
 ## 0.4.0
 
 ### What changes in your paper

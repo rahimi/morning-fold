@@ -113,8 +113,8 @@ class Update(unittest.TestCase):
         self.assertEqual(instance.instance_steps(secs[:3]), [])
         self.assertEqual(instance.instance_steps(secs), ["1. **Re-declare** the page.\n2. Pronunciation."])
         real = open(os.path.join(os.path.dirname(instance.__file__), "..", "CHANGELOG.md"), encoding="utf-8").read()
-        parts = [p for p in re.split(r"(?m)^(?=## )", real) if p.startswith("## 0.3")]
-        self.assertEqual(instance.instance_steps(parts), [])          # the shipped 0.3.x sections migrate nothing
+        parts = [p for p in re.split(r"(?m)^(?=## )", real) if p.startswith(("## 0.3", "## 0.5"))]
+        self.assertEqual(instance.instance_steps(parts), [])          # the shipped 0.3.x and 0.5 sections migrate nothing
 
 
 if __name__ == "__main__":
