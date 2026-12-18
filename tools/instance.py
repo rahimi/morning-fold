@@ -262,6 +262,12 @@ def cmd_check(args):
                   ("tts_engine", ("kokoro",))):
         if paths.cfg(k) not in ok:
             problems.append(f"reader.md: {k} must be {' or '.join(ok)}")
+    if paths.cfg("widget") not in ("ask", "on", "off"):
+        problems.append("reader.md: widget must be ask, on or off")
+    elif paths.cfg("widget") == "on" and paths.cfg("widget_url") \
+            and not re.fullmatch(r"https://claude\.ai/(code/)?artifact/[\w-]+", str(paths.cfg("widget_url"))):
+        problems.append("reader.md: widget_url must be the widget's claude.ai artifact URL (https://claude.ai/artifact/<id>), "
+                        "or empty so the next issue run creates it")
     if paths.cfg("name_search_day") and paths.cfg("name_search_day") not in DAYS:
         problems.append(f"reader.md: name_search_day must be one of {sorted(DAYS)} or empty")
     for k in ("audio_max_minutes", "audio_keep_days", "audio_timeout_minutes", "name_search_window_days"):
@@ -427,7 +433,7 @@ def cmd_leakcheck(args):
             terms[tk] = (t.strip(), where)
 
     r = paths.reader()
-    for k in ("name", "place", "masthead", "artifact_url"):
+    for k in ("name", "place", "masthead", "artifact_url", "widget_url"):
         if r["own"].get(k) and r["own"][k] != paths.DEFAULTS[k]:
             add(str(r["own"][k]), "reader.md " + k, True)
     for w in paths.cfg("watch"):

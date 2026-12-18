@@ -103,6 +103,8 @@ DEFAULTS = {
     "theses_board": "moved",         # moved | full: the back page lists the theses that moved, the rest in one line
     "name_search_day": "Mon",        # weekly web search for every watched name ("" to skip)
     "name_search_window_days": 14,   # ... over this many days
+    "widget": "ask",                 # ask | on | off: the Home Screen widget (site/widget/); ask = the letter asks once a week
+    "widget_url": "",                # the reader's widget artifact; the run creates it when widget is on and this is empty
 }
 
 _cache = {}

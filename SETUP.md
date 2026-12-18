@@ -101,6 +101,7 @@ Use `engine/examples/instance/` (a fictional reader) as the **format** reference
 | `telemetry` | `on`: the page keeps one coarse reading record per edition (step 9); any other value: none | on |
 | `theses_board` | `moved`: the back page lists the theses that moved and one "Unchanged" line; `full`: every open thesis | moved |
 | `name_search_day`, `name_search_window_days` | the weekday the issue run searches the web for every watched name (`""` skips it); how many days back | Mon, 14 |
+| `widget`, `widget_url` | the Home Screen widget for an iPhone or iPad (`engine/site/widget/`, iOS 26.4 or later, the newest Claude app): `ask` the letter asks once a week until Yes or No; `on` the run creates the widget, fills it after each edition and writes its address to `widget_url`; `off` none. `widget_url` stays empty until the run created it | ask, "" |
 
 Runs merge only `main` and branches named like the cloud's session branches (`claude/<name>-<suffix>`, `main-<suffix>`, the suffix six lower-case letters and digits) that change `runs/` or `graph/`; they delete such a branch once `main` holds it and its suffix has a digit. Any other branch is listed as skipped and never merged. Don't give your own branches such names.
 

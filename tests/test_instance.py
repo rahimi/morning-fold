@@ -4,7 +4,7 @@ import os
 import re
 import unittest
 
-from common import run, tmp_home
+from common import ENGINE, run, tmp_home
 
 
 def check(home):
@@ -72,6 +72,34 @@ class Check(unittest.TestCase):
         json.dump({"db": {"rules": [{"path": "", "read": "owner", "write": "owner"}]}, "user": {}, "assets": {}},
                   open(pend, "w", encoding="utf-8"))
         self.assertEqual(warned(), [])
+
+    def test_widget_settings(self):
+        code, res = check(tmp_home(self))
+        self.assertEqual((res["settings"]["widget"], res["settings"]["widget_url"]), ("ask", ""))   # defaults: no migration
+        url = "https://claude.ai/artifact/c0ffee00-1111-4222-8333-444455556666"
+        for kv, bad in (({"widget": "on"}, None),                                   # on, not created yet: the run creates it
+                        ({"widget": "on", "widget_url": f'"{url}"'}, None),
+                        ({"widget": "yes"}, "widget must"),
+                        ({"widget": "on", "widget_url": '"https://example.com/w"'}, "widget_url"),
+                        ({"widget": "on", "widget_url": '"https://claude.ai/chat/abc"'}, "widget_url")):
+            home = tmp_home(self)
+            set_keys(home, **kv)
+            code, res = check(home)
+            self.assertEqual(code, 1 if bad else 0, (kv, res["problems"]))
+            if bad:
+                self.assertTrue(any(bad in p for p in res["problems"]), (kv, res["problems"]))
+        import subprocess
+        import sys
+        r = subprocess.run([sys.executable, os.path.join(ENGINE, "tools", "instance.py"), "leakcheck", "-"], cwd=home,
+                           input=f"My widget is at {url} today.", capture_output=True, text=True,
+                           env={**os.environ, "MORNING_FOLD_HOME": home})
+        self.assertEqual(r.returncode, 0, r.stdout)                                 # without widget_url in reader.md the URL is no term
+        set_keys(home, widget_url=f'"{url}"')
+        r = subprocess.run([sys.executable, os.path.join(ENGINE, "tools", "instance.py"), "leakcheck", "-"], cwd=home,
+                           input=f"My widget is at {url} today.", capture_output=True, text=True,
+                           env={**os.environ, "MORNING_FOLD_HOME": home})
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("reader.md widget_url", [h["from"] for h in json.loads(r.stdout)["hits"]])
 
 
 class Update(unittest.TestCase):
