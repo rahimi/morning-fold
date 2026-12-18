@@ -1,0 +1,110 @@
+{
+ "at": "2026-12-18T14:06:45Z",
+ "date": "2026-12-18",
+ "kind": "issue",
+ "title": "The Morning Fold",
+ "lang": "en",
+ "labels": {
+  "listen": "Listen",
+  "brief": "In brief",
+  "story": "Story",
+  "forecast": "Forecast",
+  "today": "Today",
+  "from": "From",
+  "week": "Week ahead",
+  "empty": "Next issue in the morning"
+ },
+ "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000",
+ "colors": {
+  "page": {
+   "light": "#fbf8f1",
+   "dark": "#181c16"
+  },
+  "accent": {
+   "light": "#2f6b4f",
+   "dark": "#8cc9a6"
+  }
+ },
+ "audio": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#listen",
+ "stories": [
+  {
+   "page": 1,
+   "kicker": "Insurance · Claims AI",
+   "short": "Halcyon's claims bot goes live",
+   "headline": "Halcyon Mutual puts its claims bot on the payroll",
+   "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#p1"
+  },
+  {
+   "page": 2,
+   "kicker": "People moves · Claims",
+   "short": "Corvane hires a Claimwise chief",
+   "headline": "Corvane names a claims chief from Claimwise",
+   "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#p2"
+  }
+ ],
+ "brief": [
+  {
+   "short": "Claimwise signs a second insurer",
+   "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#p3"
+  }
+ ],
+ "dates": [
+  {
+   "date": "2026-12-21",
+   "title": "Halcyon results",
+   "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#p0"
+  },
+  {
+   "date": "2026-12-22",
+   "title": "Corvane trading update",
+   "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#p0"
+  },
+  {
+   "date": "2026-12-23",
+   "title": "NIA AI roundtable",
+   "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#p0"
+  },
+  {
+   "date": "2026-12-29",
+   "title": "Claims & Code 2027",
+   "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#p0"
+  },
+  {
+   "date": "2027-01-05",
+   "title": "Brightwater Re investor day",
+   "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#p0"
+  }
+ ],
+ "theses": [
+  {
+   "short": "Supervisor requires inventory",
+   "p": 0.5,
+   "move": 0.05,
+   "history": [
+    0.3,
+    0.35,
+    0.4,
+    0.38,
+    0.45,
+    0.5
+   ],
+   "resolves": "2027-06-30",
+   "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#p4"
+  },
+  {
+   "short": "Two insurers report savings",
+   "p": 0.35,
+   "move": -0.1,
+   "history": [
+    0.3,
+    0.35,
+    0.4,
+    0.38,
+    0.45,
+    0.35
+   ],
+   "resolves": "2026-12-31",
+   "url": "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000#p4"
+  }
+ ]
+}

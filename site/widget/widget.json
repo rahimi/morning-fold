@@ -1,0 +1,32 @@
+{
+ "skill": "ac03dee0.210e8b67",
+ "harness": "1.1",
+ "name": "The Morning Fold",
+ "prompt": "Today's edition of the reader's Morning Fold in the paper's own look and language: the date, the lead headline, the other stories, a listen row when the edition has audio, dates due in the next three weeks and the in-brief items, plus the paper's forecasts with their history when the edition sends them; on Sundays the week ahead: its dates and forecasts; the heading opens the edition's front page, a row opens its page; the paper publishes a new edition each morning",
+ "look": {
+  "level": 2,
+  "style": "Folded front page",
+  "idea": "Today's lead story and what else is inside",
+  "hero": "the lead headline above a fold rule",
+  "archetype": "headline",
+  "palette": "the paper's own page, ink and accent colours",
+  "type": "serif headlines, monospaced labels"
+ },
+ "hosts": [],
+ "location": false,
+ "settings": [],
+ "connector": null,
+ "feed": true,
+ "updates": [
+  {
+   "kind": "chat",
+   "origin": "asked",
+   "words": "each morning"
+  },
+  {
+   "kind": "clock",
+   "origin": "inferred",
+   "every": 1440
+  }
+ ]
+}
