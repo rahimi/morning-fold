@@ -67,7 +67,7 @@ Days, times, audio and the widget are settings in your `reader.md`.
 ## What you need and what it costs
 
 - **A Claude plan with Claude Code cloud sessions and scheduled tasks:** Pro, Max, Ultra, Team or Enterprise. On Team and Enterprise an admin must have scheduled tasks turned on, and an Enterprise seat must include Claude Code. Each run draws on your plan's usage the way an interactive session does. Without such a plan, a computer that is awake at that time can run the paper on a local schedule instead.
-- **A GitHub account** for your private paper repository, and Claude Code with Python 3.10+ for the setup.
+- **A GitHub account** for your private paper repository, and for the setup Claude Code with `git`, Python 3.10+ and `gh` logged in (without `gh`, you create the empty private repository yourself).
 - **A cloud environment with full network access:** the run reads your sources itself. It starts about two hours before the issue is due (default 06:55), earlier when it has many podcasts to transcribe (locally, with Whisper, inside the run).
 - **Optional:** the Claude app on your phone with notifications allowed, for the push and the widget.
 
