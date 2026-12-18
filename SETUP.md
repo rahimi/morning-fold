@@ -155,7 +155,7 @@ Run an issue by following `engine/RUN.md` ("The issue run") in this session, sta
 ## 8. Cloud run, phone and schedule
 Goal: the paper runs in the cloud every morning while their computer sleeps, and lands on their phone. **Do everything you can yourself. For the few steps only the user can do, guide one step at a time:** say exactly where to click and what to choose, wait for "done", verify, then give the next step. Never put several click-steps in one message; many users are not technical.
 
-Before starting, ask: is their Claude plan Pro, Max, Team or Enterprise? Cloud runs need one of these (on Team and Enterprise an admin can switch scheduled tasks off). Without one, use the local fallback at the end of this step.
+Before starting, ask: is their Claude plan Pro, Max, Ultra, Team or Enterprise? Cloud runs need one of these; on Team and Enterprise an admin must have scheduled tasks turned on, and on Enterprise their seat must include Claude Code. Without one, use the local fallback at the end of this step.
 
 **You prepare, without the user:**
 - The setup script: copy `engine/tools/env_setup.sh` to the clipboard (`pbcopy < engine/tools/env_setup.sh` on macOS; `wl-copy` or `xclip -sel c` on Linux) and save a copy as `.work/setup-script.txt` in case the clipboard is lost.
@@ -199,7 +199,12 @@ python3 engine/tools/instance.py update             # needs_migration: make the 
 python3 engine/tools/sync_snippets.py --instance    # only if the instance overrides whole templates in site/
 git add engine && git commit -m "Engine <current> → <target>" && git push
 ```
-An instance whose engine predates releases (its `instance.py` has no `update`) takes its first release by hand: `git -C engine fetch --tags && git -C engine checkout <latest vX.Y.Z>`, then `instance.py check` and the commit above. To undo an update: `git revert --no-edit` that commit, then `git submodule update engine`; `update` then skips that release and takes the next newer one.
+An instance whose engine predates releases (its `instance.py` has no `update`) takes its first release by hand with these two lines, then `instance.py check` and the commit above:
+```bash
+git -C engine fetch --tags
+git -C engine checkout "$(git -C engine tag --list 'v*' --sort=-v:refname | grep -v -- -rc | head -1)"
+```
+To undo an update: `git revert --no-edit` that commit, then `git submodule update engine`; `update` then skips that release and takes the next newer one.
 
 ## Overriding templates
 - Colours and fonts: `site/theme.css` (tokens only). The tools pour it into the template's `fold-theme` slot.

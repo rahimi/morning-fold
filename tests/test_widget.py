@@ -58,7 +58,7 @@ class Widget(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual((d["kind"], d["title"], d["lang"], d["url"]), ("issue", "The Morning Fold", "en", URL))
         self.assertEqual([(s["page"], s["url"]) for s in d["stories"]], [(1, URL + "#p1")])
-        self.assertEqual(d["brief"], [{"short": "Claimwise signs a second insurer", "url": URL + "#p2"}])
+        self.assertEqual(d["brief"], [{"short": "Tallyfern signs a second insurer", "url": URL + "#p2"}])
         self.assertNotIn("audio", d)
         self.assertNotIn("theses", d)                                         # nothing moved: no forecasts
         self.assertEqual(d["colors"]["accent"], {"light": "#2f6b4f", "dark": "#8cc9a6"})   # the example's theme.css

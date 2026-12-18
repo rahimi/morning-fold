@@ -12,7 +12,7 @@ week_ahead_day: Sun
 publish_by: "06:45"
 quiet_window: "05:00-07:15"
 artifact_url: ""
-watch: ["Halcyon Mutual", "Corvane Insurance Group", "Brightwater Re", "Northmark Insurance Authority", "Claimwise"]
+watch: ["Halcyon Mutual", "Corvane Insurance Group", "Brightwater Re", "Northmark Insurance Authority", "Tallyfern"]
 regions: ["UK", "United Kingdom", "Europe"]
 fact_types: ["product and programme launches with numbers", "regulatory acts and consultations", "people moves in claims, underwriting and data roles", "deals and partnerships between insurers and insurtechs", "reported results and key figures"]
 story_bar: 8
@@ -35,7 +35,7 @@ Skip: vendor product launches without a named customer, listicles, opinion witho
 ## Watched
 - Insurers: Halcyon Mutual, Corvane Insurance Group, Brightwater Re.
 - Regulator: Northmark Insurance Authority.
-- Insurtech: Claimwise.
+- Insurtech: Tallyfern.
 - People: Ingrid Solberg (Halcyon Mutual, chief data officer).
 
 ## Facts that count

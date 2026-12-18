@@ -1,0 +1,29 @@
+name: Engine problem from a run
+description: A run hit an engine problem (a tool error, a gap in RUN.md). Runs with engine_feedback set file these themselves (FEEDBACK.md).
+labels: [engine-problem]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write it for strangers and keep everything from the instance out: no names, sources, theses, issue text, graph data or quotes. A run checks its text with `instance.py leakcheck` and a fresh sub-agent before filing (FEEDBACK.md).
+  - type: input
+    id: version
+    attributes:
+      label: Engine version it fails on
+      description: "`instance.py update --check`'s `current`, or `git -C engine describe --tags --always`."
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What the engine does, and what it should do
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps on examples/instance
+      description: With its fictional names.
+      render: shell
+    validations:
+      required: true

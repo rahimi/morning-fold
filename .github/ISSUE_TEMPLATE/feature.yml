@@ -1,0 +1,20 @@
+name: Feature
+description: Something a paper should do that it doesn't.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Describe the idea with the fictional example reader (Mara, `examples/instance`), not your own paper.
+  - type: textarea
+    id: need
+    attributes:
+      label: What a reader would get
+      description: The morning it changes, in a reader's terms.
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How it could work
+      description: "Optional: tools, RUN.md steps, templates, settings it touches."

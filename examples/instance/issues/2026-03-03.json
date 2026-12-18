@@ -16,7 +16,7 @@
    "score": {"impact": 3, "novelty": 3, "origins": 2, "depth": 2, "total": 10}}
  ],
  "in_brief": [
-  {"kicker": "Insurtech · Deals", "headline": "Claimwise signs a second insurer", "short": "Claimwise signs a second insurer", "text": "Sample brief.", "sources": ["https://example.com/sample"]}
+  {"kicker": "Insurtech · Deals", "headline": "Tallyfern signs a second insurer", "short": "Tallyfern signs a second insurer", "text": "Sample brief.", "sources": ["https://example.com/sample"]}
  ],
  "theses": [{"name": "Two large insurers report AI claims savings this year", "p": 0.35, "move": "→"}],
  "heard": [],

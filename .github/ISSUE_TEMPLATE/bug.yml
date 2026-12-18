@@ -1,0 +1,27 @@
+name: Bug
+description: A tool, template or page does the wrong thing.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Nothing from your own paper: no names, sources, theses, issue text or quotes. Reproduce on the fictional `examples/instance` where you can.
+  - type: input
+    id: version
+    attributes:
+      label: Engine version
+      description: "`git -C engine describe --tags --always` from your instance, or the commit you run."
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what should happen
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps on examples/instance
+      description: "For example `MORNING_FOLD_HOME=examples/instance python3 tools/graph.py brief`."
+      render: shell
