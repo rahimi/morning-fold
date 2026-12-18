@@ -1,8 +1,8 @@
 # Example instance (fictional)
 
 A complete instance for a made-up reader: Mara, an independent analyst of underwriting and claims technology
-in a made-up city. Every person, company, regulator, article and issue here is fictional; only the feeds in
-`sources.json` are real public feeds. Use it as the format reference when setting up a real instance, and to
+in a made-up city. Every person, company, regulator, article, issue and source here is fictional; the sources in
+`sources.json` sit on reserved `.invalid` hosts that never resolve. Use it as the format reference when setting up a real instance, and to
 try the tools:
 
 ```bash
