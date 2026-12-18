@@ -775,7 +775,7 @@ def cmd_brief(args):
         line = {"id": q["id"], "qid": p.get("qid"), "question": q["name"], "why": (q.get("text") or "")[:200],
                 "options": p.get("options"), "asked": p.get("asked", []), "status": st}
         if p.get("repeat") == "weekly":     # asked again each week until answered: open, due 7 days after it was last asked
-            line.update(status="open", repeat="weekly", due=max(p.get("asked") or [""]) <= week_ago)
+            line.update(status="open", repeat="weekly", due=max((a for a in p.get("asked") or [] if isinstance(a, str)), default="") <= week_ago)
         return line
     questions = [n for n in nodes.values() if n["type"] == "Question"]
     reactions = {"by_kicker": collections.defaultdict(collections.Counter), "by_entity": collections.defaultdict(collections.Counter)}
