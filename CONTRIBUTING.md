@@ -21,6 +21,17 @@ If you run your own paper, work in a **separate clone** of the engine, never ins
 
 A merged change reaches no paper until the maintainer tags a release; how that works: [`RELEASING.md`](RELEASING.md). A new `reader.md` setting always needs a default in `tools/paths.py`.
 
+## The README's pictures
+
+`docs/img/` holds the README's pictures, all from the fictional example instance. After a change to a template or the widget's preview, rebuild them and commit the result:
+
+```bash
+pip install playwright pillow && python3 -m playwright install chromium    # dev only, not in requirements.txt
+python3 tools/face.py                     # --chromium PATH to use a Chromium you already have
+```
+
+A rerun without changes writes the same files (render online: the pages load their fonts from Google Fonts). The weekly-cycle diagram, `docs/img/week.svg`, is drawn by hand.
+
 ## Engine problems from a reader's run
 
 A paper's dreaming run can report engine problems itself when its `reader.md` sets `engine_feedback` (default `off`): `relay` sends them to the maintainer's relay without a GitHub login, `issue` files a GitHub issue, `pr` also opens a pull request for a small fix. Every text first passes `instance.py leakcheck` and a second check by a fresh sub-agent; they lower the risk of a leak, they don't remove it. Details: [`FEEDBACK.md`](FEEDBACK.md). Filing one by hand: use the "Engine problem from a run" issue template, with the steps reproduced on `examples/instance`.

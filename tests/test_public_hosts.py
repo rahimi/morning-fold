@@ -22,6 +22,7 @@ ALLOWED = {
     "fonts.gstatic.com": "web fonts in the issue template",
     "itunes.apple.com": "fetch.py podcast-find looks up a show's feed in Apple's public directory",
     "morning-fold-relay.morning-fold.workers.dev": "the project's own feedback relay",
+    "www.w3.org": "the SVG namespace every standalone .svg file declares (never fetched)",
     "www.contributor-covenant.org": "attribution the code of conduct's licence requires",
 }
 # Reserved for documentation and examples (RFC 2606 / 6761), or placeholders.

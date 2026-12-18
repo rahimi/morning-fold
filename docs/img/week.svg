@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 340" width="960" height="340" role="img" aria-label="The Morning Fold's week: an issue Monday to Friday, the dreaming run on Saturday, the week ahead on Sunday; every run reads the reader's replies first.">
+<style>
+svg{--bg:#f8f6f0;--ink:#1a2130;--muted:#5d6678;--accent:#2b4c8c;--line:#d5d2c8;--box:#efebe1}
+@media (prefers-color-scheme:dark){svg{--bg:#151a24;--ink:#e4e8ef;--muted:#97a0b2;--accent:#8fb0ec;--line:#323a4a;--box:#1d2431}}
+text{font-family:Georgia,"Times New Roman",serif;fill:var(--ink)}
+.m{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;fill:var(--muted);letter-spacing:.06em}
+.h{font-size:19px;font-weight:bold}.b{font-size:13px;fill:var(--muted)}.a{fill:var(--accent)}
+</style>
+<rect width="960" height="340" rx="14" fill="var(--bg)"/>
+<text class="m" x="75" y="40" text-anchor="middle">MON</text>
+<text class="m" x="185" y="40" text-anchor="middle">TUE</text>
+<text class="m" x="295" y="40" text-anchor="middle">WED</text>
+<text class="m" x="405" y="40" text-anchor="middle">THU</text>
+<text class="m" x="515" y="40" text-anchor="middle">FRI</text>
+<text class="m" x="662" y="40" text-anchor="middle">SAT</text>
+<text class="m" x="848" y="40" text-anchor="middle">SUN</text>
+<rect x="24" y="56" width="542" height="164" rx="10" fill="var(--box)" stroke="var(--accent)"/>
+<text class="h" x="40" y="88">The issue, published by 06:55</text>
+<text class="b" x="40" y="118">Reads your sources and podcasts; reporters file facts with their quotes.</text>
+<text class="b" x="40" y="139">Stories must clear the bar: 8 of 12 points and two independent origins.</text>
+<text class="b" x="40" y="160">A swipeable issue on claude.ai, a spoken edition and, if you want it, a widget.</text>
+<text class="b" x="40" y="181">Mondays also search the web for every name you watch.</text>
+<rect x="574" y="56" width="177" height="164" rx="10" fill="var(--box)" stroke="var(--line)"/>
+<text class="h" x="590" y="88">Dreaming</text>
+<text class="b" x="590" y="118">No edition. Checks</text>
+<text class="b" x="590" y="139">and merges the</text>
+<text class="b" x="590" y="160">memory, learns rules,</text>
+<text class="b" x="590" y="181">updates the engine.</text>
+<rect x="759" y="56" width="177" height="164" rx="10" fill="var(--box)" stroke="var(--line)"/>
+<text class="h" x="775" y="88">Week ahead</text>
+<text class="b" x="775" y="118">The coming week's</text>
+<text class="b" x="775" y="139">dates and the full</text>
+<text class="b" x="775" y="160">theses board; audio</text>
+<text class="b" x="775" y="181">when there's enough.</text>
+<path d="M920 224 V258 H40 V224" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="4 4"/>
+<path d="M34 232 L40 222 L46 232" fill="none" stroke="var(--accent)" stroke-width="1.5"/>
+<text class="b a" x="480" y="282" text-anchor="middle">Every run first reads your replies, one-tap answers and reactions, and acts on them.</text>
+<text class="m" x="480" y="322" text-anchor="middle">DEFAULTS · DAYS, TIMES, AUDIO AND WIDGET ARE SETTINGS IN READER.MD</text>
+</svg>
