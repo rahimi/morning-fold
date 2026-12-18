@@ -228,8 +228,9 @@ section.s{padding-block:clamp(56px,9vw,120px);scroll-margin-top:40px}
 .wall.n{background:linear-gradient(180deg,#0b1430 0%,#22386f 62%,#b85a4a 100%)}
 .wall.d{background:linear-gradient(180deg,#3d5f9a 0%,#a97a70 60%,#f0a86a 100%);opacity:0}
 .home.day .wall.d{opacity:1}
-.slot{position:absolute;left:12px;top:44px;transition:opacity .8s ease}
-.slot.b{opacity:0}.home.day .slot.a{opacity:0}.home.day .slot.b{opacity:1}
+.slot{position:absolute;left:12px;top:44px;opacity:0;transition:opacity .5s ease}
+/* one widget at a time: the old one fades out fully before the new one fades in */
+.home.sa .slot.a,.home.sb .slot.b{opacity:1}.home.still *{transition:none!important}
 .apps{position:absolute;left:24px;right:24px;top:432px;display:grid;grid-template-columns:repeat(4,60px);justify-content:space-between;row-gap:30px}
 .apps i{height:60px;border-radius:15px;background:rgba(255,255,255,.2)}
 .hcap{min-height:3.2em;text-align:center;margin:16px auto 0;max-width:24em;font-style:italic;color:var(--muted);transition:opacity .5s ease}
@@ -473,7 +474,7 @@ html.filming .endcard{display:flex;position:absolute;inset:0;flex-direction:colu
   <p class="lede rv">A widget for your iPhone or iPad shows the edition and fills itself after each one. What you see here is drawn by the widget's own code from its fictional sample.</p>
   <div class="grid2" style="margin-top:44px;align-items:start">
     <div class="rv">
-      <div class="home" id="home"><div class="screen" role="img" aria-label="A Home Screen at dawn: before the run the widget shows Friday's edition, after it Sunday's week ahead">
+      <div class="home sb day" id="home"><div class="screen" role="img" aria-label="A Home Screen at dawn: before the run the widget shows Friday's edition, after it Sunday's week ahead">
         <div class="wall n"></div><div class="wall d"></div>
         <div class="slot a" id="slotA"></div><div class="slot b" id="slotB"></div>
         <div class="apps" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
@@ -1068,17 +1069,20 @@ const v=$('#vid');if(RM){v.removeAttribute('autoplay');v.pause();v.controls=true
  async function scene(){const dark=isDark(),now=morning(WEEK.date);
    await place($('#slotA'),await widgetEl(SAMPLE,'large',now-2*36e5,dark));
    await place($('#slotB'),await widgetEl(WEEK,'large',now,dark));}
- let step=1,timer=0;
- function turn(){step=1-step;cap.style.opacity=0;
-   setTimeout(()=>{home.classList.toggle('day',step===1);cap.textContent=LINES[step];cap.style.opacity=1},500);
-   timer=setTimeout(turn,7000)}
- home.classList.add('day');
+ // each state stays fully visible 6 s (fade out .5 s, nothing for .1 s, fade in .5 s): above the reading-time rule
+ let step=1,timer=0,seen=false;
+ const show=k=>{home.classList.toggle('sa',k===0);home.classList.toggle('sb',k===1);home.classList.toggle('day',k===1);cap.textContent=LINES[k];cap.style.opacity=1};
+ function turn(){step=1-step;home.classList.remove('sa','sb');cap.style.opacity=0;
+   timer=setTimeout(()=>{show(step);timer=setTimeout(turn,6500)},600)}
  const fit=()=>{const k=Math.min(1,home.parentNode.clientWidth/390);home.style.zoom=k<1?k:''};
  const redraw=()=>{fit();scene();strip()};
  redraw();addEventListener('resize',fit);
  new MutationObserver(redraw).observe(root,{attributes:true,attributeFilter:['data-theme']});
  matchMedia('(prefers-color-scheme: dark)').addEventListener('change',redraw);
- if(!RM&&!FILM){new IntersectionObserver(es=>es.forEach(e=>{clearTimeout(timer);if(e.isIntersecting){step=1;turn()}}),{threshold:.4}).observe(home)}
+ if(!RM&&!FILM){new IntersectionObserver(es=>es.forEach(e=>{clearTimeout(timer);if(!e.isIntersecting)return;
+   if(!seen){seen=true;step=0;home.classList.add('still');show(0);void home.offsetWidth;home.classList.remove('still')}   // first sight: before dawn, at once
+   else if(!home.matches('.sa,.sb'))show(step);
+   timer=setTimeout(turn,6500)}),{threshold:.4}).observe(home)}
 })();
 
 /* ---------- film mode: demo.mp4 is recorded from this function ---------- */
