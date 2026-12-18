@@ -11,6 +11,8 @@ A personal newspaper that Claude writes overnight for one reader. Every morning 
 
 **To start:** point Claude Code at this repository and say "Set up my Morning Fold." ([Getting started](#getting-started))
 
+**See it:** [rahimi.github.io/morning-fold](https://rahimi.github.io/morning-fold/), the project site, with a demo issue to page through and the widget.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/img/issue-phone-dark.png">

@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ALLOWED = {
     "claude.ai": "artifact links in docs and the widget",
     "github.com": "the engine's own repository",
+    "rahimi.github.io": "the engine's own project site (GitHub Pages from docs/), linked from the README",
     "api.github.com": "the feedback relay files issues",
     "huggingface.co": "speech models for transcription and the audio edition",
     "fonts.googleapis.com": "web fonts in the issue template",
