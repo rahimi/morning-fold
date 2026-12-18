@@ -22,13 +22,14 @@ ALLOWED = {
     "fonts.gstatic.com": "web fonts in the issue template",
     "itunes.apple.com": "fetch.py podcast-find looks up a show's feed in Apple's public directory",
     "morning-fold-relay.morning-fold.workers.dev": "the project's own feedback relay",
-    "www.w3.org": "the SVG namespace every standalone .svg file declares (never fetched)",
     "www.contributor-covenant.org": "attribution the code of conduct's licence requires",
 }
 # Reserved for documentation and examples (RFC 2606 / 6761), or placeholders.
 RESERVED = re.compile(r"(^|\.)(example\.(com|org|net)|invalid|test|localhost)$|^(host|claude|x)$")
 
 URL = re.compile(r"https?://([A-Za-z0-9.-]+)")
+# The SVG namespace every standalone .svg declares: an identifier, never fetched. Only this exact attribute.
+SVG_NS = 'xmlns="http://www.w3.org/2000/svg"'
 # Bare domains such as "<name>.<tld>/feed" without a scheme.
 BARE = re.compile(r"(?<![\w@./-])((?:[a-z0-9-]+\.)+(?:com|net|org|de|co\.uk|uk|ws|bm|fm|io|news|info|eu|ch|at|fr))(?=/)", re.I)
 
@@ -50,6 +51,11 @@ def text(path):
     return raw.decode("utf-8", "replace")
 
 
+def hosts(line):
+    line = line.replace(SVG_NS, "")
+    return URL.findall(line) + BARE.findall(line)
+
+
 def ok(host):
     host = host.lower().rstrip(".")
     return host in ALLOWED or bool(RESERVED.search(host))
@@ -68,7 +74,7 @@ class PublicHosts(unittest.TestCase):
             if body is None:
                 continue
             for n, line in enumerate(body.splitlines(), 1):
-                for host in URL.findall(line) + BARE.findall(line):
+                for host in hosts(line):
                     if not ok(host):
                         bad.append(f"{f.relative_to(ROOT)}:{n}: {host}")
         self.assertEqual(bad, [], "hosts not on the allowlist (real sources must never be in the engine):\n"
@@ -79,6 +85,9 @@ class PublicHosts(unittest.TestCase):
         self.assertFalse(ok("www." + fake))
         self.assertEqual(BARE.findall(f" see {fake}/feed "), [fake])
         self.assertTrue(ok("aldine-insurance-wire.example.invalid"))
+        self.assertEqual(hosts(f'<svg {SVG_NS} width="1">'), [])
+        other = "http" + "://www.w3" + ".org/TR/SVG2/"  # any other w3.org address still fails
+        self.assertEqual([h for h in hosts(f"<a href='{other}'>") if not ok(h)], ["www.w3.org"])
 
 
 if __name__ == "__main__":
