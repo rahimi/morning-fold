@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """The Home Screen widget's data (site/widget/; RUN.md, "The widget").
 
-  python3 engine/tools/widget.py data --date YYYY-MM-DD [--week] [--audio] --out PATH
+  python3 engine/tools/widget.py data --date YYYY-MM-DD [--week | --empty] [--audio] --out PATH
       Writes the widget's data.json: the masthead, the paper's language and labels, the colours of site/theme.css
       when it sets any, the issue's stories and In brief items (issues/<date>.json, each with its `short`) linked to
       their pages, the dated Event nodes of the next 21 days, and the open theses (with --week, or when a thesis
       moved in the issue). --week: the week-ahead edition, no stories, links without page anchors.
       --audio: today's audio doc was written (step 7a), so the widget shows a Listen row.
+      --empty: only the paper (masthead, language, labels, colours, link): the widget shows that the next issue is coming.
       Refuses (exit 1, writes nothing) a story or In brief item without a `short` of at most 40 characters.
       Events without a name or props.short of at most 28 characters, and theses without props.short of at most
       30, are left out and listed under `warnings`. Prints {"out", "stories", "brief", "dates", "theses", "warnings"}.
@@ -46,7 +47,7 @@ def colors():
     return out
 
 
-def build(date, week=False, audio=False):
+def build(date, week=False, audio=False, empty=False):
     url = paths.cfg("artifact_url")
     if not url:
         raise SystemExit("reader.md has no artifact_url: the widget links to the edition")
@@ -60,6 +61,8 @@ def build(date, week=False, audio=False):
     if audio:
         data["audio"] = url + "#listen"
     warnings, moved, back = [], False, None
+    if empty:
+        return data, warnings
     if not week:
         p = os.path.join(paths.HOME, "issues", date + ".json")
         if not os.path.exists(p):
@@ -119,12 +122,13 @@ def main(argv):
     d = sub.add_parser("data")
     d.add_argument("--date", required=True)
     d.add_argument("--week", action="store_true")
+    d.add_argument("--empty", action="store_true")
     d.add_argument("--audio", action="store_true")
     d.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     try:
         datetime.date.fromisoformat(a.date)
-        data, warnings = build(a.date, a.week, a.audio)
+        data, warnings = build(a.date, a.week, a.audio, a.empty)
     except (SystemExit, ValueError) as e:
         print(json.dumps({"error": str(e)}, ensure_ascii=False, indent=1))
         sys.exit(1)

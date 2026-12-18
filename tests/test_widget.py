@@ -113,6 +113,10 @@ class Widget(unittest.TestCase):
         self.assertEqual(len(warns), 2)
         self.assertTrue(warns[0].startswith("event event:long") and warns[1].startswith("thesis thesis:noshort"), warns)
 
+    def test_empty_holds_only_the_paper(self):
+        _, d = data(self, home_with(self), "--date", "2026-03-20", "--empty")      # no issue file needed
+        self.assertEqual(sorted(d), ["at", "colors", "date", "kind", "labels", "lang", "title", "url"])
+
     def test_labels_follow_the_language(self):
         _, d = data(self, home_with(self, lang="de-DE"), "--date", "2026-03-03")
         self.assertEqual((d["lang"], d["labels"]["brief"]), ("de", "Kurz notiert"))
