@@ -80,6 +80,16 @@ class Widget(unittest.TestCase):
         _, d = data(self, home, "--date", "2026-03-11")
         self.assertEqual((d["brief"], d["theses"][0]["url"][-3:]), ([], "#p3"))
 
+    def test_own_page_ids_win(self):
+        home = home_with(self)
+        iss = {"date": "2026-03-13", "theses": [{"moved": True}],
+               "stories": [{"headline": "A", "short": "A"}, {"headline": "B", "short": "B", "page": "p3"}],
+               "in_brief": [{"headline": "C", "short": "C", "page": 4}]}             # an extra page sits at p2
+        write(os.path.join(home, "issues", "2026-03-13.json"), json.dumps(iss))
+        _, d = data(self, home, "--date", "2026-03-13")
+        self.assertEqual([s["url"][-3:] for s in d["stories"]] + [d["brief"][0]["url"][-3:], d["theses"][0]["url"][-3:]],
+                         ["#p1", "#p3", "#p4", "#p5"])
+
     def test_refuses_missing_or_long_short(self):
         home = home_with(self)
         out = os.path.join(os.path.dirname(home), "work", "widget.json")

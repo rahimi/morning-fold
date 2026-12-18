@@ -13,7 +13,8 @@
       30, are left out and listed under `warnings`. Prints {"out", "stories", "brief", "dates", "theses", "warnings"}.
 
 Page anchors follow the template's order: the cover p0, stories p1..pN, In brief p(N+1) when there is any, then
-the back page.
+the back page. A story or In brief item with its own `page` (3 or "p3", written when extra pages shift the ids) keeps
+it; the back page is then the page after the highest one.
 """
 import argparse
 import datetime
@@ -77,11 +78,13 @@ def build(date, week=False, audio=False, empty=False):
         if bad:
             raise SystemExit("; ".join(bad))
         n = len(iss.get("stories") or [])
-        data["stories"] = [{"page": k + 1, "kicker": s.get("kicker", ""), "short": s["short"].strip(),
-                            "headline": s.get("headline", ""), "url": f"{url}#p{k + 1}"}
+        page = lambda it, k: int(str(it["page"]).lstrip("p")) if str(it.get("page", "")).lstrip("p").isdigit() else k
+        data["stories"] = [{"page": page(s, k + 1), "kicker": s.get("kicker", ""), "short": s["short"].strip(),
+                            "headline": s.get("headline", ""), "url": f"{url}#p{page(s, k + 1)}"}
                            for k, s in enumerate(iss.get("stories") or [])]
-        data["brief"] = [{"short": b["short"].strip(), "url": f"{url}#p{n + 1}"} for b in iss.get("in_brief") or []]
-        back = f"{url}#p{n + 1 + bool(data['brief'])}"
+        briefs = [(b["short"].strip(), page(b, n + 1)) for b in iss.get("in_brief") or []]
+        data["brief"] = [{"short": t, "url": f"{url}#p{pg}"} for t, pg in briefs]
+        back = f"{url}#p{max([n + bool(briefs)] + [x['page'] for x in data['stories']] + [pg for _, pg in briefs]) + 1}"
         moved = any(t.get("moved") for t in iss.get("theses") or [])
     nodes, _ = graph.load()
     end = (datetime.date.fromisoformat(date) + datetime.timedelta(days=21)).isoformat()
