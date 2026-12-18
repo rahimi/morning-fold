@@ -6,10 +6,10 @@
   "reinsurance catastrophe pricing capacity primary insurers"
  ],
  "sources": [
-  {"id": "source:insurance-journal", "name": "Insurance Journal", "kind": "feed", "url": "https://www.insurancejournal.com/", "feed": "https://www.insurancejournal.com/rss/news/", "lang": "en", "cadence": "daily", "status": "active"},
-  {"id": "source:reinsurance-news", "name": "Reinsurance News", "kind": "feed", "url": "https://www.reinsurancene.ws/", "feed": "https://www.reinsurancene.ws/feed/", "lang": "en", "cadence": "daily", "status": "active"},
-  {"id": "source:artemis", "name": "Artemis", "kind": "feed", "url": "https://www.artemis.bm/", "feed": "https://www.artemis.bm/feed/", "lang": "en", "cadence": "daily", "status": "candidate"},
-  {"id": "source:bank-of-england-news", "name": "Bank of England news", "kind": "feed", "url": "https://www.bankofengland.co.uk/news", "feed": "https://www.bankofengland.co.uk/rss/news", "lang": "en", "cadence": "daily", "status": "active", "text": "Regulator: prudential supervision of insurers."},
-  {"id": "source:leadership-in-insurance-podcast", "name": "The Leadership in Insurance Podcast", "kind": "podcast", "group": "trade", "feed": "https://feeds.acast.com/public/shows/62822c55f7114f0012f2582a", "lang": "en", "cadence": "weekly", "status": "candidate"}
+  {"id": "source:aldine-insurance-wire", "name": "Aldine Insurance Wire", "kind": "feed", "url": "https://aldine-insurance-wire.example.invalid/", "feed": "https://aldine-insurance-wire.example.invalid/feed/", "lang": "en", "cadence": "daily", "status": "active"},
+  {"id": "source:cat-capacity-review", "name": "Cat Capacity Review", "kind": "feed", "url": "https://cat-capacity-review.example.invalid/", "feed": "https://cat-capacity-review.example.invalid/feed/", "lang": "en", "cadence": "daily", "status": "active"},
+  {"id": "source:larkspan-risk-notes", "name": "Larkspan Risk Notes", "kind": "feed", "url": "https://larkspan-risk-notes.example.invalid/", "feed": "https://larkspan-risk-notes.example.invalid/feed/", "lang": "en", "cadence": "daily", "status": "candidate"},
+  {"id": "source:northmark-authority-news", "name": "Northmark Insurance Authority news", "kind": "feed", "url": "https://northmark-authority.example.invalid/news", "feed": "https://northmark-authority.example.invalid/news/feed/", "lang": "en", "cadence": "daily", "status": "active", "text": "Regulator: prudential supervision of insurers."},
+  {"id": "source:claims-floor-podcast", "name": "The Claims Floor", "kind": "podcast", "group": "trade", "feed": "https://podcasts.example.invalid/claims-floor/feed.xml", "lang": "en", "cadence": "weekly", "status": "candidate"}
  ]
 }
