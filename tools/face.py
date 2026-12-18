@@ -8,7 +8,7 @@ contributors, not for runs).
 Renders, with examples/instance as the instance and nothing else, in the engine's default look:
   docs/img/issue-{phone,desktop}-{light,dark}.png   the edition template's sample pages (site.py template issue):
                                            phone = the cover, story-phone-* = its first story, desktop = cover and story side by side
-  docs/img/widget-<size>.png               the Home Screen widget in its sizes, from site/widget/preview.json
+  docs/img/widget-{small,medium,large,week}.png   the widget as the site draws it with widget.js from its sample
   docs/demo/issue.html, docs/demo/week.html   the site's live demo: the issue and week-ahead pages as site.py builds them
   docs/site/page-<n>-<scheme>.webp, week-<scheme>.webp   the demo's pages for the site's phone and week pictures
   docs/brand/social-preview.png            the repository's social preview (1280 x 640): the stacked logo and the demo's cover
@@ -21,7 +21,7 @@ Renders, with examples/instance as the instance and nothing else, in the engine'
 docs/index.html (the site), the logos in docs/brand/ and docs/img/week.svg are written by hand and not touched here. Run it again
 after a template change; without one the files come out the same (fonts load from Google Fonts, so render online).
 """
-import argparse, base64, io, json, os, re, shutil, subprocess, sys, tempfile
+import argparse, io, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 ENGINE = Path(__file__).resolve().parent.parent
@@ -96,12 +96,16 @@ def readme_pictures(browser):
                 page.click("#next"); page.wait_for_timeout(200)
                 write(DOCS / "img" / f"story-phone-{scheme}.png", png(shot(page)))
             page.close()
-    for pic in json.loads((ENGINE / "site" / "widget" / "preview.json").read_text())["pictures"]:
-        page = browser.new_page(viewport={"width": pic["width"], "height": pic["height"]}, device_scale_factor=2)
-        page.set_content(f"<style>*{{margin:0}}svg{{display:block}}</style>{base64.b64decode(pic['src'].split(',', 1)[1]).decode()}")
-        slug = pic["caption"].split(" (")[0].lower().replace(" ", "-")
-        write(DOCS / "img" / f"widget-{slug}.png", png(shot(page, omit_background=True)))
-        page.close()
+    # the widget as the site draws it with widget.js (light, the weekday sizes, then Sunday's large), on no ground
+    page = opened(browser, DOCS / "index.html", "light", viewport={"width": 1200, "height": 900}, device_scale_factor=2)
+    page.add_style_tag(content="html,body,.wpanel{background:none!important}.wg{box-shadow:none!important}")
+    page.wait_for_function("document.querySelectorAll('#wrow .wg').length === 3")
+    for name, el in zip(("small", "medium", "large"), page.query_selector_all("#wrow .wg")):
+        write(DOCS / "img" / f"widget-{name}.png", png(el.screenshot(animations="disabled", caret="hide", omit_background=True)))
+    page.click(".wtabs button[data-v=week]")
+    page.wait_for_function("document.querySelector('#wrow .wg.large').textContent.includes('Week ahead')")
+    write(DOCS / "img" / "widget-week.png", png(page.query_selector("#wrow .wg.large").screenshot(animations="disabled", caret="hide", omit_background=True)))
+    page.close()
 
 
 def site_pictures(browser):
