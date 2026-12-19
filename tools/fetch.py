@@ -464,13 +464,14 @@ def cmd_sources(args):
     known |= {episode_key(n["props"].get("source"), n["props"].get("published"), t) for n in nodes.values()
               if n["type"] == "Article" and n.get("props", {}).get("kind") == "podcast" for t in (n["name"], n["name"].split(": ", 1)[-1])}
     today = datetime.date.today()
+    declared = {s.get("id") or "source:" + graph.slug(s.get("name", "")) for s in paths.sources_file()["sources"]}
+    # no status: read only if sources.json declares it (seed gives those one); anything else was only cited
     srcs = [n for n in nodes.values() if n["type"] == "Source"
-            and n.get("props", {}).get("status", "seed") in statuses
+            and (n.get("props", {}).get("status") or ("active" if n["id"] in declared else "citation")) in statuses
             and (n.get("props", {}).get("url") or n.get("props", {}).get("feed"))   # no address: cited, never read
             and (not only_due or due(n.get("props", {}), today))]
     results, items, seen, upcoming = [], [], set(), []
     max_age = int(paths.cfg("max_item_age_days"))
-    declared = {s.get("id") or "source:" + graph.slug(s.get("name", "")) for s in paths.sources_file()["sources"]}
     unseeded = sorted(declared - set(nodes))
     # Undated links (listing pages without a feed) carry no date, so a link is news only on the day it first
     # appears on its page; ever after it is backlog. data/first_seen.json remembers {url: [first_seen, last_seen]}.

@@ -9,6 +9,7 @@ What each engine release changes in a reader's paper, newest first. Instances ta
 - The paper keeps a short name for every story, In brief item and thesis, so the widget never cuts a headline.
 - Nothing to set up: the new settings `widget` and `widget_url` start as "ask" and empty, so the paper asks before it makes anything. Reply "no widget" to stop the question.
 - **A new default look, the mf look.** Papers without their own `site/theme.css` now come in warm paper and night ink, with the same blue for links and labels and a small sun-orange rule under the masthead; the dark version is night blue. The week ahead and the widget share it, and the widget shows the f-with-sun mark before the first edition. Papers with their own `site/theme.css` keep their colours (a `--sun` there sets the rule and the mark's sun). A paper with its own copy of the issue or week template keeps that template's look, while its widget takes the new default unless `site/theme.css` sets the colours.
+- **Only the sources you chose are read.** A site the paper cites for one article used to be read every day from then on and could crowd the top of the ranked list; such a source now counts as cited, never read. Sources in your `sources.json` are read as before.
 
 ### Instance changes
 - None.
