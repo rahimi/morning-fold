@@ -59,10 +59,6 @@ class Graph(unittest.TestCase):
         self.assertEqual(b["reactions_30d"], {"by_kicker": {"People moves": {"more": 1}}, "by_entity": {"Tallyfern": {"more": 1}}})
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SourceStatus(unittest.TestCase):
     """A Source the run creates for a cited article is never read; a source sources.json declares is."""
 
@@ -99,3 +95,7 @@ class SourceStatus(unittest.TestCase):
         self.assertIn(declared, out)
         self.assertNotIn("source:cited-portal", out)
         self.assertNotIn("source:legacy-cited", out)
+
+
+if __name__ == "__main__":
+    unittest.main()
