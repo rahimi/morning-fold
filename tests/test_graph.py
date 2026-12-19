@@ -59,5 +59,43 @@ class Graph(unittest.TestCase):
         self.assertEqual(b["reactions_30d"], {"by_kicker": {"People moves": {"more": 1}}, "by_entity": {"Tallyfern": {"more": 1}}})
 
 
+class SourceStatus(unittest.TestCase):
+    """A Source the run creates for a cited article is never read; a source sources.json declares is."""
+
+    def test_cited_sources_are_not_read(self):
+        home = tmp_home(self)
+        p = os.path.join(home, "graph", "nodes.jsonl")
+        rows = [json.loads(l) for l in open(p, encoding="utf-8")]
+        for n in rows:                                  # silence the example's own sources: no network in tests
+            if n["type"] == "Source":
+                n.setdefault("props", {})["status"] = "dead"
+        with open(p, "w", encoding="utf-8") as f:
+            f.writelines(json.dumps(n) + "\n" for n in rows)
+        dead = "http://localhost:9/"                      # refused at once, never leaves the machine
+        up = {"nodes": [{"id": "source:cited-portal", "type": "Source", "name": "Cited Portal", "props": {"url": dead}},
+                        {"id": "source:kept-status", "type": "Source", "name": "Kept Status",
+                         "props": {"url": dead, "status": "candidate"}}]}
+        f = os.path.join(os.path.dirname(home), "upsert.json")
+        json.dump(up, open(f, "w", encoding="utf-8"))
+        run("graph.py", "upsert", f, home=home)        # writes the nodes, then fails on the dummy embedding model
+        nodes = {n["id"]: n for n in map(json.loads, open(p, encoding="utf-8"))}
+        self.assertEqual(nodes["source:cited-portal"]["props"]["status"], "citation")
+        self.assertEqual(nodes["source:kept-status"]["props"]["status"], "candidate")
+        # an old node without a status: read only when sources.json declares it
+        declared = json.load(open(os.path.join(home, "sources.json"), encoding="utf-8"))["sources"][0]["id"]
+        add_nodes(home, [{"id": "source:legacy-cited", "type": "Source", "name": "Legacy Cited", "props": {"url": dead}}])
+        rows = [json.loads(l) for l in open(p, encoding="utf-8")]
+        for n in rows:
+            if n["id"] == declared:
+                n["props"] = {"url": dead}
+        with open(p, "w", encoding="utf-8") as f:
+            f.writelines(json.dumps(n) + "\n" for n in rows)
+        out = run("fetch.py", "sources", "--peek", home=home, check=True).stdout
+        self.assertIn("source:kept-status", out)
+        self.assertIn(declared, out)
+        self.assertNotIn("source:cited-portal", out)
+        self.assertNotIn("source:legacy-cited", out)
+
+
 if __name__ == "__main__":
     unittest.main()

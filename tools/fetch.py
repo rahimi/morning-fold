@@ -464,14 +464,16 @@ def cmd_sources(args):
     known |= {episode_key(n["props"].get("source"), n["props"].get("published"), t) for n in nodes.values()
               if n["type"] == "Article" and n.get("props", {}).get("kind") == "podcast" for t in (n["name"], n["name"].split(": ", 1)[-1])}
     today = datetime.date.today()
+    declared = {s.get("id") or "source:" + graph.slug(s.get("name", "")): s.get("status", "active")
+                for s in paths.sources_file()["sources"]}
+    # no status on the node: the status sources.json declares (seed gives one); not declared means only cited
     srcs = [n for n in nodes.values() if n["type"] == "Source"
-            and n.get("props", {}).get("status", "seed") in statuses
+            and (n.get("props", {}).get("status") or declared.get(n["id"], "citation")) in statuses
             and (n.get("props", {}).get("url") or n.get("props", {}).get("feed"))   # no address: cited, never read
             and (not only_due or due(n.get("props", {}), today))]
     results, items, seen, upcoming = [], [], set(), []
     max_age = int(paths.cfg("max_item_age_days"))
-    declared = {s.get("id") or "source:" + graph.slug(s.get("name", "")) for s in paths.sources_file()["sources"]}
-    unseeded = sorted(declared - set(nodes))
+    unseeded = sorted(set(declared) - set(nodes))
     # Undated links (listing pages without a feed) carry no date, so a link is news only on the day it first
     # appears on its page; ever after it is backlog. data/first_seen.json remembers {url: [first_seen, last_seen]}.
     # A source read for the first time sets its baseline: everything on its page then is backlog.

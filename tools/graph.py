@@ -383,7 +383,8 @@ def upsert(data):
         if nid in nodes and nodes[nid]["type"] != n["type"] and not n.get("id"):
             nid = f"{n['type'].lower()}:{slug(n['name'])}"
         cur = nodes.get(nid)
-        if cur is None:
+        new = cur is None
+        if new:
             cur = {"id": nid, "type": n["type"], "name": n.get("name", nid), "created": ts}
             if BACKFILL:
                 cur["backfill"] = True
@@ -399,6 +400,8 @@ def upsert(data):
             cur.setdefault("props", {}).update(n["props"])
         if n.get("sources"):
             cur["sources"] = sorted(set(cur.get("sources", [])) | set(n["sources"]))
+        if new and cur["type"] == "Source":     # a source a reporter cites is not one the reader chose: never read it
+            cur.setdefault("props", {}).setdefault("status", "citation")
         cur["updated"] = ts
     # The same fact by its fields, not its hash: an edge's id is fixed when it is created, so after its
     # valid_from was corrected (or was given as null rather than omitted) a hash of the new fields misses it,
@@ -745,7 +748,7 @@ def cmd_brief(args):
         deg[e["src"]] += 1; deg[e["dst"]] += 1
     watched = [{"id": i, "name": nodes[i]["name"], "type": nodes[i]["type"], "facts": c}
                for i, c in deg.most_common(60) if i in nodes and nodes[i]["type"] in ACTOR_TYPES][:20]
-    src = collections.Counter(n.get("props", {}).get("status", "seed") for n in nodes.values() if n["type"] == "Source")
+    src = collections.Counter(n.get("props", {}).get("status", "citation") for n in nodes.values() if n["type"] == "Source")
     rd = paths.reader()
     reader_node = next((n for n in nodes.values() if n["type"] == "Reader"), {})
     # every headline the paper printed in the last 7 days (all editions, also-noted lines too): never run them again
