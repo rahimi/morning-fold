@@ -118,7 +118,8 @@ class SessionStart(unittest.TestCase):
                                 "PATH": shim + os.pathsep + os.environ["PATH"]})
         self.assertEqual(r.returncode, 0)
         res = json.load(open(os.path.join(home, ".work", "session_start.json")))
-        self.assertEqual((res["core_installed"], res["audio_extra"], res["engine_initialised"]), ("present", "off", False))
+        self.assertEqual((res["core_installed"], res["audio_extra"], res["voice_model"], res["engine_initialised"]),
+                         ("present", "off", "off", False))
 
     @unittest.skipUnless(shutil.which("shellcheck"), "shellcheck not installed")
     def test_shellcheck(self):
@@ -175,6 +176,15 @@ class Install(unittest.TestCase):
         self.assertEqual(e.exception.code, 3)
         self.assertIn("speak.py install", "".join(c.args[0] for c in err.write.call_args_list))
         self.assertNotIn("FOLD_AUDIO", "".join(c.args[0] for c in err.write.call_args_list))
+
+
+class SetupScript(unittest.TestCase):
+    def test_voice_models_match_the_pins(self):
+        """env_setup.sh downloads exactly the files model/TTS.json pins, with their sha256."""
+        text = open(os.path.join(ENGINE, "tools", "env_setup.sh"), encoding="utf-8").read()
+        listed = {tuple(ln.split()) for ln in text.split("<<'MODELS'\n")[1].split("\nMODELS")[0].splitlines()}
+        pins = json.load(open(os.path.join(ENGINE, "model", "TTS.json"), encoding="utf-8"))["languages"]
+        self.assertEqual(listed, {(lang, name, f["sha256"], f["from"]) for lang, l in pins.items() for name, f in l["files"].items()})
 
 
 if __name__ == "__main__":

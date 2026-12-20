@@ -2,6 +2,8 @@
 import datetime
 import json
 import os
+import subprocess
+import sys
 import unittest
 
 from common import run, run_json, tmp_home
@@ -95,6 +97,29 @@ class SourceStatus(unittest.TestCase):
         self.assertIn(declared, out)
         self.assertNotIn("source:cited-portal", out)
         self.assertNotIn("source:legacy-cited", out)
+
+
+class EventShort(unittest.TestCase):
+    """An Event whose name is too long for the widget gets a warning until it has a props.short."""
+
+    def test_event_without_short_warns(self):
+        home = tmp_home(self)
+        code = ("import json, sys; sys.path.insert(0, sys.argv[1]); import graph; graph.sync_vecs = lambda n, e: 0; "
+                "print(json.dumps(graph.upsert(json.load(open(sys.argv[2])))))")
+        f = os.path.join(os.path.dirname(home), "events.json")
+        long = "Pellwick steps down as chief executive of Corvane"
+        json.dump({"nodes": [{"type": "Event", "name": long, "props": {"date": "2027-01-31"}},
+                             {"type": "Event", "name": long + " (short)", "props": {"date": "2027-01-31", "short": "Pellwick leaves Corvane"}},
+                             {"type": "Event", "name": "Corvane AGM", "props": {"date": "2027-02-02"}},
+                             {"type": "Event", "name": long + " (odd)", "props": {"date": "2027-02-03", "short": 5}}]}, fh := open(f, "w", encoding="utf-8"))
+        fh.close()
+        tools = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools")
+        env = {**os.environ, "MORNING_FOLD_HOME": home, "MORNING_FOLD_WORK": os.path.join(os.path.dirname(home), "work")}
+        r = subprocess.run([sys.executable, "-c", code, tools, f], cwd=home, env=env, capture_output=True, text=True)
+        res = json.loads(r.stdout or r.stderr)
+        warned = [p["node"] for p in res["problems"] if "props.short" in p.get("warning", "")]
+        self.assertEqual(len(warned), 2, res["problems"])           # a short that is not text counts as none
+        self.assertTrue(all("pellwick-steps-down" in w for w in warned))
 
 
 if __name__ == "__main__":

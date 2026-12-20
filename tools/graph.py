@@ -402,6 +402,11 @@ def upsert(data):
             cur["sources"] = sorted(set(cur.get("sources", [])) | set(n["sources"]))
         if new and cur["type"] == "Source":     # a source a reporter cites is not one the reader chose: never read it
             cur.setdefault("props", {}).setdefault("status", "citation")
+        short = (cur.get("props") or {}).get("short")
+        if cur["type"] == "Event" and (cur.get("props") or {}).get("date") and len(str(cur["name"]).strip()) > SHORT_EVENT \
+                and not (isinstance(short, str) and 0 < len(short.strip()) <= SHORT_EVENT):
+            problems.append({"node": nid, "warning": f"Event without props.short: give it the event in at most {SHORT_EVENT} "
+                             "characters, in the paper's language (the widget leaves it out without one)"})
         cur["updated"] = ts
     # The same fact by its fields, not its hash: an edge's id is fixed when it is created, so after its
     # valid_from was corrected (or was given as null rather than omitted) a hash of the new fields misses it,
@@ -1341,7 +1346,7 @@ def cmd_help(args):
             "Question": "name = the question as asked, text = why it was asked, props {qid, options, asked: [dates], status: open|answered|unanswered|dropped, answer, answered_on, acted: what changed, repeat: 'weekly' (asked again each week until answered; brief marks it due)}",
             "Issue": "name, props {number, date, kind: issue|week-ahead, url}; edges CONTAINS stories",
             "Article": "name = headline, text = dense summary, props {url, published, lang, source, kind?, show?}; edge FROM its Source",
-            "Event": "name, props {date, end_date, kind, location}",
+            "Event": "name, props {date, end_date, kind, location, short: the event in at most 28 characters, for the widget}",
             "Regulator": "a supervisor, agency, ministry, court or parliament acting as such; name, text",
             "Policy": "an act, rule, standard, decision or consultation: name, props {kind: act|rule|standard|decision|consultation, status: proposed|consulting|adopted|in_force|withdrawn, jurisdiction, in_force_from}",
             "Project": "a public or industrial project (a plant, a grid line, a programme): name, props {kind, location, capacity, status: planned|approved|building|operating|cancelled}"},
@@ -1351,6 +1356,7 @@ def cmd_help(args):
         "edge": {"fields": "src, rel (UPPER_SNAKE), dst, valid_from?, valid_to?, confidence 0-1, source (Article id or URL), quote (short verbatim source wording), note, verified (date checked in a dreaming pass), current_on (date a role was confirmed still current). A quote is checked against the article text cached by fetch.py article (grounded: exact|alnum|unchecked); a quote that is not in the text is refused"}})
 
 
+SHORT_EVENT = 28   # the widget's room for a date (widget.py LIMITS["date"])
 WRITES = {"upsert", "merge", "delete", "reindex", "invalidate", "rule", "seed", "searched"}
 
 if __name__ == "__main__":

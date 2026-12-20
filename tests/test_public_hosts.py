@@ -53,7 +53,7 @@ def text(path):
 
 
 def hosts(line):
-    line = line.replace(SVG_NS, "")
+    line = line.replace(SVG_NS, "").replace(SVG_NS.replace('"', "'"), "")   # also inside a CSS data: URI
     return URL.findall(line) + BARE.findall(line)
 
 
@@ -87,6 +87,7 @@ class PublicHosts(unittest.TestCase):
         self.assertEqual(BARE.findall(f" see {fake}/feed "), [fake])
         self.assertTrue(ok("aldine-insurance-wire.example.invalid"))
         self.assertEqual(hosts(f'<svg {SVG_NS} width="1">'), [])
+        self.assertEqual(hosts("mask:url(\"data:image/svg+xml,<svg " + SVG_NS.replace('"', "'") + ">\")"), [])
         other = "http" + "://www.w3" + ".org/TR/SVG2/"  # any other w3.org address still fails
         self.assertEqual([h for h in hosts(f"<a href='{other}'>") if not ok(h)], ["www.w3.org"])
 

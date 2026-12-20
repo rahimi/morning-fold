@@ -158,7 +158,7 @@ Goal: the paper runs in the cloud every morning while their computer sleeps, and
 Before starting, ask: is their Claude plan Pro, Max, Ultra, Team or Enterprise? Cloud runs need one of these; on Team and Enterprise an admin must have scheduled tasks turned on, and on Enterprise their seat must include Claude Code. Without one, use the local fallback at the end of this step.
 
 **You prepare, without the user:**
-- The setup script: copy `engine/tools/env_setup.sh` to the clipboard (`pbcopy < engine/tools/env_setup.sh` on macOS; `wl-copy` or `xclip -sel c` on Linux) and save a copy as `.work/setup-script.txt` in case the clipboard is lost.
+- The setup script: copy `engine/tools/env_setup.sh` to the clipboard (`pbcopy < engine/tools/env_setup.sh` on macOS; `wl-copy` or `xclip -sel c` on Linux) and save a copy as `.work/setup-script.txt` in case the clipboard is lost. The cloud never reads this file from the repository, and it never has to be pasted again: whatever a later release needs, the paper's session hook (`engine/tools/session_start.sh`) installs or fetches at the start of each session.
 - The schedule: start time about two hours before `publish_by`, earlier with many podcasts to transcribe (step 4); as cron `CRON_TZ=<their timezone> <min> <hour> * * *` (a cron without `CRON_TZ` is UTC and drifts an hour with daylight saving). Say the start time back to them in their time zone; set `quiet_window` from it (step 3).
 
 **The user does, one step at a time:**

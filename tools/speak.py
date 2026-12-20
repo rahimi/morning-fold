@@ -293,7 +293,7 @@ def model_files(lang, download=False):
                                  f"python3 tools/speak.py models --download {lang}")
             import get_model
             os.makedirs(d, exist_ok=True)
-            tmp = p + ".part"
+            tmp = f"{p}.part.{os.getpid()}"   # a second download at the same time (the session hook's) never shares it
             print(f"downloading {name} ({f['size'] / 1e6:.0f} MB)", file=sys.stderr)
             try:
                 get_model.download(f["from"], tmp)

@@ -30,7 +30,17 @@ if [ "$(py 'import paths, speak; print(paths.cfg("audio") == "on" and speak.base
   fi
 fi
 
-printf '{"python": "%s", "engine_initialised": %s, "core_installed": "%s", "audio_extra": "%s", "seconds": %d}\n' \
-  "$(python3 -c 'import platform; print(platform.python_version())')" "$engine" "$core" "$audio" "$SECONDS" \
+# The voice model, in the background: the run speaks it about a quarter of an hour later, so the download costs the
+# run no time. speak.py skips files already in the cache and checks each by its sha256.
+voice=off
+if [ "$audio" = present ] || [ "$audio" = installed ]; then
+  voice=fetching
+  lang="$(py 'import paths, speak; print(speak.base_lang(paths.cfg("language")))')"
+  detach=""; command -v setsid >/dev/null && detach=setsid
+  nohup $detach python3 engine/tools/speak.py models --download "${lang:-en}" >.work/voice_model.log 2>&1 </dev/null &
+fi
+
+printf '{"python": "%s", "engine_initialised": %s, "core_installed": "%s", "audio_extra": "%s", "voice_model": "%s", "seconds": %d}\n' \
+  "$(python3 -c 'import platform; print(platform.python_version())')" "$engine" "$core" "$audio" "$voice" "$SECONDS" \
   >.work/session_start.json
 exit 0

@@ -34,7 +34,7 @@ LABELS = {
     "de": {"listen": "Anhören", "brief": "Kurz notiert", "story": "Seite", "forecast": "Prognose",
            "today": "Heute", "from": "Vom", "week": "Wochenvorschau", "empty": "Nächste Ausgabe am Morgen"},
 }
-TOKENS = ("page", "ink", "muted", "accent", "sun")
+TOKENS = ("paper", "page", "ink", "muted", "accent", "sun")
 
 
 def colors():
