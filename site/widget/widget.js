@@ -39,19 +39,17 @@ const safe = u => (typeof u === "string" && /^https:\/\/claude\.ai\//.test(u) ? 
 const link = (u, node) => (u ? Link(u, node) : node);   // no Link without an address
 const str = (v, n) => (typeof v === "string" ? v.trim().slice(0, n) : "");
 
-// The Lock Screen's lines: the paper and its day, then the lead (the next date on the week ahead).
-const lockDates = ctx => { const is = ctx.state.issue, today = dayOf(ctx.now, ctx.timeZone);
-  return is ? is.dates.filter(x => { const n = dayOf(x.date, "UTC") - today; return (n >= 0 || dayOf(x.end, "UTC") >= today) && n <= 20; }) : []; };
-const lockLines = ctx => { const is = ctx.state.issue;
-  if (!is) return [TITLE, LABELS.empty];
-  const L = is.labels, locale = is.lang || ctx.locale, today = dayOf(ctx.now, ctx.timeZone), day = dayOf(is.date, "UTC");
-  const when = x => sayDay(dayOf(x.date, "UTC"), locale, { month: "short", day: "numeric" }), dates = lockDates(ctx);
-  const stamp = sayDay(day, locale, { month: "short", day: "numeric" }), old = today - day > (is.week ? 6 : 0);
-  const head = old ? L.from + " " + stamp : (is.week ? L.week : is.title) + " · " + stamp;   // an old edition says so, as on the Home Screen
-  if (is.week) return [head, dates[0] ? when(dates[0]) + ": " + dates[0].title : L.empty];
-  const s = is.stories;
-  return [head, s[0] ? s[0].short : ""];
-};
+// The Lock Screen and the large sizes turn through the edition by themselves: one page every ROT minutes, the lead
+// first, from the moment the edition arrived (timeline entries iOS plays with no code running; a widget can't scroll).
+const ROT = 15, ROTS = 48, TURNS = ["large", "extraLarge", "extraWide"], LOCKS = ["rectangular", "inline"];
+const turn = (now, since, n) => Math.max(0, Math.floor((now - (since || now)) / (ROT * 60000))) % n;
+const lockPick = ctx => { const m = model(ctx); if (m.empty) return null;
+  const items = m.is.week ? m.dates : [...m.stories, ...m.brief];
+  if (!items.length) return { meta: m.title, text: m.is.week ? m.L.week : m.title };   // an edition with nothing to turn
+  const x = items[turn(ctx.now, m.is.since, items.length)];
+  const meta = m.old ? m.L.from + " " + m.short(m.is.date) : x.kind === "date" ? m.wday(x.date) : x.meta.split(" · ")[0];
+  return { meta, text: x.text }; };
+const smallF = () => Text("mf", { font: 15, weight: "bold", design: "serif", label: TITLE });
 
 // ---- shared by the layout variants: the edition as rows, the empty state, the tabs ----
 const PCT = p => Math.round(p * 100);
@@ -73,7 +71,9 @@ const model = ctx => {
   m.stamp = (m.old ? L.from + " " + short(is.date) : m.when);
   const due = is.dates.map(x => ({ ...x, n: dayOf(x.date, "UTC") - today })).filter(x => (x.n >= 0 || dayOf(x.end, "UTC") >= today) && x.n <= 20);
   m.due = due;
-  m.stories = is.stories.map((s, i) => ({ kind: "story", tab: String(s.page), meta: s.kicker || L.story + " " + s.page, text: s.short, headline: s.headline, url: s.url, lead: i === 0, page: s.page }));
+  // large and up turn their lead through the stories, a page every ROT minutes, as the Lock Screen does
+  const cur = TURNS.includes(ctx.family) && !is.week && is.stories.length > 1 ? turn(ctx.now, is.since, is.stories.length) : 0;
+  m.stories = is.stories.map((s, i) => ({ kind: "story", tab: String(s.page), meta: s.kicker || L.story + " " + s.page, text: s.short, headline: s.headline, url: s.url, lead: i === cur, page: s.page }));
   m.listen = is.audio ? { kind: "listen", tab: "▶", meta: L.listen, text: L.listen, url: is.audio } : null;
   m.dates = due.map(x => ({ kind: "date", tab: String(new Date(dayOf(x.date, "UTC") * DAY).getUTCDate()), meta: x.n <= 0 ? L.today : wday(x.date), text: x.title, url: x.url, date: x.date, n: x.n }));
   m.brief = is.brief.map(s => ({ kind: "brief", tab: "·", meta: L.brief, text: s.short, url: s.url }));
@@ -95,7 +95,7 @@ const spark = (m, x, w, h = 26) => x.history && x.history.length > 1
 // the week ahead leads with its next date; with none, with its own name
 const weekLead = m => { const next = m.dates[0];
   return next ? { kicker: m.L.week + " · " + m.wday(next.date), short: next.text, headline: "", url: next.url, item: next } : { kicker: m.title, short: m.L.week, headline: "", url: m.home }; };
-const storyLead = m => { const s = m.stories[0]; return { kicker: s.meta, short: s.text, headline: s.headline, url: s.url, item: s }; };
+const storyLead = m => { const s = m.stories.find(x => x.lead); return { kicker: s.meta, short: s.text, headline: s.headline, url: s.url, item: s }; };
 // The lockup (docs/brand/lockup-italic-*.svg): the mark stands on the name's baseline, 1.55 of its capital heights
 // tall and 0.39 of them before it; a leading article is italic, the rest upright ("The" Morning Fold).
 const CAP = 0.7;   // the capital height of the widget's fonts, per point of type size
@@ -121,7 +121,7 @@ const grid = (m, gw, ch, links, weeks = 2) => { const cw = gw / 7, wd = (new Dat
 
 widget = {
   layout: 2,
-  initialState: { issue: null }, refreshMinutes: 720,
+  initialState: { issue: null }, refreshMinutes: 180,
   async load(ctx) {
     const d = storage.get("data", null);
     if (!d || typeof d !== "object" || typeof d.date !== "string" || isNaN(dayOf(d.date, "UTC"))) return;
@@ -131,14 +131,22 @@ widget = {
     for (const k in DEFAULT) { const c = d.colors && d.colors[k] || {}; colors[k] = { light: hex(c.light) ? c.light : DEFAULT[k].light, dark: hex(c.dark) ? c.dark : DEFAULT[k].dark }; }
     // the widget sits on the paper's ground, as the edition does; a theme that sets its page but no paper keeps its page
     const own = d.colors || {}; if (!own.paper && own.page) colors.paper = colors.page;
-    ctx.state.issue = { date: d.date, week, url, title: str(d.title, 40) || TITLE, lang: str(d.lang, 12), labels, colors, audio: safe(d.audio),
+    const prev = ctx.state.issue, since = prev && prev.date === d.date && prev.week === week && prev.since ? prev.since : ctx.now;
+    ctx.state.issue = { date: d.date, week, since, url, title: str(d.title, 40) || TITLE, lang: str(d.lang, 12), labels, colors, audio: safe(d.audio),
       stories: week ? [] : arr(d.stories, 8).filter(s => str(s.short, 60)).map((s, i) => ({ page: +s.page || i + 1, kicker: str(s.kicker, 60), short: str(s.short, 60), headline: str(s.headline, 200) || str(s.short, 60), url: safe(s.url) || url })),
       brief: week ? [] : arr(d.brief, 12).filter(s => str(s.short, 60)).map(s => ({ short: str(s.short, 60), url: safe(s.url) || url })),
       dates: arr(d.dates, 12).filter(x => str(x.title, 40) && !isNaN(dayOf(x.date, "UTC"))).map(x => ({ date: x.date, end: str(x.end, 10), title: str(x.title, 40), url: safe(x.url) || url })),
       theses: arr(d.theses, 12).filter(x => str(x.short, 40) && typeof x.p === "number").map(x => ({ short: str(x.short, 40), p: Math.min(1, Math.max(0, x.p)), url: safe(x.url) || url,
         history: (Array.isArray(x.history) ? x.history : []).filter(v => typeof v === "number").slice(-12).map(v => Math.min(1, Math.max(0, v))) })) };
   },
-  timeline(ctx) { return midnights(ctx.now); },
+  // the pages turn every ROT minutes, 12 hours ahead on the Lock Screen and 3 on the large sizes (the iPhone holds about
+  // 400,000 characters of pictures a size; a reload every 3 hours goes on from there); elsewhere only the day turns
+  timeline(ctx) { const f = ctx.family, is = ctx.state.issue, step = ROT * 60000;
+    const turning = is && (LOCKS.includes(f) ? (is.week ? is.dates.length : is.stories.length + is.brief.length) > 1 : TURNS.includes(f) && !is.week && is.stories.length > 1);
+    if (!turning) return midnights(ctx.now);
+    const s = is.since || ctx.now, first = s + (Math.floor((ctx.now - s) / step) + 1) * step;
+    const at = [...Array.from({ length: LOCKS.includes(f) ? ROTS : 12 }, (_, i) => first + i * step), ...midnights(ctx.now).map(x => x.at)].sort((a, b) => a - b).filter((x, i, all) => x !== all[i - 1]).slice(0, 60);
+    return at.map(x => ({ at: x, state: {} })); },
   relevantNow(ctx) { const is = ctx.state.issue; if (!is) return false; const today = dayOf(ctx.now, ctx.timeZone);
     return dayOf(is.date, "UTC") === today || is.dates.some(x => dayOf(x.date, "UTC") === today); },
   render(ctx) {
@@ -149,51 +157,60 @@ widget = {
     const { f, H, W, is, L } = m, wide = f === "extraWide";
     const lead = is.week ? weekLead(m) : storyLead(m), cal = is.week && f !== "small" && f !== "medium";
     const first = lead.item && !cal ? [lead.item] : [];
-    const rest = [...m.stories.filter(x => !x.lead), ...m.dates.filter(x => cal || x !== lead.item), ...m.brief, ...m.theses];
+    const rest = [...m.stories.filter(x => !x.lead), ...m.brief, ...m.dates.filter(x => cal || x !== lead.item), ...m.theses];   // today's pages first
     const headed = { ...m.base, padding: { horizontal: 4, bottom: 4 } };
     const row = (x, h, sparkW, lines = 2) => link(x.url, HStack({ spacing: 12, height: h, maxWidth: "infinity" }, plate(x, lines === 1 ? 28 : 32),
       serif(x.text, 15, x.kind === "story" ? "semibold" : "regular", { lineLimit: lines, ...(lines === 1 ? { minScale: 0.75 } : {}), ...LEFT }), sparkW && x.kind === "thesis" ? spark(m, x, sparkW) : null));
-    if (f === "small") { const h = H - 68, pages = [...first, ...(m.listen ? [m.listen] : []), ...rest];
+    // listening is a control in the header, never a page of its own
+    if (f === "small") { const h = H - 68, pages = [...first, ...rest];
       return VStack(headed, List({ id: "pages", spacing: 0 },
-        Header({ height: 32 }, link(m.home, HStack({ spacing: 6 }, mark(14), mono(sayDay(m.day, m.locale, { weekday: "short" }), 13, { weight: "semibold", color: m.old ? C.accent : C.ink, height: 32, ...LEFT })))),
-        pages.map(x => VStack({ align: "leading", spacing: 4, height: h, maxWidth: "infinity", frameAlign: "topLeading" },
+        Header({ height: 32 }, link(m.home, HStack({ spacing: 6 }, mark(14), mono(sayDay(m.day, m.locale, { weekday: "short" }), 13, { weight: "semibold", color: m.old ? C.accent : C.ink, height: 32, minScale: 0.8, ...LEFT })))),
+        pages.map(x => VStack({ align: "leading", spacing: 6, height: h, maxWidth: "infinity", frameAlign: "topLeading" },
           HStack({ spacing: 8 }, link(x.url, plate(x)), mono(x.meta.split(" · ")[0], 13, { color: x.kind === "date" ? C.accent : C.muted, minScale: 0.7, maxWidth: "infinity", frameAlign: "leading" })),
-          Spacer({ minLength: 0 }), serif(x.text, 13, "semibold", { lineLimit: 3, minScale: 0.7, ...LEFT }))))); }
+          serif(x.text, Math.max(...x.text.split(" ").map(w => w.length)) > 11 ? 15 : 17, "semibold", { lineLimit: 3, minScale: 0.7, ...LEFT }), Spacer({ minLength: 0 }))))); }
     const listenHead = s => Header({ height: 32 }, m.listen
       ? link(m.listen.url, mono("▶ " + L.listen, 13, { weight: "semibold", color: C.accent, minScale: 0.8, height: 32, ...LEFT }))
       : link(m.home, mono(s, 13, { weight: "semibold", color: C.muted, minScale: 0.8, height: 32, ...LEFT })));
     if (f === "medium") { const h = (H - 68) / 2;
       return VStack(headed, List({ id: "pages", spacing: 0 },
-        Header({ height: 32 }, link(m.home, VStack({ height: 32, maxWidth: "infinity", frameAlign: "leading" }, withMF(13, mono(is.week ? L.week : m.stamp, 13, { weight: "semibold", color: m.old ? C.accent : C.ink, minScale: 0.8 }))))),
-        [...first, ...(m.listen ? [m.listen] : []), ...rest].map(x => row(x, h)))); }
+        Header({ height: 32 }, HStack({ spacing: 8, height: 32, maxWidth: "infinity" }, link(m.home, VStack({ height: 32, frameAlign: "leading" }, withMF(13, mono(is.week ? L.week : m.stamp, 13, { weight: "semibold", color: m.old ? C.accent : C.ink, minScale: 0.8 })))),
+          m.listen ? link(m.listen.url, mono("▶ " + L.listen, 13, { weight: "semibold", color: C.accent, minScale: 0.8, height: 32 })) : null, Spacer({ minLength: 0 }))),
+        [...first, ...rest].map(x => row(x, h)))); }
     // large and up: the nameplate and its rule, the lead, then one line a page: an index, not cards
     const plateRow = link(m.home, HStack({ spacing: 8, height: 32, maxWidth: "infinity", align: "center" }, lockup(m.title, 17), Spacer({ minLength: 4 }),
       mono(is.week ? L.week : m.stamp, 13, { weight: "semibold", color: m.old ? C.accent : C.muted, lineLimit: 1, layoutPriority: 1 })));
     const rule = VStack({ spacing: 2, maxWidth: "infinity" }, fold(2), Rectangle({ fill: { color: C.ink, opacity: 0.85 }, height: 1, maxWidth: "infinity" }));
     const masthead = VStack({ spacing: 6, maxWidth: "infinity" }, plateRow, rule);
-    const room = H - 40 - 43 - 16, listH = 32, pitch = 36, inner = W - 48;
-    // extra large adds the calendar under the issue's lead
-    // (large has room for one week of it, extra large for two)
-    const xlGrid = f === "extraLarge" && !is.week, weeks = f === "large" ? 1 : 2;
-    const leadMin = cal ? gridH(32, weeks) : is.week ? 44 : xlGrid ? 170 + gridH(32, 1) + 8 : 76;   // the issue's calendar: this week
-    const n = Math.max(1, Math.min(rest.length, Math.floor((room - listH - leadMin) / pitch)));
-    const h = Math.min(42, (room - listH - leadMin) / n), leadH = wide ? H - 40 - 43 - 8 : room - listH - n * h, big = wide || leadH >= 120;
+    const room = H - 40 - 43 - 16, listH = 32, pitch = 36, inner = W - 48, avail = room - listH;
+    // the week ahead leads with its calendar (large has room for one week, extra large for two); the daily issue has
+    // none. Its lead takes the lines its words need (estimated from their length), and the pages take the rest: the
+    // summary shows whole where large still shows 4 pages and extra large 6, else not at all.
+    const weeks = f === "large" ? 1 : 2, lines = (x, size, per) => Math.max(1, Math.ceil(String(x || "").length * per * size / inner));
+    const shortL = Math.min(3, lines(lead.short, 20, 0.46)), more = lead.headline && lead.headline !== lead.short ? Math.min(6, lines(lead.headline, 15, 0.45)) : 0;
+    const need = k => 17 + 4 + shortL * 26 + (k ? 10 + k * 20 : 0), want = Math.min(rest.length, f === "large" ? 4 : 6);
+    const sum = wide || Math.floor((avail - need(more)) / pitch) >= want ? more : 0;   // the summary whole, or not at all
+    const leadMin = cal ? gridH(32, weeks) : is.week ? 44 : need(sum);
+    const n = Math.min(rest.length, Math.max(1, Math.floor((avail - leadMin) / pitch)));
+    const h = n ? Math.min(42, (avail - leadMin) / n) : 0, leadH = wide ? H - 40 - 43 - 8 : avail - n * h;
     const leadBlock = cal ? VStack({ maxWidth: "infinity", height: wide ? null : leadH, frameAlign: "top" }, grid(m, wide ? Math.round(inner * 0.45) : inner, 32, true, weeks), Spacer({ minLength: 0 }))
-      : link(lead.url, VStack({ align: "leading", spacing: 4, maxWidth: "infinity", height: xlGrid ? leadH - gridH(32, 1) - 8 : leadH, frameAlign: "topLeading" },
+      : link(lead.url, VStack({ align: "leading", spacing: 4, maxWidth: "infinity", height: leadH, frameAlign: "topLeading", id: "lead-" + (lead.item ? lead.item.page : 0), transition: "push:bottom", animation: { curve: "smooth", duration: 0.6 } },
         mono(is.week && lead.item ? lead.item.meta : lead.kicker, 13, { weight: "semibold", color: C.accent, minScale: 0.7, ...LEFT }),
-        serif(lead.short, wide ? 28 : 20, "bold", { lineLimit: 3, ...LEFT, accentable: true }),
-        big && lead.headline ? serif(lead.headline, 15, "regular", { color: C.muted, lineLimit: xlGrid ? 4 : 6, minScale: 0.85, ...LEFT, padding: { top: 6 } }) : null, Spacer({ minLength: 0 })));
+        serif(lead.short, wide ? 28 : 20, "bold", { lineLimit: 3, minScale: 0.85, ...LEFT, accentable: true }),
+        sum ? serif(lead.headline, 15, "regular", { color: C.muted, lineLimit: sum + 1, minScale: 0.75, ...LEFT, padding: { top: 6 } }) : null, Spacer({ minLength: 0 })));
     const list = List({ id: "pages", spacing: 0 }, listenHead(m.stamp), rest.map(x => row(x, h, 40, 1)));
     if (wide) return VStack({ ...m.base, spacing: 8 }, masthead, HStack({ spacing: 32, align: "top", ...FULL }, leadBlock, VStack({ ...FULL }, list)));
-    return VStack({ ...m.base, spacing: 8 }, masthead, leadBlock, xlGrid ? grid(m, inner, 32, true, 1) : null, list);
+    return VStack({ ...m.base, spacing: 8 }, masthead, leadBlock, list);
   },
   extraWide: ctx => widget.render(ctx),
-  // The Lock Screen: what the edition leads with, in the wallpaper's own colour (iOS takes the rest away).
+  // The Lock Screen: the edition page by page, in the wallpaper's own colour (iOS takes the rest away).
   lockScreen: {
-    inline: ctx => { const is = ctx.state.issue; return Text(!is ? TITLE : is.week ? is.labels.week : is.title, { lineLimit: 1, minScale: 0.6 }); },
-    rectangular: ctx => { const [head, lead] = lockLines(ctx);   // the lead takes the two lines under the head
+    // above the clock there is room for about 22 letters: the headline when it fits, else the page's section
+    inline: ctx => { const p = lockPick(ctx); return Text(!p ? TITLE : p.text.length <= 22 ? p.text : p.meta, { lineLimit: 1, minScale: 0.6 }); },
+    // the page's section (or day) at the leading edge and the mf at the trailing one, then its headline over two lines
+    rectangular: ctx => { const p = lockPick(ctx) || { meta: TITLE, text: LABELS.empty };
       return VStack({ align: "leading", spacing: 0, maxWidth: "infinity", frameAlign: "leading" },
-        Text(head, { font: 15, weight: "semibold", lineLimit: 1, minScale: 0.6 }), lead ? Text(lead, { font: 15, lineLimit: 2, minScale: 0.7 }) : null); },
+        HStack({ spacing: 6, align: "baseline", maxWidth: "infinity" }, Text(p.meta, { font: 15, weight: "semibold", lineLimit: 1, minScale: 0.6 }), Spacer({ minLength: 0 }), smallF()),
+        Text(p.text, { font: 15, lineLimit: 2, minScale: 0.7 })); },
     // the circle: the paper's mark, which opens it (a day number there reads as today's date)
     circular: () => Text("mf", { font: 26, weight: "bold", design: "serif", label: TITLE }),
   },
