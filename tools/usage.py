@@ -1,38 +1,50 @@
 #!/usr/bin/env python3
-"""Token usage of this run, read from the session's own Claude Code transcript, for the run log.
+"""The run's record: a run manifest for its run log, and a trace of its agents, read from the session's transcripts.
 
-    python3 tools/usage.py [--transcript PATH] [--into runs/<file>.json]
+    python3 tools/usage.py [--transcript PATH] [--into runs/<date>-<kind>.json]
     python3 tools/usage.py --compacted      (the paper's PreCompact hook: hook input JSON on stdin)
 
 PATH: --transcript, else $CLAUDE_TRANSCRIPT_PATH, else the newest *.jsonl in
 ~/.claude/projects/<HOME with "/" and "." as "-">/. Sub-agents are read from <PATH without .jsonl>/subagents/.
-Prints one JSON object; token keys follow the OpenTelemetry GenAI semantic conventions (SEMCONV). --into also
-merges it into that run log as "usage" (a missing run log is not created). Compactions are counted from the
-PreCompact hook's records in .work/compactions.jsonl (source "hook"), else from the transcript.
-The transcript is written asynchronously and may lag the last turns; the numbers are a floor.
+Prints the run manifest (models per role, harness and engine version, tokens, compactions, failures, prompt hashes).
+--into merges it into that run log as "manifest" (a missing run log is not created) and writes the trace to
+traces/<date>-<kind>.jsonl: one OpenTelemetry TracesData (OTLP/JSON) per line, one line per run (a re-run replaces
+its line), one span per agent: the editor's session is the root, each sub-agent a child of whoever started it.
+`otel-tui --from-json-file <file>` shows it. Sending it to an OTLP collector (protobuf) is not built.
+
+Tokens: `input` is Claude's input_tokens, which EXCLUDE cache reads and writes (OpenTelemetry's input_tokens include
+them): never add input tokens across harnesses. A count the transcript doesn't give is null, never 0. Prompts are kept
+as sha256 only, never as text. Compactions are counted from the PreCompact hook's records in .work/compactions.jsonl
+(source "hook"), else from the transcript. The transcript is written asynchronously and may lag the last turns.
 Reads local files only and sends nothing. Never fails a run: on any problem it prints {"ok": false, "reason": ...}, exit 0.
 """
+import collections
+import datetime
 import glob
+import hashlib
 import json
 import os
+import re
+import subprocess
 import sys
 import time
 
 import paths
 
-SEMCONV = "1.41.0"   # gen_ai.* names as in the OTel attribute registry (status Development)
-IN, OUT = "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens"
-READ, MADE = "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_creation.input_tokens"
-THINK = "gen_ai.usage.reasoning.output_tokens"
+SCHEMA = 1           # mf.schema: the version of this record
+TOKENS = ("input", "output", "cache_read", "cache_write", "reasoning")
 
+
+# ---- the Claude Code adapter: all knowledge of its transcript format is in these two functions ----
 
 def parse_line(line):
-    """One transcript line -> {"version", and "call": (id, model, usage) or "compact": (trigger, pre_tokens)} | None.
+    """One transcript line -> a dict of what it tells, or None.
 
-    The transcript format is internal to Claude Code and changes between versions: observed, not documented; all
-    knowledge of it is here. Lines carry "version" (Claude Code's). Assistant lines carry message.id, message.model
-    and message.usage (input_tokens, cache_read_input_tokens, cache_creation_input_tokens, output_tokens,
-    output_tokens_details.thinking_tokens); one message can span several lines with the same id. A compaction is a
+    The transcript format is internal to Claude Code and changes between versions: observed (2.1.x), not documented.
+    Lines carry "version" (Claude Code's) and "timestamp". Assistant lines carry message.id, message.model (the model
+    served), requestedModel, message.usage (input_tokens, cache_read_input_tokens, cache_creation_input_tokens,
+    output_tokens, output_tokens_details.thinking_tokens) and tool_use blocks; one message can span several lines with
+    the same id. User lines carry the prompt (string or text blocks) and tool_result blocks (is_error). A compaction is a
     "system" line, subtype "compact_boundary", with compactMetadata {trigger, preTokens}."""
     try:
         o = json.loads(line)
@@ -40,45 +52,207 @@ def parse_line(line):
         return None
     if not isinstance(o, dict):
         return None
-    out = {"version": o.get("version")}
-    m, u = o.get("message"), None
-    if o.get("type") == "system" and o.get("subtype") == "compact_boundary":
+    out = {"version": o.get("version"), "ts": o.get("timestamp")}
+    t, m = o.get("type"), o.get("message")
+    blocks = m.get("content") if isinstance(m, dict) else None
+    blocks = [b for b in blocks if isinstance(b, dict)] if isinstance(blocks, list) else []
+    if t == "system" and o.get("subtype") == "compact_boundary":
         c = o.get("compactMetadata") or {}
         out["compact"] = (c.get("trigger"), c.get("preTokens"))
-    elif o.get("type") == "assistant" and isinstance(m, dict) and isinstance(m.get("usage"), dict):
-        u = m["usage"]
-        if isinstance(u.get("input_tokens"), int) and isinstance(u.get("output_tokens"), int):
-            n = lambda v: v if isinstance(v, int) else 0
-            out["call"] = (m.get("id") or o.get("uuid"), m.get("model") or "unknown",
-                           {IN: u["input_tokens"], READ: n(u.get("cache_read_input_tokens")),
-                            MADE: n(u.get("cache_creation_input_tokens")), OUT: u["output_tokens"],
-                            THINK: n((u.get("output_tokens_details") or {}).get("thinking_tokens"))})
+    elif t == "assistant" and isinstance(m, dict):
+        u = m.get("usage")
+        if isinstance(u, dict) and isinstance(u.get("input_tokens"), int) and isinstance(u.get("output_tokens"), int):
+            n = lambda v: v if isinstance(v, int) else None
+            out["call"] = (m.get("id") or o.get("uuid"), m.get("model"),
+                           {"input": u["input_tokens"], "output": u["output_tokens"],
+                            "cache_read": n(u.get("cache_read_input_tokens")),
+                            "cache_write": n(u.get("cache_creation_input_tokens")),
+                            "reasoning": n((u.get("output_tokens_details") or {}).get("thinking_tokens"))})
+        out["requested"] = o.get("requestedModel")
+        out["tools"] = [(b.get("id"), b.get("name")) for b in blocks if b.get("type") == "tool_use"]
+    elif t == "user" and isinstance(m, dict):
+        c = m.get("content")
+        out["text"] = c if isinstance(c, str) else "\n".join(b.get("text") or "" for b in blocks if b.get("type") == "text")
+        out["errors"] = [b.get("tool_use_id") for b in blocks if b.get("type") == "tool_result" and b.get("is_error")]
     return out
 
 
+def session(path):
+    """The session at `path` and its sub-agents, harness-neutral: {ok, harness, session_id, agents, compacts}.
+    Sub-agents: <path without .jsonl>/subagents/agent-<id>.jsonl, with agent-<id>.meta.json {agentType, description,
+    toolUseId, finished}; an agent's parent is the agent whose transcript holds that tool use, else the editor."""
+    seen = set()
+    main = read_agent(path, seen)
+    if not main["calls"]:
+        return {"ok": False, "reason": "unknown transcript format", "claude_code_version": main["version"]}
+    main.update(id="main", parent=None, name="editor", role="editor", description=None)
+    agents = [main]
+    for sp in sorted(glob.glob(os.path.join(path[:-6] if path.endswith(".jsonl") else path, "subagents", "*.jsonl"))):
+        a = read_agent(sp, seen)
+        try:
+            meta = json.load(open(sp[:-6] + ".meta.json", encoding="utf-8"))
+        except (OSError, ValueError):
+            meta = {}
+        meta = meta if isinstance(meta, dict) else {}
+        desc = meta.get("description") if isinstance(meta.get("description"), str) else None
+        a.update(id=os.path.basename(sp)[:-6].removeprefix("agent-"), name=str(meta.get("agentType") or "agent"),
+                 description=desc, use=meta.get("toolUseId"), unfinished=meta.get("finished") is False)
+        a["role"] = role(desc, a["name"])
+        agents.append(a)
+    for a in agents[1:]:
+        a["parent"] = next((b["id"] for b in agents if b is not a and a["use"] in b["tool_ids"]), "main")
+    return {"ok": True, "harness": {"name": "claude-code", "version": main["version"], "provider": "anthropic"},
+            "session_id": os.path.basename(path)[:-6], "agents": agents, "compacts": main["compacts"]}
+
+
+# ---- harness-neutral from here on ----
+
+def role(description, agent_type):
+    """RUN.md starts each sub-agent's description with its role and a colon ("reporter: batch 2")."""
+    head = (description or "").split(":", 1)[0].strip().lower()
+    return head if ":" in (description or "") and re.fullmatch(r"[a-z][a-z-]*", head) else agent_type
+
+
 def add(into, u):
+    """Sums token counts; a count nobody gave stays None (unknown), a known one is never lost to a None."""
     for k, v in u.items():
-        into[k] = into.get(k, 0) + v
+        into[k] = (into.get(k) or 0) + v if v is not None else into.get(k)
     return into
 
 
-def read(path, seen, by_model, info):
+def read_agent(path, seen):
     """Sums one transcript file; a message id already in `seen` is not counted again."""
-    tot, calls, peak = {}, 0, 0
+    a = {"usage": {}, "calls": 0, "peak": 0, "tools": collections.Counter(), "errors": collections.Counter(),
+         "tool_ids": {}, "served": set(), "requested": None, "start": None, "end": None, "prompt": None,
+         "compacts": [], "version": None}
     with open(path, encoding="utf-8", errors="replace") as f:
         for p in filter(None, map(parse_line, f)):
-            info["version"] = p["version"] or info.get("version")
+            a["version"] = p["version"] or a["version"]
+            if isinstance(p["ts"], str):
+                a["start"], a["end"] = min(a["start"] or p["ts"], p["ts"]), max(a["end"] or p["ts"], p["ts"])
             if "compact" in p:
-                info.setdefault("compacts", []).append(p["compact"])
+                a["compacts"].append(p["compact"])
+            if p.get("text") and a["prompt"] is None:
+                a["prompt"] = p["text"]
+            for tid in p.get("errors", []):
+                a["errors"][a["tool_ids"].get(tid, "unknown")] += 1
+            for tid, name in p.get("tools", []):
+                if tid not in a["tool_ids"]:
+                    a["tool_ids"][tid] = name
+                    a["tools"][name] += 1
+            a["requested"] = a["requested"] or p.get("requested")
             if "call" not in p or p["call"][0] in seen:
                 continue
             cid, model, u = p["call"]
             seen.add(cid)
-            add(tot, u)
-            add(by_model.setdefault(model, {}), u)
-            calls += 1
-            peak = max(peak, u[IN] + u[READ] + u[MADE])
-    return tot, calls, peak
+            if isinstance(model, str) and model.startswith("<"):     # "<synthetic>": written by the harness itself
+                continue
+            add(a["usage"], u)
+            a["served"].update([model] if isinstance(model, str) else [])
+            a["calls"] += 1
+            a["peak"] = max(a["peak"], sum(u[k] or 0 for k in ("input", "cache_read", "cache_write")))
+    return a
+
+
+def sha(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest() if text else None
+
+
+def engine():
+    git = lambda *a: subprocess.run(["git", "-C", paths.ENGINE, *a], capture_output=True, text=True,
+                                    timeout=10).stdout.strip() or None
+    try:
+        return {"version": git("describe", "--tags", "--always"), "sha": git("rev-parse", "HEAD")}
+    except Exception:
+        return {"version": None, "sha": None}
+
+
+def compactions(s):
+    hooked = os.path.join(paths.WORK, "compactions.jsonl")
+    hooked = open(hooked, encoding="utf-8").read().splitlines() if os.path.exists(hooked) else []
+    by_hook = [r for r in hooked if f'"session_id": "{s["session_id"]}"' in r]
+    return {"count": len(by_hook) if by_hook else len(s["compacts"]), "source": "hook" if by_hook else "transcript",
+            "pre_tokens": [c[1] for c in s["compacts"]]}
+
+
+def manifest(s, eng):
+    roles, total, tool_errors = {}, {}, collections.Counter()
+    for a in s["agents"]:
+        r = roles.setdefault(a["role"], {"agents": 0, "requested": set(), "served": set(), "tokens": {},
+                                         "peak_context_tokens": 0, "prompt_sha256": []})
+        r["agents"] += 1
+        r["requested"].update([a["requested"]] if a["requested"] else [])
+        r["served"] |= a["served"]
+        add(r["tokens"], a["usage"])
+        add(total, a["usage"])
+        r["peak_context_tokens"] = max(r["peak_context_tokens"], a["peak"])
+        r["prompt_sha256"] += [sha(a["prompt"])] if a["prompt"] else []
+        tool_errors.update(a["errors"])
+    for r in roles.values():
+        r["requested"], r["served"] = sorted(r["requested"]), sorted(r["served"])
+    main = s["agents"][0]
+    return {"ok": True, "schema": SCHEMA, "harness": {k: s["harness"][k] for k in ("name", "version")}, "engine": eng,
+            "start": main["start"], "end": main["end"],
+            "tokens": {**{k: total.get(k) for k in TOKENS}, "input_excludes_cache": True,
+                       "messages": sum(a["calls"] for a in s["agents"])},
+            "roles": roles, "subagents": len(s["agents"]) - 1, "compactions": compactions(s),
+            "failures": {"tool_errors": dict(tool_errors),
+                         "unfinished_agents": [a["description"] or a["id"] for a in s["agents"] if a.get("unfinished")]}}
+
+
+def nanos(ts):
+    try:
+        d = datetime.datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        return str(round(d.timestamp() * 1000) * 1_000_000)
+    except (AttributeError, ValueError):
+        return "0"
+
+
+def otlp(attrs):
+    """{key: value} -> OTLP/JSON attributes; None (unknown) is left out."""
+    kind = lambda v: {"boolValue": v} if isinstance(v, bool) else {"intValue": str(v)} if isinstance(v, int) \
+        else {"stringValue": str(v)}
+    return [{"key": k, "value": kind(v)} for k, v in attrs.items() if v is not None]
+
+
+def trace(s, eng, run):
+    """One TracesData: the run's agents as spans, W3C-length ids derived from the session (stable on a re-run)."""
+    tid = hashlib.sha256(s["session_id"].encode()).hexdigest()[:32]
+    sid = lambda a: hashlib.sha256(f"{tid}:{a}".encode()).hexdigest()[:16]
+    common = {"mf.schema": SCHEMA, "mf.engine.version": eng["version"], "mf.harness.name": s["harness"]["name"],
+              "mf.harness.version": s["harness"]["version"]}
+    spans = []
+    for a in s["agents"]:
+        u = a["usage"]
+        attrs = {"gen_ai.operation.name": "invoke_agent", "gen_ai.provider.name": s["harness"]["provider"],
+                 "gen_ai.request.model": a["requested"], "gen_ai.agent.name": a["name"],
+                 "gen_ai.usage.input_tokens": u.get("input"), "gen_ai.usage.output_tokens": u.get("output"),
+                 **common, "mf.role": a["role"], "mf.model.served": ",".join(sorted(a["served"])) or None,
+                 "mf.usage.input_includes_cache": False,
+                 "mf.usage.cache_read_tokens": u.get("cache_read"), "mf.usage.cache_write_tokens": u.get("cache_write"),
+                 "mf.usage.reasoning_tokens": u.get("reasoning"),
+                 "mf.tools": json.dumps(dict(sorted(a["tools"].items()))), "mf.prompt.sha256": sha(a["prompt"])}
+        span = {"traceId": tid, "spanId": sid(a["id"]),
+                "name": f"mf.run {run}" if a["parent"] is None else f"invoke_agent {a['name']}", "kind": 1,
+                "startTimeUnixNano": nanos(a["start"]), "endTimeUnixNano": nanos(a["end"]), "attributes": otlp(attrs)}
+        if a["parent"] is not None:
+            span["parentSpanId"] = sid(a["parent"])
+        spans.append(span)
+    resource = otlp({"service.name": "morning-fold", "service.version": eng["version"], "mf.engine.sha": eng["sha"],
+                     "mf.run": run, **common})
+    return {"resourceSpans": [{"resource": {"attributes": resource},
+                               "scopeSpans": [{"scope": {"name": "mf.usage", "version": str(SCHEMA)}, "spans": spans}]}]}
+
+
+def write_trace(td, run):
+    """traces/<run>.jsonl: this run's line replaces an earlier line of the same trace."""
+    p = os.path.join(paths.HOME, "traces", run + ".jsonl")
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tid = td["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["traceId"]
+    old = open(p, encoding="utf-8").read().splitlines() if os.path.exists(p) else []
+    lines = [x for x in old if f'"traceId": "{tid}"' not in x] + [json.dumps(td, ensure_ascii=False)]
+    open(p, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+    return os.path.relpath(p, paths.HOME)
 
 
 def default_transcript():
@@ -91,34 +265,6 @@ def default_transcript():
     return max(found, key=os.path.getmtime)
 
 
-def usage(path):
-    seen, by_model, info = set(), {}, {}
-    main, calls, peak = read(path, seen, by_model, info)
-    if not calls:
-        return {"ok": False, "reason": "unknown transcript format", "claude_code_version": info.get("version")}
-    subs, largest = {}, {"peak_context_tokens": 0, "tokens": 0}
-    files = sorted(glob.glob(os.path.join(path[:-6] if path.endswith(".jsonl") else path, "subagents", "*.jsonl")))
-    for sp in files:
-        t, _, pk = read(sp, seen, by_model, {})
-        add(subs, t)
-        size = sum(v for k, v in t.items() if k != THINK)
-        if size > largest["tokens"]:
-            largest = {"peak_context_tokens": pk, "tokens": size}
-    session = os.path.basename(path)[:-6]
-    hooked = os.path.join(paths.WORK, "compactions.jsonl")
-    hooked = open(hooked, encoding="utf-8").read().splitlines() if os.path.exists(hooked) else []
-    seen_by_hook = [r for r in hooked if f'"session_id": "{session}"' in r]
-    compacts = info.get("compacts", [])
-    return {"ok": True, "semconv": SEMCONV, "source": "claude-code transcript",
-            "claude_code_version": info.get("version"),
-            "total": add(add({}, main), subs), "by_model": by_model,
-            "main": {**main, "messages": calls, "peak_context_tokens": peak},
-            "subagents": {"count": len(files), "total": subs, "largest": largest},
-            "compactions": {"count": len(seen_by_hook) if seen_by_hook else len(compacts),
-                            "source": "hook" if seen_by_hook else "transcript",
-                            "pre_tokens": [c[1] for c in compacts]}}
-
-
 def main(args):
     if "--compacted" in args:   # the PreCompact hook: one line per compaction, never an error
         try:
@@ -129,16 +275,23 @@ def main(args):
         except Exception:
             pass
         return
+    log = args[args.index("--into") + 1] if "--into" in args else None
+    run = os.path.basename(log)[:-5] if log and log.endswith(".json") else None
+    s = None
     try:
-        path = args[args.index("--transcript") + 1] if "--transcript" in args else default_transcript()
-        out = usage(path)
+        s = session(args[args.index("--transcript") + 1] if "--transcript" in args else default_transcript())
+        out = manifest(s, engine()) if s["ok"] else s
     except Exception as e:   # the run log gets a reason, the run goes on
         out = {"ok": False, "reason": f"{type(e).__name__}: {e}"}
-    if "--into" in args:
-        log = args[args.index("--into") + 1]
+    if log:
         try:
             d = json.load(open(log, encoding="utf-8"))
-            d["usage"] = out
+            if out["ok"] and run:
+                try:
+                    out["trace"] = write_trace(trace(s, out["engine"], run), run)
+                except Exception as e:
+                    out["trace"] = {"ok": False, "reason": f"{type(e).__name__}: {e}"}
+            d["manifest"] = out
             open(log, "w", encoding="utf-8").write(json.dumps(d, indent=1, ensure_ascii=False) + "\n")
         except Exception as e:
             out = {"ok": False, "reason": f"run log {log}: {type(e).__name__}: {e}"}

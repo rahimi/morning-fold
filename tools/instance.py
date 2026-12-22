@@ -178,7 +178,7 @@ HOOK = {"type": "command", "timeout": 300,
                    '[ -e engine/.git ] || git submodule update --init -q engine; bash engine/tools/session_start.sh; exit 0'}
 
 
-# Before a compaction: usage.py counts the session's compactions from this record (a run log's `usage`).
+# Before a compaction: usage.py counts the session's compactions from this record (a run log's `manifest`).
 COMPACT_HOOK = {"type": "command", "timeout": 10,
                 "command": 'cd "$CLAUDE_PROJECT_DIR" 2>/dev/null && python3 engine/tools/usage.py --compacted >/dev/null 2>&1; exit 0'}
 HOOKS = {"SessionStart": HOOK, "PreCompact": COMPACT_HOOK}
