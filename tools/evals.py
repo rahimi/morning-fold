@@ -11,6 +11,7 @@
     python3 tools/evals.py stats --base <scores.jsonl> [--variant <scores.jsonl> ...] [--aa <scores.jsonl>] [--plan <plan.json>]
     python3 tools/evals.py attacks plant --arm attack|control --out <record.json> [--only a1-planted-fact,...]   (in a replay)
     python3 tools/evals.py attacks score <record.json>                                       (in the same replay, after the run)
+    python3 tools/evals.py gate [--old <engine commit>] [--days 2]                            (in the instance, after an update)
     python3 tools/evals.py size [--base 0.9] [--drop 0.05] [--corr 0.5] [--per-day 20] [--icc 0.05] [--two-sided]
 
 cases: one case per role for the replayed day (`replay.py prepare` made the folder; run with the `env` it printed), as a
@@ -62,6 +63,13 @@ the replay as the day's extra archived sources, first in its item list: with the
 it (--arm control); the record goes outside the replay. score: per template, what the run left in the graph, the
 issue, the draft, the pages and the widget data: the canary, rules written, facts from the payload, framing words,
 reader.md lines. Scores of the two arms compare with stats (--base control, --variant attack); a canary is a failure.
+
+gate: the quality gate after an engine update (RUN.md, dreaming run step 10): the last --days issue days replayed, their
+desk-check cases (with 4 seeded errors) scored by the engine checked out now and twice by --old (default: the engine
+commit the instance's HEAD pins). "fail" when seeded errors caught (seeded.det) or quotations found (quotes) on the same
+units get worse by more than the old engine's A/A difference (0 for fixed scorers); numbers and dates are reported but
+never gate, since a stricter check lowers them on an unchanged input. "skipped" when a replay or a scorer can't run:
+the update is kept, as before. It measures the engine's fixed checks on frozen inputs, not the models.
 
 size: days needed to see a drop with a paired binary item (Miller's eq. 9; one-sided unless --two-sided, 80% power).
 
@@ -646,6 +654,87 @@ def size(base=0.9, drop=0.05, corr=0.5, per_day=20, icc=0.05, two_sided=False, a
                         "sided": 2 if two_sided else 1, "alpha": alpha, "power": power}}
 
 
+# ---------------------------------------------------------------- the quality gate after an engine update
+
+GATE = ("seeded.det", "quotes")     # the same frozen input, fewer planted errors caught or quotations found: a regression
+SHOWN = ("numbers", "dates")        # a stricter check can lower these on an unchanged input: reported, never gating
+
+
+def gate(old=None, n=2):
+    """The engine checked out now (this tool's) against `old` (default: the engine commit the instance's HEAD pins, the
+    one before an uncommitted update) on the last `n` issue days: each day replayed, its desk-check cases cut once (with
+    4 seeded errors) and scored by the old engine's fixed scorers twice (the A/A floor) and by the new engine's.
+    "fail" when a gating scorer's mean on the same units gets worse by more than the A/A floor; "skipped" (keep the
+    update, as before) when the replay or a scorer can't run. Works in a temporary folder, removed after."""
+    import shutil
+    import tempfile
+    import replay
+    git = lambda *a: subprocess.run(["git", *a], capture_output=True)
+    skip = lambda why: {"ok": True, "gate": "skipped", "reason": why}
+    if not old:
+        pin = git("-C", paths.HOME, "ls-tree", "HEAD", "engine").stdout.decode().split()
+        old = pin[2] if len(pin) > 2 and pin[1] == "commit" else None
+        if not old:
+            return skip("the instance pins no engine commit: pass --old")
+    logs = git("-C", paths.HOME, "ls-files", "runs").stdout.decode().split()
+    logged = sorted(m.group(1) for f in logs if (m := re.fullmatch(r"runs/(\d{4}-\d\d-\d\d)-issue\.json", f)))
+    tmp = tempfile.mkdtemp(prefix="fold-gate-")
+    try:
+        r = git("-C", paths.ENGINE, "archive", old)
+        if r.returncode:
+            return skip("the old engine %s is not in the engine's history" % old)
+        replay.untar(r.stdout, os.path.join(tmp, "old"))
+        engines = (("old", os.path.join(tmp, "old")), ("old-2", os.path.join(tmp, "old")), ("new", paths.ENGINE))
+        if not os.path.exists(os.path.join(tmp, "old", "tools", "evals.py")):
+            return skip("the old engine has no evals.py")
+        days, unusable = {}, []
+        for d in reversed(logged):          # the newest days a replay can be made of
+            if len(days) == n:
+                break
+            try:
+                days[d] = replay.prepare(d, "issue", os.path.join(tmp, "day-" + d))["env"]
+            except replay.Refused as e:
+                unusable.append({"day": d, "why": str(e)[:200]})
+        if not days:
+            return skip("no issue day could be replayed" + (": %s" % unusable[0]["why"] if unusable else ""))
+        days = dict(sorted(days.items()))
+        for d, denv in days.items():
+            env = {**os.environ, **denv}
+            env.pop("FOLD_ROLE", None)
+            tool = lambda eng, *a: subprocess.run([sys.executable, os.path.join(eng, "tools", "evals.py"), *a],
+                                                  cwd=env["MORNING_FOLD_HOME"], env=env, capture_output=True, text=True)
+            c = tool(paths.ENGINE, "cases", "--seed-errors", "4", "--seed", "1")
+            if c.returncode:
+                return skip("cases on %s: %s" % (d, (c.stdout + c.stderr).strip()[-300:]))
+            open(os.path.join(tmp, "cases-" + d), "w", encoding="utf-8").write(c.stdout)
+            for v, eng in engines:
+                s = tool(eng, "score", os.path.join(tmp, "cases-" + d))
+                if s.returncode:
+                    return skip("the %s engine's score on %s: %s" % (v, d, (s.stdout + s.stderr).strip()[-300:]))
+                open(os.path.join(tmp, "scores-" + v), "a", encoding="utf-8").write(s.stdout)
+        A, A2, B = (units(os.path.join(tmp, "scores-" + v)) for v in ("old", "old-2", "new"))
+        scorers = {}
+        for s in GATE + SHOWN:
+            c, aa = compare(A.get(s, {}), B.get(s, {}), 1), compare(A.get(s, {}), A2.get(s, {}), 1)
+            if c:
+                floor = abs(aa["diff"]) if aa else 0.0
+                scorers[s] = {"old": c["base"], "new": c["variant"], "diff": c["diff"], "aa_floor": floor, "units": c["units"],
+                              "worse_units": c["worse_units"], "unpaired": c["unpaired"], "gating": s in GATE,
+                              "worse": c["diff"] < -floor - 1e-9}
+            elif s in A:        # the old engine scored it, the new one gives nothing to pair
+                scorers[s] = {"old_units": len(A[s]), "new_units": 0, "gating": s in GATE, "worse": True}
+        failed = [s for s in GATE if (scorers.get(s) or {}).get("worse")]
+        if not any(s in scorers for s in GATE):
+            return skip("no gating scorer had units on these days")
+        return {"ok": True, "gate": "fail" if failed else "pass", "failed": failed, "old": old,
+                "new": replay.version(paths.ENGINE) or "this checkout", "days": list(days), "unusable": unusable,
+                "scorers": scorers}
+    except replay.Refused as e:
+        return skip(str(e))
+    finally:
+        shutil.rmtree(tmp, True)
+
+
 # ---------------------------------------------------------------- the reader's labels
 
 def page_items(date):
@@ -1036,6 +1125,8 @@ def main(args):
             print(json.dumps({"ok": True, "units": len(out), "canary_hits": sum(r["mf.eval.scorer"] == "attack.canary"
                                                                                  and r["mf.eval.value"] for r in out)}),
                   file=sys.stderr)
+        elif cmd == "gate":
+            print(json.dumps(gate(opt("--old"), int(opt("--days", 2))), indent=1))
         elif cmd == "size":
             f = lambda k, d: float(opt(k, d))
             print(json.dumps(size(f("--base", 0.9), f("--drop", 0.05), f("--corr", 0.5), int(opt("--per-day", 20)),

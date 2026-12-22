@@ -236,6 +236,60 @@ class Day(unittest.TestCase):
         self.assertEqual(got[0]["mf.eval.at"], "2030-01-01T00:00:00Z")      # when the output was written, not what it says
 
 
+class Gate(unittest.TestCase):
+    """The quality gate after an engine update: the same frozen day scored by the old and the new engine."""
+    setUp, git, commit = Day.setUp, Day.git, Day.commit
+
+    def engine_copy(self, break_quotes):
+        """This engine's files in a git repo of their own: commit "good", then (optionally) a commit whose quote check
+        finds nothing. Returns (folder, good commit)."""
+        import shutil
+        eng = os.path.join(self.up, "engine-copy")
+        shutil.copytree(ENGINE, eng, ignore=shutil.ignore_patterns(".git", "__pycache__", "*.onnx*"))
+        g = lambda *a: subprocess.run(["git", "-C", eng, "-c", "user.name=t", "-c", "user.email=t@example.com", *a],
+                                      capture_output=True, text=True, check=True).stdout.strip()
+        g("init", "-q"), g("add", "-A"), g("commit", "-qm", "good")
+        good = g("rev-parse", "HEAD")
+        if break_quotes:
+            p = os.path.join(eng, "tools", "graph.py")
+            src = open(p).read()
+            open(p, "w").write(src.replace("def ground(quote, text):\n", "def ground(quote, text):\n    return None  # broken\n", 1))
+            g("commit", "-qam", "a quote check that finds nothing")
+        return eng, good
+
+    def gate(self, eng, *a):
+        e = {**os.environ, "MORNING_FOLD_HOME": self.home, "MORNING_FOLD_WORK": os.path.join(self.up, "work")}
+        r = subprocess.run([sys.executable, os.path.join(eng, "tools", "evals.py"), "gate", *a], cwd=self.home, env=e,
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return json.loads(r.stdout)
+
+    def test_the_same_engine_passes_with_a_zero_floor(self):
+        eng, good = self.engine_copy(False)
+        r = self.gate(eng, "--old", good)
+        self.assertEqual(r["gate"], "pass", r)
+        self.assertEqual((r["days"], r["failed"]), ([DAY], []))
+        q, s = r["scorers"]["quotes"], r["scorers"]["seeded.det"]
+        self.assertEqual((q["diff"], q["aa_floor"], q["gating"], s["gating"], r["scorers"]["numbers"]["gating"]),
+                         (0, 0, True, True, False))
+        self.assertEqual(s["units"], 4)
+        self.assertEqual(self.git("status", "--porcelain"), "")        # the instance is untouched
+
+    def test_a_new_engine_that_finds_fewer_quotes_fails(self):
+        eng, good = self.engine_copy(True)
+        r = self.gate(eng, "--old", good)
+        self.assertEqual(r["gate"], "fail", r)
+        self.assertEqual(r["failed"], ["quotes"])
+        self.assertEqual((r["scorers"]["quotes"]["old"], r["scorers"]["quotes"]["new"]), (1, 0))
+
+    def test_what_cannot_run_is_skipped_and_keeps_the_update(self):
+        eng, _ = self.engine_copy(False)
+        r = self.gate(eng, "--old", "0" * 40)
+        self.assertEqual((r["gate"], "not in the engine's history" in r["reason"]), ("skipped", True), r)
+        r = self.gate(eng)        # the test instance pins no engine submodule
+        self.assertEqual((r["gate"], "pins no engine commit" in r["reason"]), ("skipped", True), r)
+
+
 class Labels(unittest.TestCase):
     """The reader's labels from the Story nodes and the page's docs, merged into data/labels.jsonl."""
 

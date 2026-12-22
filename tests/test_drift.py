@@ -118,3 +118,99 @@ class Cli(unittest.TestCase):
                 json.dump(log, f)
         r = json.loads(run("drift.py", "check", "--since", "2031-01-02", home=home, check=True).stdout)
         self.assertEqual((r["ok"], r["manifests"], r["charts"], r["alarms"]), (True, 21, 4, []))
+
+
+class Week(unittest.TestCase):
+    """The dreaming run's evaluation block: silent on a quiet week, a letter line only when the reader should act."""
+    DATE = "2031-03-08"
+
+    def setUp(self):
+        self.home = tmp_home(self)
+        os.remove(os.path.join(self.home, "runs", "2026-03-03-issue.json"))
+
+    def put(self, date, log, kind="issue"):
+        with open(os.path.join(self.home, "runs", "%s-%s.json" % (date, kind)), "w") as f:
+            json.dump(log, f)
+
+    def runs(self, n, end, out=8.0, engine="v9.1.0", reporter="model-r", noise=0.0, seed=1):
+        rng = random.Random(seed)
+        for i in range(n):
+            d = drift.day(end, i - n + 1)
+            m = manifest(out + noise * rng.gauss(0, 1), engine=engine)
+            m["roles"]["reporter"] = {"agents": 4, "served": [reporter], "tokens": {"input": 400, "output": 4000}}
+            m["tokens"] = {k: sum((r["tokens"].get(k) or 0) for r in m["roles"].values()) for k in ("input", "output")}
+            self.put(d, {"kind": "issue", "manifest": m})
+
+    def week(self, *a):
+        return json.loads(run("drift.py", "week", "--date", self.DATE, *a, home=self.home, check=True).stdout)
+
+    def test_a_quiet_week_says_nothing(self):
+        self.runs(35, self.DATE, noise=0.05)
+        self.put(self.DATE, {"kind": "dreaming"}, "dreaming")
+        e = self.week()["evaluation"]
+        self.assertEqual((e["letter"], e["relay"], e["runs"], e["manifests"]), ([], [], 7, 7))
+        self.assertEqual((e["cost"]["jump"], e["drift"]), (None, {"skipped": "run_telemetry is not full"}))
+        self.assertEqual(set(e["cost"]["roles"]), {"editor", "reporter"})
+
+    def test_a_cost_jump_names_its_cause_and_the_week_names_what_the_reader_should_know(self):
+        self.runs(28, drift.day(self.DATE, -7))
+        self.runs(7, self.DATE, reporter="model-big")
+        for d in (drift.day(self.DATE, -1), drift.day(self.DATE, -2)):          # the reporters cost three times as much
+            log = json.load(open(os.path.join(self.home, "runs", d + "-issue.json")))
+            log["manifest"]["roles"]["reporter"]["tokens"]["output"] = 40000
+            log["manifest"]["tokens"]["output"] += 36000
+            log["manifest"]["alarms"] = [{"alarm": "canary", "where": {"issues/x.json": [1]}}] if d.endswith("7") else []
+            log["addressed_to_ai"] = ["i-3f2a"]
+            self.put(d, log)
+        self.put(drift.day(self.DATE, -3), {"kind": "issue", "manifest": {
+            "ok": False, "reason": "FileNotFoundError: no transcript in /home/pat/.claude/projects/-home-pat-fold",
+            "claude_code_version": "9.9.9"}})
+        e = self.week()["evaluation"]
+        what = {x["what"]: x for x in e["letter"]}
+        self.assertEqual(sorted(what), ["addressed_to_ai", "canary", "cost"])
+        self.assertEqual((what["cost"]["role"], what["cost"]["cause"]), ("reporter", {"model": [["model-r"], ["model-big"]]}))
+        self.assertGreaterEqual(what["cost"]["ratio"], drift.JUMP)
+        self.assertEqual((what["canary"]["runs"], what["addressed_to_ai"]["items"]), (["2031-03-07"], 2))
+        self.assertEqual(len(e["relay"]), 1)
+        note = json.dumps(e["relay"])
+        self.assertIn("transcript adapter failed in 1 of 7 runs", note)
+        self.assertIn("no transcript", note)
+        self.assertNotIn("pat", note)                     # the reason's path never leaves
+
+    def test_drift_with_an_engine_release_goes_to_the_relay_and_only_with_full_telemetry(self):
+        self.runs(30, drift.day(self.DATE, -7), noise=0.1, seed=4)
+        self.runs(7, self.DATE, out=9.0, engine="v9.2.0", noise=0.1, seed=5)
+        self.assertEqual(self.week()["evaluation"]["relay"], [])
+        p = os.path.join(self.home, "reader.md")
+        text = open(p).read()
+        with open(p, "w") as f:
+            f.write(text.replace("\n---\n", "\nrun_telemetry: full\n---\n", 1))
+        e = self.week()["evaluation"]
+        self.assertEqual([r["title"] for r in e["relay"]], ["Drift in the editor's tokens_out (up) starting with engine v9.2.0"])
+        self.assertIn("engine v9.1.0", e["relay"][0]["body"])
+        self.assertEqual(e["drift"]["changes"][0]["dims"], {"engine": ["v9.1.0", "v9.2.0"]})
+
+    def test_calibration_nobody_answers_and_a_tier_suggestion_reach_the_letter(self):
+        for i in range(10):
+            with open(os.path.join(self.home, "issues", drift.day(self.DATE, -i - 1) + ".json"), "w") as f:
+                json.dump({"letter": {"questions": [{"qid": "calib-s%d" % (i % 3 + 1), "text": "Was this right?"}]}}, f)
+        with open(os.path.join(self.home, "data", "tier_suggestion.json"), "w") as f:
+            json.dump({"role": "reporter", "model": "haiku", "plan_sha256": "0" * 64}, f)
+        e = self.week()["evaluation"]
+        self.assertEqual(e["calibration"], {"asked": 10, "answered": 0})
+        self.assertEqual({x["what"] for x in e["letter"]}, {"calibration-keep", "tier"})
+        self.assertIn({"what": "tier", "role": "reporter", "model": "haiku", "qid": "tier-reporter-haiku"}, e["letter"])
+        with open(os.path.join(self.home, "data", "labels.jsonl"), "w") as f:
+            f.write(json.dumps({"kind": "calibration", "mf.day": drift.day(self.DATE, -2), "mf.item.id": "s1", "correct": "ok"}) + "\n")
+        e = self.week()["evaluation"]
+        self.assertEqual((e["calibration"]["answered"], e["labels"]), (1, {"labels": 1, "verdicts": {"ok": 1}}))
+        self.assertNotIn("calibration-keep", {x["what"] for x in e["letter"]})
+
+    def test_into_writes_the_block_into_the_dreaming_log_only_when_it_exists(self):
+        p = os.path.join(self.home, "runs", self.DATE + "-dreaming.json")
+        r = self.week("--into", p)
+        self.assertEqual((r["ok"], os.path.exists(p)), (False, False))
+        self.put(self.DATE, {"kind": "dreaming", "start": "x"}, "dreaming")
+        self.week("--into", p)
+        d = json.load(open(p))
+        self.assertEqual((d["start"], d["evaluation"]["week"]), ("x", ["2031-03-02", self.DATE]))
