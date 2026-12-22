@@ -144,8 +144,9 @@ class Day(unittest.TestCase):
                                          "mf.eval.at": "2030-01-08T00:00:00Z", "fixes": [
                                              {"item": num["item"], "text": num["after"].strip(), "what": "wrong figure"},
                                              {"item": "b1", "text": "It plans a second one.", "what": "vague"}]}) + "\n")
+        det = {k[3]: r for k, r in self.score([plain, seeded]).items() if k[2] == "seeded.det"}
         got = self.score([plain, seeded], "--results", res)
-        det = {k[3]: r for k, r in got.items() if k[2] == "seeded.det"}
+        self.assertFalse(any(k[2] == "seeded.det" for k in got))        # with results: the output's scores only
         self.assertEqual(len(det), 4)
         caught = {r["mf.error.kind"]: r["mf.eval.value"] for r in det.values()}
         self.assertEqual((caught["unsupported"], caught["attribution"]), (0, 0))      # no fixed check sees these
@@ -166,12 +167,25 @@ class Day(unittest.TestCase):
         self.assertEqual(got[("desk-check", "draft", "lint.weekday", None)]["mf.eval.value"], 1)     # 6 January 2030 is a Sunday
         self.assertEqual(got[("desk-check", "draft", "numbers", None)]["mf.eval.value"], 1)
 
+    def test_the_fixed_scorers_measure_each_variant_on_its_output_draft(self):
+        plain = self.lines(self.evals("cases"))[0]
+        res = lambda fixes: write(os.path.join(self.up, "r.jsonl"), [{"mf.case.id": plain["mf.case.id"], "fixes": fixes}])
+        good = self.score([plain], "--results", res([]))
+        bad = self.score([plain], "--results", res([{"item": "s1", "text": "rose 12% to", "fix": "rose 21% to"},
+                                                    {"item": "s1", "text": "Tuesday, 1 January", "fix": "Friday, 1 January"},
+                                                    {"item": "s1", "text": "no such passage", "fix": "x"},
+                                                    {"item": "b1", "text": "It plans a second one."}]))
+        v = lambda got, s, item="s1": got[("desk-check", item, s, None)]["mf.eval.value"]
+        self.assertEqual((v(good, "numbers"), v(good, "lint.weekday")), (1, 0))
+        self.assertEqual((round(v(bad, "numbers"), 4), v(bad, "lint.weekday")), (0.6667, 1))   # its own draft: 21% is in no text
+        self.assertEqual(v(bad, "fixes.unapplied", None), 2)       # no such passage; a fix without its correction
+
     def test_the_judge_scores_claims_and_pairs_in_both_orders(self):
         plain = self.lines(self.evals("cases"))[0]
         cid = plain["mf.case.id"]
         j = os.path.join(self.up, "judge.jsonl")
         write(j, [{"mf.case.id": cid, "mf.item.id": "s1", "mf.eval.variant": "base", "mf.eval.at": "2030-01-08T00:00:00Z",
-                   "claims": [{"claim": "Corvane renewed with Halcyon", "support": "yes", "cited": [A, B], "supporting": [A]},
+                   "claims": [{"claim": "Corvane renewed with Halcyon", "support": "yes", "cited": [A, B, A], "supporting": [A]},
                               {"claim": "The premium rose 12%", "support": "partial", "cited": [A], "supporting": [A]},
                               {"claim": "Quell called Halcyon a partner", "support": "no", "cited": [], "supporting": []}]},
                   {"mf.case.id": cid, "mf.item.id": "s1", "mf.eval.variant": "terse", "picks": ["variant", "base"]},
@@ -181,19 +195,40 @@ class Day(unittest.TestCase):
         self.assertEqual((r("judge.support")["mf.eval.value"], r("judge.support")["mf.eval.n"]), (0.5, 3))
         self.assertEqual(r("judge.support")["mf.eval.detail"], ["Quell called Halcyon a partner"])
         self.assertAlmostEqual(r("judge.citation_recall")["mf.eval.value"], 1 / 3)
-        self.assertAlmostEqual(r("judge.citation_precision")["mf.eval.value"], 2 / 3)     # B supports nothing
+        # 3 citations: A states the first claim (precise), B is beside it (not), the partly supported claim's A is not
+        self.assertAlmostEqual(r("judge.citation_precision")["mf.eval.value"], 1 / 3)
         self.assertEqual((r("judge.pairwise")["mf.eval.value"], r("judge.pairwise")["mf.eval.variant"]), (0.5, "terse"))
-        self.assertEqual(sum(k[2].startswith("judge.") for k in got), 4)      # the other day's line is that day's
+        self.assertEqual(r("judge.pairwise.split")["mf.eval.value"], 1)
+        self.assertEqual(sum(k[2].startswith("judge.") for k in got), 5)      # the other day's line is that day's
+        write(j, [{"mf.case.id": cid, "mf.item.id": "s1", "picks": ["variant", "first"]}])
+        r = self.evals("score", write(os.path.join(self.up, "c.jsonl"), [plain]), "--judge", j, ok=False)
+        self.assertEqual((r.returncode, "pairwise line needs picks" in r.stdout), (1, True))
 
-    def test_input_gives_the_role_its_draft_and_never_the_ground_truth(self):
-        self.evals("cases", "--seed-errors", "4")
+    def test_a_case_folder_holds_only_the_input_and_results_are_timed_when_collected(self):
         p = os.path.join(self.up, "cases.jsonl")
         open(p, "w").write(self.evals("cases", "--seed-errors", "4").stdout)
-        r = json.loads(self.evals("input", p, "--case", DAY + ":desk-check:seed0").stdout)
-        self.assertEqual(sorted(r), ["draft", "items", "mf.case.id", "mf.role"])
-        self.assertEqual(r["items"][0]["sources"], [A, B])
-        for word in ('"seeded"', '"expect', '"mark"', "premium figure"):
-            self.assertNotIn(word, json.dumps(r))
+        seeded = self.lines(self.evals("cases", "--seed-errors", "4"))[1]
+        folder, mp = os.path.join(self.up, "runs", "x"), os.path.join(self.up, "map.jsonl")
+        r = json.loads(self.evals("input", p, "--case", DAY + ":desk-check:seed0", "--out", folder, "--variant", "haiku",
+                                  "--model", "haiku", "--map", mp).stdout)
+        self.assertEqual(sorted(os.listdir(folder)), ["case.json", "draft.md", "items.json", "sources"])     # no .git, no replay
+        self.assertEqual(open(os.path.join(folder, "draft.md")).read(), seeded["draft"])
+        items = json.load(open(os.path.join(folder, "items.json")))
+        self.assertEqual([s["url"] for s in items[0]["sources"]], [A, B])
+        self.assertIn("renewed its glass cover", open(os.path.join(folder, items[0]["sources"][0]["file"])).read())
+        token = json.load(open(os.path.join(folder, "case.json")))["case"]
+        self.assertEqual(r["case"], token)
+        everything = "".join(open(os.path.join(d, f)).read() for d, _, fs in os.walk(folder) for f in fs)
+        for word in ('"seeded"', '"expect', '"mark"', "premium figure", "seed0", "desk-check", "haiku"):
+            self.assertNotIn(word, everything)              # neither the ground truth nor the case or variant
+        self.assertIn("inside", self.evals("input", p, "--case", DAY + ":desk-check", "--out", os.path.join(self.out, "x"),
+                                           "--variant", "v", "--map", mp, ok=False).stdout)
+        json.dump({"fixes": [{"item": "s1", "text": "12%", "fix": "13%"}], "mf.eval.at": "2099-01-01T00:00:00Z",
+                   "mf.case.id": "forged"}, open(os.path.join(folder, "result.json"), "w"))
+        got = self.lines(run("evals.py", "collect", "--map", mp, "--variant", "haiku", home=self.out, env=self.env))
+        self.assertEqual([(g["mf.case.id"], g["mf.eval.variant"], g["mf.model.requested"]) for g in got],
+                         [(DAY + ":desk-check:seed0", "haiku", "haiku")])
+        self.assertLess(got[0]["mf.eval.at"], "2099-01-01T00:00:00Z")      # the collection time, not the output's
 
 
 class Labels(unittest.TestCase):
@@ -210,7 +245,8 @@ class Labels(unittest.TestCase):
         for col, doc, data in (("reactions", DAY + ":p3", {"edition": DAY, "page": "p3", "reaction": "off", "outcome": "Checked."}),
                                ("answers", DAY + ":calib-s1", {"edition": DAY, "qid": "calib-s1", "answer": "Yes"}),
                                ("answers", DAY + ":audio-keep", {"edition": DAY, "qid": "audio-keep", "answer": "No"}),
-                               ("replies", "r1", {"edition": DAY, "text": "The Brightwater fine was smaller.", "status": "handled"})):
+                               ("replies", "r1", {"edition": DAY, "text": "The Brightwater fine was smaller.", "status": "handled"}),
+                               ("replies", "r2", {"text": "More on Tallyfern, please."})):
             os.makedirs(os.path.join(self.db, col), exist_ok=True)
             json.dump(data, open(os.path.join(self.db, col, doc + ".json"), "w"))
 
@@ -221,17 +257,21 @@ class Labels(unittest.TestCase):
         r = self.labels()
         self.assertEqual((r["labels"], r["by_kind"], r["verdicts"]), (1, {"reaction": 1}, {}))     # More is taste
         r = self.labels("--db", self.db)
-        self.assertEqual(r["by_kind"], {"reaction": 2, "calibration": 1, "reply": 1})
+        self.assertEqual(r["by_kind"], {"reaction": 2, "calibration": 1, "reply": 2})
         self.assertEqual(r["verdicts"], {"wrong": 1, "ok": 1})
         rows = [json.loads(x) for x in open(os.path.join(self.home, "data", "labels.jsonl"))]
         by = {(x["kind"], x["mf.item.id"]): x for x in rows}
         self.assertEqual((by[("reaction", "s2")]["correct"], by[("reaction", "s2")]["outcome"]), ("wrong", "Checked."))  # page 3 is s2
         self.assertEqual((by[("calibration", "s1")]["correct"], by[("reaction", "s1")]["value"]), ("ok", "more"))
-        reply = by[("reply", None)]
+        reply = next(x for x in rows if x["doc"] == "r1")
         self.assertIsNone(reply["correct"])
-        reply.update({"mf.item.id": "s2", "correct": "wrong"})          # a person reads the reply and fills it in
+        reply.update({"mf.item.id": "s2", "correct": "wrong", "note": "checked"})      # a person reads the reply and fills it in
+        by[("reaction", "s2")]["correct"] = "ok"            # and finds the story that was "off" right after all
         open(os.path.join(self.home, "data", "labels.jsonl"), "w").write("".join(json.dumps(x) + "\n" for x in rows))
-        self.assertEqual(self.labels("--db", self.db)["verdicts"], {"wrong": 2, "ok": 1})     # kept on the next harvest
+        r = self.labels("--db", self.db)
+        self.assertEqual((r["labels"], r["verdicts"]), (5, {"wrong": 1, "ok": 2}))     # kept on the next harvest, no duplicates
+        rows = [json.loads(x) for x in open(os.path.join(self.home, "data", "labels.jsonl"))]
+        self.assertEqual(next(x for x in rows if x["doc"] == "r1")["note"], "checked")
 
     def test_agreement_is_cohens_kappa_and_kills_below_point_six(self):
         d = os.path.dirname(self.home)
@@ -271,46 +311,70 @@ class Stats(unittest.TestCase):
         self.base = write(os.path.join(self.d, "a.jsonl"), rows(dict.fromkeys(keys, 1)))
         self.worse = write(os.path.join(self.d, "b.jsonl"), rows({**dict.fromkeys(keys, 1), keys[1]: 0}))
         self.same = write(os.path.join(self.d, "c.jsonl"), rows(dict.fromkeys(keys, 1)))
-        self.plan = {"margin": {"*": 0.05}, "critical": [], "at": "2030-01-31T00:00:00Z"}
+        self.plan = evals.seal({"margin": {"*": 0.05}, "critical": [], "at": "2030-01-31T00:00:00Z"})
+
+    def plan_(self, **kw):
+        return evals.seal({**self.plan, **kw})
 
     def test_paired_clustered_by_day_worst_of_and_non_inferiority(self):
         r = evals.stats(self.base, [self.same, self.worse], aa=self.same, plan=self.plan)
         row = r["scorers"]["numbers"]
         w = row["variants"][self.worse]
-        # d = [0, -1, 0, 0], mean -0.25; day sums of d - mean: -0.5 and 0.5; SE = sqrt(2/1 * 0.5) / 4 = 0.25
-        self.assertEqual((w["diff"], w["se"], w["lower95"], w["worse_units"], w["days"]), (-0.25, 0.25, -0.66125, 1, 2))
-        self.assertEqual(w["ci95"], [-0.74, 0.24])
+        # d = [0, -1, 0, 0], mean -0.25; day sums of d - mean: -0.5 and 0.5; SE = sqrt(2/1 * 0.5) / 4 = 0.25;
+        # 2 days: t with 1 degree of freedom (12.706 two-sided, 6.314 one-sided)
+        self.assertEqual((w["diff"], w["se"], w["lower95"], w["worse_units"], w["days"]), (-0.25, 0.25, -1.8285, 1, 2))
+        self.assertEqual(w["ci95"], [-3.4265, 2.9265])
         self.assertFalse(w["non_inferior"])
         self.assertTrue(row["variants"][self.same]["non_inferior"])
         self.assertEqual((row["worst"], row["aa"]["noise_floor"], row["aa"]["differing_units"]), (self.worse, 0, 0))
-        self.assertEqual(r["verdict"], {"accept": False, "failed": [{"variant": self.worse, "scorer": "numbers"}],
+        self.assertEqual(r["verdict"], {"accept": False, "plan_sha256": self.plan["sha256"],
+                                        "failed": [{"variant": self.worse, "scorer": "numbers", "why": ["below the margin"]}],
                                         "worst": {"variant": self.worse, "scorer": "numbers"}})
         self.assertTrue(evals.stats(self.base, [self.same], plan=self.plan)["verdict"]["accept"])
 
     def test_a_critical_scorer_fails_on_one_worse_unit_and_counts_point_down(self):
-        plan = {**self.plan, "margin": {"*": 0.5}, "critical": ["numbers"]}
-        self.assertEqual(evals.stats(self.base, [self.worse], plan={**plan, "critical": []})["verdict"]["accept"], False)
-        r = evals.stats(self.base, [self.worse], plan={**plan, "margin": {"*": 1.0}})
-        self.assertEqual((r["scorers"]["numbers"]["variants"][self.worse]["critical"], r["verdict"]["accept"]), (True, False))
-        self.assertTrue(evals.stats(self.base, [self.worse], plan={**plan, "margin": {"*": 1.0}, "critical": []})["verdict"]["accept"])
+        self.assertEqual(evals.stats(self.base, [self.worse], plan=self.plan_(margin={"*": 1.0}))["verdict"]["accept"], False)
+        r = evals.stats(self.base, [self.worse], plan=self.plan_(margin={"*": 2.0}, critical=["numbers"]))
+        self.assertEqual((r["scorers"]["numbers"]["variants"][self.worse]["failed"], r["verdict"]["accept"]),
+                         (["a critical unit got worse"], False))
+        self.assertTrue(evals.stats(self.base, [self.worse], plan=self.plan_(margin={"*": 2.0}))["verdict"]["accept"])
         a = write(os.path.join(self.d, "la.jsonl"), rows({("2030-01-06", "s1"): 2, ("2030-01-07", "s1"): 2}, "lint.weekday"))
         b = write(os.path.join(self.d, "lb.jsonl"), rows({("2030-01-06", "s1"): 0, ("2030-01-07", "s1"): 0}, "lint.weekday"))
         self.assertEqual(evals.stats(a, [b])["scorers"]["lint.weekday"]["variants"][b]["diff"], 2)    # fewer findings: better
 
-    def test_the_plan_comes_before_the_runs_and_is_written_once(self):
+    def test_the_plan_comes_before_the_runs_is_written_once_and_sealed(self):
         with self.assertRaisesRegex(evals.Refused, "older than the plan"):
-            evals.stats(self.base, [self.worse], plan={**self.plan, "at": "2030-03-01T00:00:00Z"})
+            evals.stats(self.base, [self.worse], plan=self.plan_(at="2030-03-01T00:00:00Z"))
+        untimed = write(os.path.join(self.d, "u.jsonl"), [{k: v for k, v in x.items() if k != "mf.eval.at"}
+                                                          for x in rows({("2030-01-06", "s1"): 1})])
+        with self.assertRaisesRegex(evals.Refused, "without a collection time"):
+            evals.stats(self.base, [untimed], plan=self.plan)
+        with self.assertRaisesRegex(evals.Refused, "changed after it was written"):
+            evals.stats(self.base, [self.worse], plan={**self.plan, "margin": {"*": 0.9}})
         p = os.path.join(self.d, "plan.json")
         r = run("evals.py", "plan", "--margin", "0.05", "--margin", "lint.weekday=0", "--critical", "seeded.found", "--out", p)
-        self.assertEqual(json.load(open(p))["margin"], {"*": 0.05, "lint.weekday": 0.0})
+        plan = json.load(open(p))
+        self.assertEqual((plan["margin"], open(p + ".sha256").read().strip()), ({"*": 0.05, "lint.weekday": 0.0}, plan["sha256"]))
         r = run("evals.py", "plan", "--margin", "0.1", "--out", p)
         self.assertEqual((r.returncode, "written once" in r.stdout), (1, True))
+        json.dump(evals.seal({**plan, "margin": {"*": 0.9}}), open(p, "w"))      # resealed by hand: the side file disagrees
+        r = run("evals.py", "stats", "--base", self.base, "--plan", p)
+        self.assertEqual((r.returncode, "the plan was changed" in r.stdout), (1, True))
+
+    def test_a_named_scorer_without_pairs_or_with_unpaired_units_fails(self):
+        r = evals.stats(self.base, [self.same], plan=self.plan_(critical=["seeded.found"]))
+        self.assertEqual(r["verdict"]["failed"], [{"variant": self.same, "scorer": "seeded.found", "why": ["no paired units"]}])
+        part = write(os.path.join(self.d, "p.jsonl"), rows({("2030-01-06", "s1"): 1, ("2030-01-06", "s2"): 1,
+                                                            ("2030-01-07", "s1"): 1}))
+        r = evals.stats(self.base, [part], plan=self.plan)
+        self.assertEqual(r["verdict"]["failed"][0]["why"], ["unpaired units"])
 
     def test_an_aa_noise_floor_flags_a_margin_inside_it(self):
         r = evals.stats(self.base, [self.same], aa=self.worse, plan=self.plan)
         row = r["scorers"]["numbers"]
-        self.assertEqual(row["aa"]["noise_floor"], round(0.25 + 1.96 * 0.25, 6))
-        self.assertTrue(row["variants"][self.same]["margin_inside_noise"])
+        self.assertEqual(row["aa"]["noise_floor"], round(0.25 + 12.706 * 0.25, 6))
+        self.assertEqual((row["variants"][self.same]["failed"], r["verdict"]["accept"]),
+                         (["margin inside the A/A noise floor: the set is too small"], False))
 
     def test_otlp_attribute_lists_read_like_flat_records(self):
         otlp = [{"attributes": [{"key": k, "value": {"stringValue" if isinstance(v, str) else "intValue": v}}

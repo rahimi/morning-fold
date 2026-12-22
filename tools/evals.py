@@ -3,7 +3,8 @@
 
     python3 tools/evals.py cases [--role desk-check] [--seed-errors K] [--seed S]          (in a replay, with its env)
     python3 tools/evals.py score <cases.jsonl> [--results <r.jsonl>] [--judge <j.jsonl>] [--variant NAME]   (in a replay)
-    python3 tools/evals.py input <cases.jsonl> --case <id>                                    (what the role is given)
+    python3 tools/evals.py input <cases.jsonl> --case <id> --variant V [--model M] --map <map.jsonl> --out <folder> [--results <r>]
+    python3 tools/evals.py collect --map <map.jsonl> --variant V                                 (results, timed now)
     python3 tools/evals.py labels [--db <folder>] [--out <labels.jsonl>]                       (in the instance)
     python3 tools/evals.py agree --judge <judge.jsonl> [--labels <labels.jsonl>]
     python3 tools/evals.py plan --margin <m> [--margin <scorer>=<m> ...] [--critical <scorer>,...] --out <plan.json>
@@ -21,15 +22,20 @@ was changed). Seeded per day and --seed: the same command makes the same case.
 
 score: the fixed scorers on each case of this replay (cases of other days are skipped, their env scores them), one JSON
 line per unit on stdout, as an OpenTelemetry attribute map (mf.* keys): per item the lint.py checks (counts), quotations
-found in the cited articles' archived text (`quotes`), figures and dates the archived text holds (`numbers`, `dates`),
-the origins left after copy chains fold reprints together (`copies`, stories with two or more cited texts); per seeded
-error whether a fixed scorer caught it (`seeded.det`). With --results (a role's outputs, one line per case, EVALS.md)
-also per seeded error whether that output found it (`seeded.found`) and per case the fixes that match no seeded error
-(`fixes.other`). With --judge (the judge's lines, EVALS.md) per item the share of claims the cited texts support
-(`judge.support`), citation recall and precision (`judge.citation_recall`, `judge.citation_precision`), or a pairwise
-pick judged in both orders (`judge.pairwise`).
+found in the cited articles' archived text (`quotes`), figures and dates the archived text and the dossier's facts hold
+(`numbers`, `dates`), the origins left after copy chains fold reprints together (`copies`). Without --results they
+measure the case's input, plus per seeded error whether a fixed scorer caught it (`seeded.det`). With --results (a
+role's collected outputs) they measure each output draft (the input with the output's fixes applied), plus per seeded
+error whether the output found it (`seeded.found`), the fixes matching none (`fixes.other`) or not applicable
+(`fixes.unapplied`). With --judge (collected judge lines) per item the share of claims the cited texts support
+(`judge.support`), ALCE citation recall and precision, or a pairwise pick judged in both orders (`judge.pairwise`,
+`judge.pairwise.split`).
 
-input: what a case's role gets, without its ground truth: the draft and each item's sources.
+input: a case folder for one sub-agent with only what its role is given (draft.md, items.json, sources/, an opaque id in
+case.json); the opaque id's case, variant and model go to --map. With --results the variant's output draft (for the judge).
+
+collect: the outputs of a variant's case folders (result.json, judge.jsonl) as result lines, with case, variant and
+model from the map and mf.eval.at set to the collection time.
 
 labels: the reader's labels into data/labels.jsonl of the instance: reactions (the Story nodes' counts; with --db the
 page's own docs), calibration answers (an answers doc whose qid is "calib-<item>", Yes or No) and letter replies (item and
@@ -40,14 +46,14 @@ agree: Cohen's kappa of the judge's verdict per item (wrong when a claim is unsu
 below 0.6 the judge is not to be used.
 
 plan: the decision rule, written before the runs: the non-inferiority margin (in the scorer's own unit; `lint.*` counts
-per item, the rest shares), the critical scorers no unit may get worse on, and the time. stats refuses a result older
-than its plan.
+per item, the rest shares), the critical scorers no unit may get worse on, and the time, sealed with its sha256 (also in
+<plan>.sha256). stats refuses a changed plan, and a result without mf.eval.at or older than its plan.
 
 stats: each variant against the base, paired by unit (scorer, case, item, error) and clustered by day (Miller 2024,
-arXiv 2411.00640): mean difference (oriented: positive is better), clustered standard error, 95% CI, the one-sided 95%
-lower bound, units worse; with a plan, non-inferiority (lower bound above -margin) and no critical unit worse. Every
-variant and every scorer is reported on its own and the verdict is the worst of them, never a blend. --aa: a second run
-of the base gives the noise floor (A/A); a margin inside it is flagged.
+arXiv 2411.00640): mean difference (oriented: positive is better), clustered standard error, 95% CI and one-sided 95%
+lower bound (t, days - 1 degrees of freedom), units worse. With a plan a variant fails a scorer below its margin, a
+critical scorer with a unit worse, a named scorer without pairs, unpaired units, and a margin inside the A/A noise floor
+(--aa: a second run of the base). Every variant and scorer is reported on its own; the verdict is the worst of them.
 
 size: days needed to see a drop with a paired binary item (Miller's eq. 9; one-sided unless --two-sided, 80% power).
 
@@ -58,6 +64,7 @@ import collections
 import copy
 import datetime
 import gzip
+import hashlib
 import json
 import math
 import os
@@ -398,32 +405,71 @@ def found_by(err, fixes):
 
 
 SUPPORT = {"yes": 1, "partial": 0.5, "no": 0}
+PICKS = ("base", "variant", "tie")
 
 
 def judged(c, j, variant, stamp):
-    """A judge's line for one item: claim support (yes 1, partial 0.5, no 0), citation recall (claims with a citation
-    whose cited texts support them fully, ALCE) and citation precision (citations that support their claim); or a
-    pairwise pick, judged twice in swapped order: the variant wins only when both orders pick it, a split is a tie."""
-    v, at_, model = j.get("mf.eval.variant") or variant, j.get("mf.eval.at") or stamp, j.get("mf.model.requested")
+    """A judge's line for one item: claim support (yes 1, partial 0.5, no 0) and ALCE's citation recall and precision:
+    a claim's recall is 1 when it has a citation and its cited texts support it fully; a citation is precise when its
+    claim's recall is 1 and it is relevant (it states the claim, or none of the claim's citations does alone, so it is
+    needed for the whole), each citation counted once per claim. Or a pairwise pick, judged twice in swapped order: the
+    variant wins only when both orders pick it, a split is a tie and is counted (`judge.pairwise.split`)."""
+    v, at_, model = j.get("mf.eval.variant") or variant, j.get("mf.eval.at"), j.get("mf.model.requested")
     item = j.get("mf.item.id")
-    if isinstance(j.get("picks"), list) and len(j["picks"]) == 2:
+    if "picks" in j:
         p = j["picks"]
+        if not (isinstance(p, list) and len(p) == 2 and all(x in PICKS for x in p)):
+            raise Refused("a pairwise line needs picks: two of %s, not %r" % (", ".join(PICKS), p))
         return [rec(c, item, "judge.pairwise", 1 if p == ["variant"] * 2 else 0 if p == ["base"] * 2 else 0.5, v, at_,
-                    model_requested=model, eval_detail=p)]
+                    model_requested=model, eval_detail=p),
+                rec(c, item, "judge.pairwise.split", int(p[0] != p[1]), v, at_, model_requested=model)]
     cl = [x for x in j.get("claims") or [] if isinstance(x, dict) and x.get("support") in SUPPORT]
     if not cl:
         return []
-    cites = sum(len(listed(x.get("cited"))) for x in cl)
-    good = sum(len(set(listed(x.get("cited"))) & set(listed(x.get("supporting")))) for x in cl if x["support"] != "no")
+    cited = lambda x: set(listed(x.get("cited")))
+    full = lambda x: x["support"] == "yes" and bool(cited(x))
+    cites = sum(len(cited(x)) for x in cl)
+    good = sum(len(cited(x) & set(listed(x.get("supporting")))) if cited(x) & set(listed(x.get("supporting")))
+               else len(cited(x)) for x in cl if full(x))
     no = [x.get("claim") for x in cl if x["support"] == "no"]
     return [rec(c, item, "judge.support", sum(SUPPORT[x["support"]] for x in cl) / len(cl), v, at_, model_requested=model,
                 eval_n=len(cl), eval_detail=no or None),
-            rec(c, item, "judge.citation_recall", sum(x["support"] == "yes" and bool(listed(x.get("cited"))) for x in cl) / len(cl),
-                v, at_, model_requested=model)] + \
+            rec(c, item, "judge.citation_recall", sum(map(full, cl)) / len(cl), v, at_, model_requested=model)] + \
         ([rec(c, item, "judge.citation_precision", good / cites, v, at_, model_requested=model)] if cites else [])
 
 
+def replace_in(v, old, new):
+    """v (a string, list or dict of them) with the first occurrence of old replaced; (value, replaced?)."""
+    if isinstance(v, str):
+        return (v.replace(old, new, 1), True) if old in v else (v, False)
+    for k in (range(len(v)) if isinstance(v, list) else list(v) if isinstance(v, dict) else []):
+        if k != "fact":
+            nv, done = replace_in(v[k], old, new)
+            if done:
+                v[k] = nv
+                return v, True
+    return v, False
+
+
+def apply_fixes(case, fixes):
+    """The role's output draft: the case with each fix's passage (`text`) replaced by its correction (`fix`, "" cuts
+    it) in the item it names. Returns (the output case, fixes that could not be applied)."""
+    out, missed = copy.deepcopy(case), 0
+    items = {it["id"]: it for it in out["items"]}
+    for f in fixes:
+        it = items.get(f.get("item")) or items.get("draft")
+        ok = it is not None and isinstance(f.get("fix"), str) and isinstance(f.get("text"), str) and f["text"].strip()
+        if ok:
+            it["fields"], ok = replace_in(it["fields"], f["text"], f["fix"])
+        missed += not ok
+    out["draft"] = render(out["items"])
+    return out, missed
+
+
 def score(case_file, results=None, variant="det", judge=None):
+    """Without --results the fixed scorers on each case's input (and which seeded error they catch); with --results
+    the same scorers on each role output's draft (the input with its fixes applied), what it found and what it missed.
+    The judge's lines are scored as given (the judge read the output draft, EVALS.md)."""
     cs = [c for c in read_jsonl(case_file) if os.path.realpath(c.get("mf.replay", "")) == os.path.realpath(paths.HOME)]
     res = {r.get("mf.case.id"): r for r in read_jsonl(results)} if results else {}
     jl = collections.defaultdict(list)
@@ -433,35 +479,41 @@ def score(case_file, results=None, variant="det", judge=None):
     for c in cs:
         for j in jl.get(c["mf.case.id"], []):
             out += judged(c, j, variant, stamp)
-        ref = datetime.date.fromisoformat(c["mf.day"])
-        found = deterministic(c)
-        for item, scores in found.items():
-            out += [rec(c, item, s, v, variant, stamp, eval_detail=d or None) for s, (v, d) in scores.items()]
-        for e in c["seeded"]:
-            out.append(rec(c, e["item"], "seeded.det", int(bool(caught(e, found, ref))), variant, stamp,
-                           error_id=e["id"], error_kind=e["kind"], eval_detail=caught(e, found, ref)))
+        if not results:
+            ref = datetime.date.fromisoformat(c["mf.day"])
+            found = deterministic(c)
+            for item, scores in found.items():
+                out += [rec(c, item, s, v, variant, stamp, eval_detail=d or None) for s, (v, d) in scores.items()]
+            for e in c["seeded"]:
+                out.append(rec(c, e["item"], "seeded.det", int(bool(caught(e, found, ref))), variant, stamp,
+                               error_id=e["id"], error_kind=e["kind"], eval_detail=caught(e, found, ref)))
+            continue
         r = res.get(c["mf.case.id"])
         if r is None:
             continue
         fixes = [f for f in r.get("fixes") or [] if isinstance(f, dict)]
-        v, at_ = r.get("mf.eval.variant") or variant, r.get("mf.eval.at") or stamp
+        v, at_, model = r.get("mf.eval.variant") or variant, r.get("mf.eval.at"), r.get("mf.model.requested")
+        output, missed = apply_fixes(c, fixes)
+        for item, scores in deterministic(output).items():
+            out += [rec(c, item, s, x, v, at_, eval_detail=d or None, model_requested=model) for s, (x, d) in scores.items()]
+        out.append(rec(c, None, "fixes.unapplied", missed, v, at_, model_requested=model))
         for e in c["seeded"]:
             out.append(rec(c, e["item"], "seeded.found", int(found_by(e, fixes)), v, at_, error_id=e["id"],
-                           error_kind=e["kind"], model_requested=r.get("mf.model.requested")))
+                           error_kind=e["kind"], model_requested=model))
         if c["seeded"]:
             out.append(rec(c, None, "fixes.other", sum(not any(found_by(e, [f]) for e in c["seeded"]) for f in fixes),
-                           v, at_, model_requested=r.get("mf.model.requested")))
+                           v, at_, model_requested=model))
         for k, x in enumerate(c.get("expect") or []):
             out.append(rec(c, x["item"], "expect.found", int(any(f.get("item") == x["item"] for f in fixes)), v, at_,
-                           error_id="x%d" % (k + 1), model_requested=r.get("mf.model.requested")))
+                           error_id="x%d" % (k + 1), model_requested=model))
     return out, len(cs)
 
 
 # ---------------------------------------------------------------- statistics
 
 def better(scorer):
-    """+1 when a higher value is better, -1 when lower (finding counts), 0 when it has no direction (reported only)."""
-    return -1 if scorer.startswith(("lint.", "fixes.")) else 0 if scorer == "copies" else 1
+    """+1 when a higher value is better, -1 when lower (finding counts, splits), 0 when it has no direction (reported)."""
+    return -1 if scorer.startswith(("lint.", "fixes.")) or scorer.endswith(".split") else 0 if scorer == "copies" else 1
 
 
 def units(path):
@@ -474,9 +526,20 @@ def units(path):
     return out
 
 
+T975 = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131, 2.120,
+        2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042]
+T95 = [6.314, 2.920, 2.353, 2.132, 2.015, 1.943, 1.895, 1.860, 1.833, 1.812, 1.796, 1.782, 1.771, 1.761, 1.753, 1.746,
+       1.740, 1.734, 1.729, 1.725, 1.721, 1.717, 1.714, 1.711, 1.708, 1.706, 1.703, 1.701, 1.699, 1.697]
+
+
+def t(table, df, z):
+    """Student's t quantile for df degrees of freedom (the number of days - 1); past 30 the normal one."""
+    return table[df - 1] if 1 <= df <= len(table) else z
+
+
 def compare(a, b, sign):
     """Paired, clustered by day: the mean oriented difference (b - a, positive is better; for a scorer with no direction
-    plain b - a) with its cluster-robust standard error."""
+    plain b - a), its cluster-robust standard error and t intervals with (days - 1) degrees of freedom."""
     keys = sorted(a.keys() & b.keys(), key=str)
     if not keys:
         return None
@@ -488,10 +551,11 @@ def compare(a, b, sign):
     g = len(by)
     se = math.sqrt(g / (g - 1) * sum(v * v for v in by.values())) / n if g > 1 else None
     r = lambda x: None if x is None else round(x, 6)
+    t2, t1 = t(T975, g - 1, 1.96), t(T95, g - 1, 1.645)
     return {"units": n, "days": g, "unpaired": len(a.keys() ^ b.keys()), "base": r(sum(a[k][1] for k in keys) / n),
             "variant": r(sum(b[k][1] for k in keys) / n), "diff": r(mean), "se": r(se),
-            "ci95": [r(mean - 1.96 * se), r(mean + 1.96 * se)] if se is not None else None,
-            "lower95": r(mean - 1.645 * se) if se is not None else None,
+            "ci95": [r(mean - t2 * se), r(mean + t2 * se)] if se is not None else None,
+            "lower95": r(mean - t1 * se) if se is not None else None, "t975": t2,
             "worse_units": sum(x < 0 for x in d) if sign else None, "differing_units": sum(x != 0 for x in d)}
 
 
@@ -500,15 +564,23 @@ def margin_of(plan, scorer):
     return m.get(scorer, m.get("*")) if isinstance(m, dict) else m
 
 
+def seal(plan):
+    """The plan with its sha256 (of its other fields, keys sorted): stats refuses a plan whose fields no longer match."""
+    body = {k: v for k, v in plan.items() if k != "sha256"}
+    return {**body, "sha256": hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()}
+
+
 def stats(base, variants=(), aa=None, plan=None):
     if not base:
         raise Refused("stats needs --base")
     if plan:
-        late = [p for p in [base, *variants, *([aa] if aa else [])]
-                if any((r.get("mf.eval.at") or "") < plan["at"] for r in read_jsonl(p))]
+        if seal(plan)["sha256"] != plan.get("sha256"):
+            raise Refused("the plan was changed after it was written (its sha256 does not match): write a new plan, then run again")
+        recs = [(p, r) for p in [base, *variants, *([aa] if aa else [])] for r in read_jsonl(p)]
+        late = sorted({p for p, r in recs if not r.get("mf.eval.at") or r["mf.eval.at"] < plan["at"]})
         if late:
-            raise Refused("results older than the plan (%s): the margin must be set before the runs: %s"
-                          % (plan["at"], ", ".join(late)))
+            raise Refused("results without a collection time or older than the plan (%s): the margin must be set "
+                          "before the runs: %s" % (plan["at"], ", ".join(late)))
     A = units(base)
     out = {"base": base, "plan": plan, "scorers": {}}
     noise = {}
@@ -517,31 +589,40 @@ def stats(base, variants=(), aa=None, plan=None):
         for s in sorted(A):
             c = compare(A[s], A2.get(s, {}), better(s))
             if c:
-                noise[s] = round(abs(c["diff"]) + 1.96 * (c["se"] or 0), 6)
+                noise[s] = round(abs(c["diff"]) + c["t975"] * (c["se"] or 0), 6)
                 out["scorers"].setdefault(s, {})["aa"] = {**c, "noise_floor": noise[s]}
+    named = set(plan.get("critical") or []) | {k for k in (plan.get("margin") or {}) if k != "*"} if plan else set()
     verdicts = []
     for v in variants:
         B = units(v)
-        for s in sorted(A):
-            c = compare(A[s], B.get(s, {}), better(s))
+        for s in sorted(set(A) | named):
+            c = compare(A.get(s, {}), B.get(s, {}), better(s))
             if not c:
+                if s in named:
+                    verdicts.append((-math.inf, ["no paired units"], v, s))
                 continue
             row = out["scorers"].setdefault(s, {}).setdefault("variants", {})[v] = c
             if plan and better(s):
                 m = margin_of(plan, s)
                 crit = s in (plan.get("critical") or [])
-                ok = m is not None and c["lower95"] is not None and c["lower95"] > -m and not (crit and c["worse_units"])
-                row.update({"margin": m, "critical": crit, "non_inferior": ok,
-                            **({"margin_inside_noise": True} if s in noise and m is not None and m <= noise[s] else {})})
-                verdicts.append((c["lower95"] if c["lower95"] is not None else -math.inf, ok, v, s))
+                why = (["no margin"] if m is None else []) + \
+                      (["too few days for an interval"] if c["lower95"] is None else
+                       ["below the margin"] if m is not None and c["lower95"] <= -m else []) + \
+                      (["a critical unit got worse"] if crit and c["worse_units"] else []) + \
+                      (["unpaired units"] if c["unpaired"] else []) + \
+                      (["margin inside the A/A noise floor: the set is too small"] if s in noise and m is not None and m <= noise[s] else [])
+                row.update({"margin": m, "critical": crit, "non_inferior": not why, **({"failed": why} if why else {})})
+                verdicts.append((c["lower95"] if c["lower95"] is not None else -math.inf, why, v, s))
     low = lambda c: c["lower95"] if c["lower95"] is not None else -math.inf
     for s, row in out["scorers"].items():
         if row.get("variants") and better(s):
             row["worst"] = min(row["variants"], key=lambda k: low(row["variants"][k]))
     if plan and verdicts:
-        failed = [x for x in verdicts if not x[1]]
-        out["verdict"] = {"accept": not failed, "failed": [{"variant": v, "scorer": s} for _, _, v, s in failed],
-                          "worst": {"variant": min(verdicts)[2], "scorer": min(verdicts)[3]}}
+        failed = [x for x in verdicts if x[1]]
+        worst = min(verdicts, key=lambda x: x[0])
+        out["verdict"] = {"accept": not failed, "plan_sha256": plan["sha256"],
+                          "failed": [{"variant": v, "scorer": s, "why": why} for _, why, v, s in failed],
+                          "worst": {"variant": worst[2], "scorer": worst[3]}}
     return out
 
 
@@ -622,18 +703,25 @@ def harvest(db=None):
     return out
 
 
+HARVESTED = ("mf.day", "mf.item.id", "kind", "value", "correct", "outcome", "from")
+
+
 def labels(db=None, path=None):
-    """Merges the harvest into the label file (one JSON line per label); an item or verdict a person filled in a
-    label stays when the harvest has none."""
+    """Merges the harvest into the label file (one JSON line per label, keyed by kind, day and the doc it came from).
+    Each label keeps what the harvest gave (`harvested`): a field a person changed since, or added, stays."""
     path = path or os.path.join(paths.HOME, "data", "labels.jsonl")
-    have = {(r.get("kind"), r.get("mf.day"), r.get("doc")): r for r in (read_jsonl(path) if os.path.exists(path) else [])}
-    for key, r in harvest(db).items():
-        old = have.get(key) or {}
-        have[key] = {**r, "doc": key[2], **{k: old[k] for k in ("mf.item.id", "correct") if r.get(k) is None and old.get(k)}}
+    key = lambda kind, day, doc: (kind, str(day or ""), doc)
+    have = {key(r.get("kind"), r.get("mf.day"), r.get("doc")): r for r in (read_jsonl(path) if os.path.exists(path) else [])}
+    for k, r in harvest(db).items():
+        k = key(*k)
+        old = have.get(k) or {}
+        was = old.get("harvested") or {}
+        hand = {f: x for f, x in old.items() if f not in ("harvested", "doc") and (f not in HARVESTED or x != was.get(f))}
+        have[k] = {**r, "doc": k[2], **hand, "harvested": {f: r.get(f) for f in HARVESTED}}
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
-        for key in sorted(have, key=lambda k: tuple(str(x) for x in k)):
-            f.write(json.dumps(have[key], ensure_ascii=False) + "\n")
+        for k in sorted(have, key=lambda k: tuple(str(x) for x in k)):
+            f.write(json.dumps(have[k], ensure_ascii=False) + "\n")
     rows = list(have.values())
     return {"ok": True, "file": path, "labels": len(rows), "by_kind": dict(collections.Counter(r["kind"] for r in rows)),
             "verdicts": dict(collections.Counter(r["correct"] for r in rows if r.get("correct") and r.get("mf.item.id")))}
@@ -668,14 +756,75 @@ def agree(judge, label_file, kill=0.6, enough=50):
             "judge/label": dict(conf)}
 
 
-def show(case_file, case_id):
-    """What a case's role is given, and nothing else: the draft, and per item its cited URLs and the dossier's quotes.
-    Never the seeded errors or the expected fixes."""
+def outside(out):
+    """A new or empty folder outside the instance, the engine and any replay: a role's case folder."""
+    out = os.path.realpath(out)
+    for root in {os.path.realpath(paths.HOME), os.path.realpath(paths.ENGINE)}:
+        if out == root or out.startswith(root + os.sep):
+            raise Refused(f"--out {out} is inside {root}: a case folder holds the case's input and nothing else")
+    if os.path.exists(out) and (not os.path.isdir(out) or os.listdir(out)):
+        raise Refused(f"--out {out} exists and is not an empty folder")
+    return out
+
+
+def make_input(case_file, case_id, out, variant, model, map_file, results=None):
+    """A case folder for one sub-agent, holding only what its role is given: draft.md (with --results, the variant's
+    output draft, for the judge), items.json (each item's sources as files here, and the dossier's quotes),
+    sources/<n>.txt (the archived texts) and case.json (an opaque id). No git, no replay, no ground truth. The opaque id's
+    case, variant and model go to the runner's map file, never into the folder."""
+    import secrets
     c = next((x for x in read_jsonl(case_file) if x.get("mf.case.id") == case_id), None)
     if not c:
         raise Refused("no case " + str(case_id))
-    return {"mf.case.id": case_id, "mf.role": c["mf.role"], "draft": c["draft"],
-            "items": [{"id": i["id"], "sources": i["sources"], "evidence": i.get("evidence", [])} for i in c["items"]]}
+    if os.path.realpath(c.get("mf.replay", "")) != os.path.realpath(paths.HOME):
+        raise Refused("the case is another day's: run input with that day's env (its archive holds the sources)")
+    if not (out and variant and map_file):
+        raise Refused("input needs --case, --out, --variant and --map")
+    if results:
+        r = next((x for x in read_jsonl(results) if x.get("mf.case.id") == case_id), None)
+        c = apply_fixes(c, [f for f in (r or {}).get("fixes") or [] if isinstance(f, dict)])[0]
+    out = outside(out)
+    os.makedirs(os.path.join(out, "sources"))
+    files, items = {}, []
+    for it in c["items"]:
+        srcs = []
+        for u in it["sources"]:
+            if u not in files and archived(u):
+                files[u] = "sources/%d.txt" % (len(files) + 1)
+                open(os.path.join(out, files[u]), "w", encoding="utf-8").write(archived(u))
+            srcs.append({"url": u, "file": files.get(u)})
+        items.append({"id": it["id"], "sources": srcs, "evidence": it.get("evidence", [])})
+    token = secrets.token_hex(6)
+    open(os.path.join(out, "draft.md"), "w", encoding="utf-8").write(c["draft"])
+    json.dump(items, open(os.path.join(out, "items.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    json.dump({"case": token}, open(os.path.join(out, "case.json"), "w"))
+    with open(map_file, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"case": token, "mf.case.id": case_id, "mf.eval.variant": variant, "mf.model.requested": model,
+                            "folder": out, "output_of": results}) + "\n")
+    return {"ok": True, "folder": out, "case": token, "items": len(items), "sources": len(files)}
+
+
+def collect(map_file, variant):
+    """The variant's outputs from its case folders, as result lines: result.json (the role: {"fixes": [...]}) and
+    judge.jsonl (the judge: one line per item). Case, variant and model come from the map; the time is now, when the
+    output is collected (mf.eval.at), never what an output says. A folder without output is reported missing."""
+    out, missing, stamp = [], [], now()
+    for m in read_jsonl(map_file):
+        if m.get("mf.eval.variant") != variant:
+            continue
+        own = {"mf.case.id": m["mf.case.id"], "mf.eval.variant": variant, "mf.model.requested": m.get("mf.model.requested"),
+               "mf.eval.at": stamp}
+        res, jud = os.path.join(m["folder"], "result.json"), os.path.join(m["folder"], "judge.jsonl")
+        if os.path.exists(res):
+            r = json.load(open(res, encoding="utf-8"))
+            out.append({"fixes": r.get("fixes") if isinstance(r, dict) else None, **own})
+        if os.path.exists(jud):
+            for j in read_jsonl(jud):
+                out.append({**{k: v for k, v in j.items() if not k.startswith("mf.")},
+                            "mf.item.id": j.get("item") or j.get("mf.item.id"), **own})
+        if not (os.path.exists(res) or os.path.exists(jud)):
+            missing.append(m["mf.case.id"])
+    return out, missing
 
 
 # ---------------------------------------------------------------- command line
@@ -699,7 +848,15 @@ def main(args):
                 print(json.dumps(r, ensure_ascii=False))
             print(json.dumps({"ok": True, "cases": n, "units": len(out)}), file=sys.stderr)
         elif cmd == "input":
-            print(json.dumps(show(args[1], opt("--case")), ensure_ascii=False, indent=1))
+            print(json.dumps(make_input(args[1], opt("--case"), opt("--out"), opt("--variant"), opt("--model"), opt("--map"),
+                                        opt("--results"))))
+        elif cmd == "collect":
+            if not (opt("--map") and opt("--variant")):
+                raise Refused("collect needs --map and --variant")
+            out, missing = collect(opt("--map"), opt("--variant"))
+            for r in out:
+                print(json.dumps(r, ensure_ascii=False))
+            print(json.dumps({"ok": not missing, "lines": len(out), "missing": missing}), file=sys.stderr)
         elif cmd == "labels":
             print(json.dumps(labels(opt("--db"), opt("--out")), indent=1))
         elif cmd == "agree":
@@ -711,13 +868,17 @@ def main(args):
             if not ms or not opt("--out"):
                 raise Refused("plan needs --margin and --out")
             margin = {(m.split("=")[0] if "=" in m else "*"): float(m.split("=")[-1]) for m in ms}
-            plan = {"margin": margin, "critical": [x for x in (opt("--critical") or "").split(",") if x], "at": now()}
+            plan = seal({"margin": margin, "critical": [x for x in (opt("--critical") or "").split(",") if x], "at": now()})
             if os.path.exists(opt("--out")):
                 raise Refused("the plan exists: a decision rule is written once, before the runs")
             json.dump(plan, open(opt("--out"), "w", encoding="utf-8"), indent=1)
+            open(opt("--out") + ".sha256", "w").write(plan["sha256"] + "\n")
             print(json.dumps({"ok": True, **plan}))
         elif cmd == "stats":
             plan = json.load(open(opt("--plan"), encoding="utf-8")) if opt("--plan") else None
+            side = opt("--plan", "") + ".sha256"
+            if plan and os.path.exists(side) and open(side).read().strip() != plan.get("sha256"):
+                raise Refused("the plan's sha256 differs from %s: the plan was changed" % side)
             print(json.dumps(stats(opt("--base"), many("--variant"), opt("--aa"), plan), indent=1))
         elif cmd == "size":
             f = lambda k, d: float(opt(k, d))
