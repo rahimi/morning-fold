@@ -34,6 +34,7 @@
      "revision": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
      "config": "german",
      "license": "CC-BY-4.0 (kyutai/pocket-tts-without-voice-cloning model card)",
+     "voice_recording_license": "juergen: the licence of the recording behind it is not stated by Kyutai; it ships in their official repository",
      "credit": "Pocket TTS by Kyutai (https://huggingface.co/kyutai/pocket-tts-without-voice-cloning), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by-4.0/); used unmodified",
      "voices": ["juergen"],
      "files": {

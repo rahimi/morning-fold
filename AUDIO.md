@@ -135,5 +135,11 @@ model or its files are passed on (an environment image with the cache, a copy of
 > Pocket TTS by Kyutai (https://huggingface.co/kyutai/pocket-tts-without-voice-cloning), licensed under CC BY 4.0
 > (https://creativecommons.org/licenses/by-4.0/); used unmodified.
 
+The licence of the recording behind `juergen` is not stated by Kyutai; the voice ships in their official
+repository.
+
+The German voice `juergen` needs Python 3.11 or later on 64-bit Linux or an Apple-silicon Mac (torch has no wheels
+elsewhere); otherwise set `audio_voice: martin`, which needs no torch.
+
 Kyutai's model card also sets terms of use: among others, no voice impersonation and no generated speech
 presented as a genuine recording of real people or events.
