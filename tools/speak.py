@@ -26,8 +26,8 @@
 
 --lang defaults to reader.md's language (its base: en-GB is en), --max-minutes to audio_max_minutes (the Sunday
 week-ahead passes 2), --voice to audio_voice (else the language's default in TTS.json),
---threads to half the CPUs. Each voice's model names its backend in model/TTS.json: kokoro (phonemes through
-espeak) or pocket (plain text; German juergen). Hints in a script: [text](de) German rules, [text](en) English
+--threads to half the CPUs (all of them for Pocket, which runs near real time on half). Each voice's model names
+its backend in model/TTS.json: kokoro (phonemes through espeak) or pocket (plain text; German juergen). Hints in a script: [text](de) German rules, [text](en) English
 sounds (also inside a German script), [text](/ipa/) exactly these phonemes. data/pronunciation.json
 {"term": "hint"} adds hints to unhinted text, longest term first, whole words only. Pocket takes no phonemes: it
 reads every hint as its plain text, skips the list, and gets the digits left in (years) as German words.
@@ -479,6 +479,7 @@ def synthesize(pars, lang, voice, threads, deadline=None):
     """The whole backend contract: paragraphs of sentences (text with hints) -> (float32 samples, sample rate). The
     voice's model in model/TTS.json names its backend; a new one is a function like kokoro() plus its entry there."""
     name, spec = voice_model(lang, voice)
+    threads = threads or max(1, (os.cpu_count() or 2) // (1 if spec["backend"] == "pocket" else 2))   # the text is out
     files = model_files(lang, voice, download=True)
     import numpy as np
     say = {"kokoro": kokoro, "pocket": pocket}[spec["backend"]](name, files, lang, voice, threads)
@@ -567,7 +568,7 @@ def main(args):
         sys.exit("--max-minutes must be a whole number of at least 1")
     mins = int(mins) if mins else paths.cfg("audio_max_minutes")
     voice = opt("--voice") or paths.cfg("audio_voice") or SPEC["languages"].get(lang, {}).get("voice")
-    threads = int(opt("--threads") or max(1, (os.cpu_count() or 2) // 2))
+    threads = int(opt("--threads") or 0)
     if cmd == "check":
         if len(args) < 2:
             sys.exit(__doc__)

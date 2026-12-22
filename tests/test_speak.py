@@ -172,6 +172,16 @@ class Backends(unittest.TestCase):
             speak.synthesize([["Ein Satz.", "Noch einer."]], "de", voice, 1)
         return got
 
+    def test_pocket_gets_all_cpus_kokoro_half_by_default(self):
+        got = []
+        fake = lambda *a: got.append(a[4]) or (lambda s: None)
+        with mock.patch.object(speak, "model_files", return_value={}), mock.patch.object(speak.os, "cpu_count", return_value=4), \
+                mock.patch.object(speak, "kokoro", fake), mock.patch.object(speak, "pocket", fake):
+            for voice in ("juergen", "martin"):
+                speak.synthesize([["Satz."]], "de", voice, 0)
+            speak.synthesize([["Satz."]], "de", "juergen", 3)                   # --threads wins
+        self.assertEqual(got, [4, 2, 3])
+
     def test_synthesize_dispatches_by_the_voice(self):
         self.assertEqual(self.synth("juergen"), {"backend": "pocket", "said": ["Ein Satz.", "Noch einer."]})
         self.assertEqual(self.synth("martin")["backend"], "kokoro")
