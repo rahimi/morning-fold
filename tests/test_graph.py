@@ -61,6 +61,42 @@ class Graph(unittest.TestCase):
         self.assertEqual(b["reactions_30d"], {"by_kicker": {"People moves": {"more": 1}}, "by_entity": {"Tallyfern": {"more": 1}}})
 
 
+def upsert(test, home, data):
+    """graph.upsert in a subprocess, with the embedding step stubbed out (the test model is a dummy file)."""
+    code = ("import json, sys; sys.path.insert(0, sys.argv[1]); import graph; graph.sync_vecs = lambda n, e: 0; "
+            "print(json.dumps(graph.upsert(json.load(open(sys.argv[2])))))")
+    f = os.path.join(os.path.dirname(home), "up.json")
+    with open(f, "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    tools = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools")
+    env = {**os.environ, "MORNING_FOLD_HOME": home, "MORNING_FOLD_WORK": os.path.join(os.path.dirname(home), "work")}
+    r = subprocess.run([sys.executable, "-c", code, tools, f], cwd=home, env=env, capture_output=True, text=True)
+    test.assertEqual(r.returncode, 0, r.stderr)
+    return json.loads(r.stdout)
+
+
+class Duplicates(unittest.TestCase):
+    """upsert's duplicate check is by name alone: a legal form makes no second company; a brand is not its group."""
+
+    def test_legal_forms_are_flagged_brands_and_bookkeeping_are_not(self):
+        home = tmp_home(self)
+        add_nodes(home, [{"id": "company:brindlecove-consulting", "type": "Company", "name": "Brindlecove Consulting"},
+                         {"id": "company:quillmark-partners-limited", "type": "Company", "name": "Quillmark Partners Limited"},
+                         {"id": "company:hollin", "type": "Company", "name": "Hollin"},
+                         {"id": "issue:x1", "type": "Issue", "name": "The Example Fold, Monday, 2 March 2026"}])
+        res = upsert(self, home, {"nodes": [{"type": "Company", "name": "Brindlecove Consulting GmbH & Co. KG"},
+                                            {"type": "Company", "name": "Quillmark Partners Ltd"},
+                                            {"type": "Company", "name": "Hollin Digital"},
+                                            {"type": "Issue", "name": "The Example Fold, Tuesday, 3 March 2026"}]})
+        pairs = {(d["new"], d["maybe_same_as"]) for d in res["possible_duplicates"]}
+        self.assertEqual(pairs, {("company:brindlecove-consulting-gmbh-co-kg", "company:brindlecove-consulting"),
+                                 ("company:quillmark-partners-ltd", "company:quillmark-partners-limited")})
+        self.assertNotIn("meaning_similarity", json.dumps(res))
+        audit = run_json("graph.py", "audit", home=home)
+        self.assertIn({"company:hollin", "company:hollin-digital"},
+                      [{g["a"], g["b"]} for g in audit["unlinked_group_pairs"]])     # a brand: listed to link, not merge
+
+
 class SourceStatus(unittest.TestCase):
     """A Source the run creates for a cited article is never read; a source sources.json declares is."""
 

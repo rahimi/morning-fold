@@ -205,7 +205,7 @@ def resolve(nodes, ref):
     return hits[0] if hits else None
 
 
-LEGAL = re.compile(r"(-(gmbh|ag|se|sa|ltd|plc|inc|llc|bv|nv|kg|co|kgaa|vvag|mbh|group|gruppe|holdings?))+$")
+LEGAL = re.compile(r"(-(gmbh|ag|se|sa|ltd|limited|plc|inc|corp|corporation|llc|bv|nv|kg|co|kgaa|vvag|mbh|group|gruppe|holdings?))+$")
 
 
 def names(n, strict=False):
@@ -471,23 +471,15 @@ def upsert(data):
         cur["updated"] = ts
     save(nodes, edges)
     embedded = sync_vecs(nodes, edges)
-    # duplicate check for freshly created nodes
-    if created:
-        import numpy as np
-        ids, _, vecs = load_vecs()
-        pos = {i: k for k, i in enumerate(ids)}
-        for nid in [c for c in created if c in nodes]:
-            if nid not in pos:
-                continue
-            sims = vecs @ vecs[pos[nid]]
-            for k in np.argsort(-sims)[:10]:
-                other = ids[k]
-                if other == nid or other not in nodes or nodes[other]["type"] != nodes[nid]["type"]:
-                    continue
-                ns = name_sim(nodes[nid], nodes[other], strict=True)
-                if ns >= 0.9 and sims[k] > 0.88:
-                    dupes.append({"new": nid, "maybe_same_as": other, "name_similarity": round(ns, 2),
-                                  "meaning_similarity": round(float(sims[k]), 3)})
+    # duplicate check for freshly created entities: strict name similarity against every entity of the same type.
+    # No embedding: on names, e5 similarity rates distinct people and firms alike (a replay of four weeks of upserts:
+    # the cosine condition removed no name match, and the gate's other hits were issues and podcast episodes).
+    for nid in [c for c in created if c in nodes and nodes[c]["type"] in ACTOR_TYPES]:
+        for other, o in nodes.items():
+            if other != nid and o["type"] == nodes[nid]["type"] and not (other in created and other < nid):
+                ns = name_sim(nodes[nid], o, strict=True)
+                if ns >= 0.9:
+                    dupes.append({"new": nid, "maybe_same_as": other, "name_similarity": round(ns, 2)})
     return {"created": created, "updated": updated, "embedded": embedded,
             "possible_duplicates": dupes, "problems": problems,
             **({"merged_into_existing": merged, "merged_hint": "these landed under `also` of a known fact (same src, rel, dst, "
