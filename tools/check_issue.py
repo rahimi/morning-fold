@@ -12,11 +12,21 @@ bar, letter questions
 that break the rules (at most 3, unique qids, at most 4 options each), a wrong
 edition date, the template's sample pages (data-sample) or unfilled
 {{PLACEHOLDERS}} still in the page.
+
+Both checks refuse what could run in the reader's browser with the reader's identity (and so forge a reply): a
+script that is not one of the template's own, an event handler (on...), a javascript:, vbscript: or data: link
+(data: images excepted), a style attribute that loads anything, and, inside the book, any element off a short
+allow-list of text, table, image and drawing elements. The template's own blocks (REPLY, AUDIO), byte for byte
+as in the engine's or the instance's templates, are exempt.
 """
+import functools
 import os
 import re
 import sys
 from html.parser import HTMLParser
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import paths  # noqa: E402
 
 VOID = {"meta", "link", "br", "img", "input", "hr", "source", "wbr", "area", "base", "col", "embed", "track"}
 WATCH = {"main", "section", "div", "ul", "ol", "li", "nav", "p"}
@@ -73,6 +83,80 @@ def asks_of(html):
             o = re.search(r'data-options="([^"]*)"', attrs)
             qs.append((q.group(1) if q else "", [x for x in (o.group(1) if o else "Yes|No").split("|") if x.strip()]))
     return qs
+
+
+# The gate: nothing in a page may run but the template's own code.
+BLOCK_RX = re.compile(r"<!-- (REPLY|AUDIO):start -->.*?<!-- \1:end -->", re.S)
+TEMPLATES = ("issue_template.html", "week_template.html")
+DATA_SCRIPTS = {"application/json", "application/ld+json"}      # data, never run
+URL_ATTRS = {"href", "src", "srcset", "xlink:href", "action", "formaction", "data", "poster", "background", "cite"}
+BOOK_TAGS = set("""section div p span h1 h2 h3 h4 h5 h6 a b i em strong small sub sup br hr ul ol li dl dt dd
+    blockquote q cite figure figcaption img picture source table caption thead tbody tfoot tr th td col colgroup time
+    abbr mark code pre s u del ins wbr details summary
+    svg g path rect circle ellipse line polyline polygon text tspan title desc defs lineargradient radialgradient
+    stop""".split())
+
+
+class Gate(HTMLParser):
+    """Scripts (type, text, line) and, outside the scripts, what could run: handlers, script URLs, loading styles,
+    and in the book (main) any element off BOOK_TAGS."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.scripts, self.bad, self.script, self.book = [], [], None, False
+
+    def handle_starttag(self, tag, attrs):
+        at = "line %d" % self.getpos()[0]
+        if self.book and tag not in BOOK_TAGS:
+            self.bad.append("<%s> at %s: not allowed in the pages" % (tag, at))
+        self.book = self.book or tag == "main"
+        if tag == "script":
+            self.script = (dict(attrs).get("type") or "").strip().lower(), at, []
+        for k, v in attrs:
+            v = re.sub(r"[\x00-\x20]", "", v or "").lower()      # browsers ignore these inside a URL scheme
+            if k.startswith("on") or k == "srcdoc":
+                self.bad.append("%s attribute on <%s> at %s" % (k, tag, at))
+            elif k in URL_ATTRS and (v.startswith(("javascript:", "vbscript:"))
+                                     or v.startswith("data:") and not (tag == "img" and v.startswith("data:image/"))):
+                self.bad.append("%s=%s... on <%s> at %s" % (k, v[:16], tag, at))
+            elif k == "style" and re.search(r"url\(|expression\(|@import|\\", v):
+                self.bad.append("style that loads or escapes on <%s> at %s" % (tag, at))
+
+    def handle_endtag(self, tag):
+        if tag == "main":
+            self.book = False
+        if tag == "script" and self.script:
+            self.scripts.append((self.script[0], "".join(self.script[2]), self.script[1]))
+            self.script = None
+
+    def handle_data(self, data):
+        if self.script:
+            self.script[2].append(data)
+
+
+@functools.lru_cache()
+def trusted():
+    """The REPLY/AUDIO blocks and the script texts of every template a page may be built from (engine and instance)."""
+    blocks, scripts = set(), set()
+    for f in {os.path.join(paths.ENGINE, "site", n) for n in TEMPLATES} | {paths.site_file(n) for n in TEMPLATES}:
+        html = open(f, encoding="utf-8").read()
+        blocks |= {m.group(0) for m in BLOCK_RX.finditer(html)}
+        g = Gate()
+        g.feed(html)
+        g.close()
+        scripts |= {text for _, text, _ in g.scripts}
+    return blocks, scripts
+
+
+def gate_problems(html):
+    """What in the page could run that the template did not put there. Only blocks equal to a template's own are
+    left out (blanked, lines kept); everything else is parsed, nothing is stripped."""
+    blocks, scripts = trusted()
+    html = BLOCK_RX.sub(lambda m: m.group(0) if m.group(0) not in blocks else "<!---->" + "\n" * m.group(0).count("\n"), html)
+    g = Gate()
+    g.feed(html)
+    g.close()
+    return g.bad + ["script at %s is not one of the template's: pages carry no scripts" % at
+                    for typ, text, at in g.scripts if typ not in DATA_SCRIPTS and text not in scripts]
 
 
 class Walk(HTMLParser):
@@ -154,6 +238,7 @@ def check(html, date=None):
             p.append("story page %s has %d reaction bars, expected 1 (build it with site.py template issue --body)"
                      % (re.search(r'id="([^"]*)"', tag).group(1) if 'id="' in tag else "?", len(REACT_RX.findall(chunk))))
     p += question_problems(asks_of(html))
+    p += gate_problems(html)
     samples = re.findall(r"<[a-z]+\b[^>]*\sdata-sample\b", html)
     if samples:
         p.append("%d sample element(s) from the template survive (data-sample): replace every sample page"
@@ -185,9 +270,12 @@ def check_week(html, date=None):
                 if k not in w:
                     p.append("#week JSON lacks %r" % k)
             p += question_problems([(q.get("qid", ""), q.get("options") or ["Yes", "No"]) for q in w.get("questions") or []])
+            p += ["source link %r is not a web address" % str(s.get("url"))[:40] for s in w.get("sources") or []
+                  if isinstance(s, dict) and re.match(r"[a-z][a-z0-9+.-]*:(?<!https:)(?<!http:)",
+                                                      re.sub(r"[\x00-\x20]", "", str(s.get("url") or "")), re.I)]
         except ValueError as e:
             p.append("#week JSON does not parse: %s" % e)
-    p += marker_problems(html)
+    p += marker_problems(html) + gate_problems(html)
     left = sorted(set(re.findall(r"\{\{[A-Z_]+\}\}", html)))
     if left:
         p.append("unfilled placeholders %s: build the page from `site.py template week`" % ", ".join(left))

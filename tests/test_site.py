@@ -142,6 +142,33 @@ class Issue(unittest.TestCase):
         self.assertTrue(any("reaction bars" in p for p in check_issue.check(broken, "2026-03-04")[0]))
 
 
+    def test_the_gate_refuses_what_could_run(self):
+        """Fictional hostile markup copied into a page: each is refused; the clean page passes (no stripping first)."""
+        r, html = self.build(open(os.path.join(FIXTURES, "pages.html"), encoding="utf-8").read())
+        self.assertEqual(check_issue.gate_problems(html), [])
+        story = "<p>Corvane Insurance Group hired"
+        for bad in ('<script>document.title="x"</script>', '<img src="x.png" onerror="go()">',
+                    '<a href="java&#x73;cript:go()">a</a>', '<a href=" JaVa\tScRiPt:go()">a</a>',
+                    '<a href="vbscript:go">a</a>', '<a href="data:text/html,hi">a</a>', '<iframe src="x"></iframe>',
+                    '<div srcdoc="x"></div>', '<object data="x"></object>', '<embed src="x">', '<form></form>',
+                    '<meta http-equiv="refresh" content="0">', '<base href="/">', '<link rel="x" href="y">',
+                    '<style>p{}</style>', '<svg><animate attributeName="href" to="x"/></svg>',
+                    '<svg><circle onload="go()"/></svg>', '<div style="background:url(x)">a</div>',
+                    '<div style="width:expr\\65ssion(go())">a</div>', '<math><mi>x</mi></math>'):
+            self.assertTrue(check_issue.gate_problems(html.replace(story, bad + story, 1)), bad)
+        self.assertTrue(check_issue.gate_problems(html.replace("</main>", "</main>\n<script>go()</script>", 1)))
+        ok = '<img src="data:image/png;base64,AAAA" alt=""><a href="https://example.org/x">x</a><div style="margin:4px">y</div>'
+        self.assertEqual(check_issue.gate_problems(html.replace(story, ok + story, 1)), [])
+
+    def test_a_forged_reply_block_in_the_pages_is_refused(self):
+        """site.py keeps a REPLY block the pages bring along: only a block equal to the template's own is exempt."""
+        pages = open(os.path.join(FIXTURES, "pages.html"), encoding="utf-8").read()
+        self.assertIn("<!-- REPLY -->", pages)
+        r, html = self.build(pages.replace("<!-- REPLY -->", "<!-- REPLY:start -->\n<script>go()</script>\n<!-- REPLY:end -->"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(any("not one of the template's" in p for p in check_issue.check(html, "2026-03-04")[0]))
+
+
 class Language(unittest.TestCase):
     """The chrome the templates write themselves follows reader.md's language base: English and German, else English."""
     def tables(self, lang, kind):
@@ -181,6 +208,11 @@ class Week(unittest.TestCase):
         self.assertEqual(check_issue.check_week(open(out, encoding="utf-8").read(), "2026-03-01")[0], [])
         old = re.sub(r"<!-- AUDIO:start -->.*?<!-- AUDIO:end -->", "", open(out, encoding="utf-8").read(), flags=re.S)
         self.assertEqual(check_issue.check_week(old, "2026-03-01")[0], [])          # an old override: a warning only
+        w["sources"] = [{"title": "x", "url": " javascript:go()"}]
+        json.dump(w, open(src, "w", encoding="utf-8"))
+        run("site.py", "template", "week", "--json", src, "--date", "2026-03-01", "--out", out, home=home, check=True)
+        self.assertTrue(any("not a web address" in p for p in check_issue.check_week(open(out, encoding="utf-8").read())[0]))
+        w["sources"] = [{"title": "x", "url": "https://example.org/a"}, {"title": "y", "url": "#"}]
         w["questions"] = [{"qid": "q%d" % i, "text": "?"} for i in range(4)]
         json.dump(w, open(src, "w", encoding="utf-8"))
         run("site.py", "template", "week", "--json", src, "--date", "2026-03-01", "--out", out, home=home, check=True)
