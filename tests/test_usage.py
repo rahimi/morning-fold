@@ -49,14 +49,14 @@ class Usage(unittest.TestCase):
 
     def log(self, name="2030-01-07-issue.json"):
         p = os.path.join(self.home, "runs", name)
-        json.dump({"kind": "issue"}, open(p, "w"))
+        json.dump({"kind": "issue", "start": "2030-01-07T05:00:00Z"}, open(p, "w"))
         return p
 
     def test_the_fixture_run_gives_its_manifest(self):
         m = self.usage("--transcript", FIXTURE)
         self.assertTrue(m["ok"])
         self.assertEqual((m["harness"], m["subagents"]), ({"name": "claude-code", "version": "2.1.999"}, 2))
-        self.assertEqual(len(m["engine"]["sha"] or ""), 40)
+        self.assertIn(len(m["engine"]["sha"] or ""), (0, 40))      # null when the engine is not a git checkout
         # a message on several lines counts once; the harness's own <synthetic> message not at all
         self.assertEqual(m["tokens"], {"input": 395, "output": 206, "cache_read": 12300, "cache_write": 1600,
                                        "reasoning": 15, "input_excludes_cache": True, "messages": 6})
@@ -70,9 +70,12 @@ class Usage(unittest.TestCase):
         self.assertEqual(len(rep["prompt_sha256"][0]), 64)
         self.assertNotIn("Pellwick", json.dumps(m))      # the prompt's hash, never its text
         self.assertEqual(m["compactions"], {"count": 1, "source": "transcript", "pre_tokens": [150000]})
-        self.assertEqual(m["failures"], {"tool_errors": {"Bash": 1}, "unfinished_agents": ["desk-check: draft"]})
+        self.assertEqual(m["failures"], {"tool_errors": {"Bash": 1}, "unfinished_agents": ["desk-check: draft"],
+                                         "finish_unknown": []})
+        self.assertEqual((m["transcript_source"], "session_started_before_run" in m), ("arg", False))
         # which learned rules each sub-agent got, by the rule's name in its prompt (line breaks and case aside)
-        self.assertEqual(m["rules"], {"reporter: batch A": ["rule:vendor-claims-need-a-customer"], "desk-check: draft": []})
+        self.assertEqual(m["rules"], {"r1": {"description": "reporter: batch A", "rules": ["rule:vendor-claims-need-a-customer"]},
+                                      "d1": {"description": "desk-check: draft", "rules": []}})
         self.assertEqual((m["start"], m["end"]), ("2030-01-07T05:00:00.000Z", "2030-01-07T05:20:00.000Z"))
 
     def test_base_telemetry_keeps_the_manifest_only(self):
@@ -170,7 +173,7 @@ class Usage(unittest.TestCase):
     def test_without_a_graph_the_rules_are_unknown(self):
         open(os.path.join(self.home, "graph", "nodes.jsonl"), "w").write("{broken\n")
         m = self.usage("--transcript", FIXTURE)
-        self.assertEqual((m["ok"], m["rules"]), (True, {"reporter: batch A": None, "desk-check: draft": None}))
+        self.assertEqual((m["ok"], [r["rules"] for r in m["rules"].values()]), (True, [None, None]))
 
     def test_a_malformed_line_is_skipped(self):
         self.write(self.path, ['{"type": "assistant", "mess', "[1, 2]", call("msg_1", 4, 4)])
@@ -184,10 +187,40 @@ class Usage(unittest.TestCase):
         self.assertFalse(json.load(open(log))["manifest"]["ok"])
         self.assertFalse(os.path.exists(os.path.join(self.home, "traces")))
 
-    def test_the_environment_names_the_transcript(self):
-        self.write(self.path, [call("msg_1", 6, 1)])
-        u = self.usage("--", env={"CLAUDE_TRANSCRIPT_PATH": self.path})
-        self.assertEqual(u["tokens"]["input"], 6)
+    def test_the_session_id_names_the_transcript_before_the_newest(self):
+        proj = os.path.join(self.d, ".claude", "projects", os.path.abspath(self.home).replace("/", "-").replace(".", "-"))
+        self.write(os.path.join(proj, "own.jsonl"), [call("msg_1", 6, 1)])
+        self.write(os.path.join(proj, "newer.jsonl"), [call("msg_2", 9, 1)])
+        os.utime(os.path.join(proj, "own.jsonl"), (1e9, 1e9))
+        u = self.usage("--", env={"HOME": self.d, "CLAUDE_CODE_SESSION_ID": "own"})
+        self.assertEqual((u["tokens"]["input"], u["transcript_source"]), (6, "session_id"))
+        u = self.usage("--", env={"HOME": self.d, "CLAUDE_CODE_SESSION_ID": ""})
+        self.assertEqual((u["tokens"]["input"], u["transcript_source"]), (9, "newest"))
+
+    def test_a_long_session_counts_from_the_runs_start(self):
+        old = {**call("msg_old", 1000, 1000), "timestamp": "2030-01-06T05:00:00Z"}
+        new = {**call("msg_new", 7, 3), "timestamp": "2030-01-07T05:30:00Z"}
+        cid = {**call(None, 2, 2), "timestamp": "2030-01-07T05:31:00Z"}      # no message id, no uuid: counted once each
+        self.write(self.path, [old, new, cid, cid])
+        sub = os.path.join(self.d, "session-1", "subagents")
+        self.write(os.path.join(sub, "agent-old.jsonl"), [{**call("msg_s", 50, 50), "timestamp": "2030-01-06T06:00:00Z"}])
+        log = self.log()
+        self.usage("--transcript", self.path, "--into", log)
+        m = json.load(open(log))["manifest"]
+        self.assertEqual((m["tokens"]["input"], m["tokens"]["messages"], m["subagents"], m["session_started_before_run"]),
+                         (11, 3, 0, True))
+        self.assertEqual(m["start"], "2030-01-07T05:30:00Z")
+
+    def test_an_option_without_its_value_is_a_reason_not_a_crash(self):
+        for args in (("--into",), ("--transcript",), ("--into", "--transcript", FIXTURE)):
+            self.assertEqual(self.usage(*args)["ok"], False, args)
+
+    def test_a_teammate_without_finished_is_unknown(self):
+        self.write(self.path, [call("m1", 1, 1)])
+        sub = os.path.join(self.d, "session-1", "subagents")
+        self.write(os.path.join(sub, "agent-t.jsonl"), [call("s1", 2, 2)])
+        json.dump({"agentType": "t", "description": "t1"}, open(os.path.join(sub, "agent-t.meta.json"), "w"))
+        self.assertEqual(self.usage()["failures"], {"tool_errors": {}, "unfinished_agents": [], "finish_unknown": ["t1"]})
 
     def test_an_unknown_format_says_so(self):
         self.write(self.path, [{"type": "assistant", "version": "10.0.0", "message": {"id": "m", "tokens": {"in": 3}}}])

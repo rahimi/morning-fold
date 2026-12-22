@@ -4,10 +4,14 @@
     python3 tools/usage.py [--transcript PATH] [--into runs/<date>-<kind>.json]
     python3 tools/usage.py --compacted      (the paper's PreCompact hook: hook input JSON on stdin)
 
-PATH: --transcript, else $CLAUDE_TRANSCRIPT_PATH, else the newest *.jsonl in
-~/.claude/projects/<HOME with "/" and "." as "-">/. Sub-agents are read from <PATH without .jsonl>/subagents/.
+PATH: --transcript, else ~/.claude/projects/<HOME with "/" and "." as "-">/<$CLAUDE_CODE_SESSION_ID>.jsonl, else the
+newest *.jsonl there (manifest.transcript_source: arg, session_id or newest). Sub-agents are read from
+<PATH without .jsonl>/subagents/. With --into, only what happened from the run's start on counts (the run log's
+`start`, else the time .work/session_start.json was written): a session that ran earlier tasks too gets
+"session_started_before_run": true, and work-dir files older than the start are not this run's.
 Prints the run manifest (models per role, harness and engine version, tokens, compactions, failures, prompt hashes,
-and per sub-agent the ids of the learned rules its prompt carried, found by their names).
+and per sub-agent the ids of the learned rules its prompt carried: delivered means the rule's name, as graph.py brief
+gives it, is in the prompt verbatim (case and whitespace aside); a paraphrased rule is not counted).
 --into merges it into that run log as "manifest" (a missing run log is not created) and, with reader.md's
 `run_telemetry: full` (default base), writes the trace to traces/<date>-<kind>.jsonl: one OpenTelemetry TracesData (OTLP/JSON) per line, one line per run (a re-run replaces
 its line), one span per agent: the editor's session is the root, each sub-agent a child of whoever started it.
@@ -84,18 +88,22 @@ def parse_line(line):
     return out
 
 
-def session(path):
+def session(path, since=None):
     """The session at `path` and its sub-agents, harness-neutral: {ok, harness, session_id, agents, compacts}.
     Sub-agents: <path without .jsonl>/subagents/agent-<id>.jsonl, with agent-<id>.meta.json {agentType, description,
-    toolUseId, finished}; an agent's parent is the agent whose transcript holds that tool use, else the editor."""
+    toolUseId, finished}; an agent's parent is the agent whose transcript holds that tool use, else the editor.
+    `since` (epoch seconds, the run's start): lines stamped earlier belong to an earlier task of the same session."""
     seen = set()
-    main = read_agent(path, seen)
+    main = read_agent(path, seen, since)
     if not main["calls"]:
-        return {"ok": False, "reason": "unknown transcript format", "claude_code_version": main["version"]}
+        reason = "no model calls since the run's start" if main["before"] else "unknown transcript format"
+        return {"ok": False, "reason": reason, "claude_code_version": main["version"]}
     main.update(id="main", parent=None, name="editor", role="editor", description=None)
     agents = [main]
     for sp in sorted(glob.glob(os.path.join(path[:-6] if path.endswith(".jsonl") else path, "subagents", "*.jsonl"))):
-        a = read_agent(sp, seen)
+        a = read_agent(sp, seen, since)
+        if not a["calls"] and a["before"]:
+            continue        # a sub-agent of an earlier task in this session
         try:
             meta = json.load(open(sp[:-6] + ".meta.json", encoding="utf-8"))
         except (OSError, ValueError):
@@ -103,13 +111,15 @@ def session(path):
         meta = meta if isinstance(meta, dict) else {}
         desc = meta.get("description") if isinstance(meta.get("description"), str) else None
         a.update(id=os.path.basename(sp)[:-6].removeprefix("agent-"), name=str(meta.get("agentType") or "agent"),
-                 description=desc, use=meta.get("toolUseId"), unfinished=meta.get("finished") is False)
+                 description=desc, use=meta.get("toolUseId"),
+                 finished=meta["finished"] if isinstance(meta.get("finished"), bool) else None)
         a["role"] = role(desc, a["name"])
         agents.append(a)
     for a in agents[1:]:
         a["parent"] = next((b["id"] for b in agents if b is not a and a["use"] in b["tool_ids"]), "main")
     return {"ok": True, "harness": {"name": "claude-code", "version": main["version"], "provider": "anthropic"},
-            "session_id": os.path.basename(path)[:-6], "agents": agents, "compacts": main["compacts"]}
+            "session_id": os.path.basename(path)[:-6], "agents": agents, "compacts": main["compacts"],
+            "started_before_run": main["before"] > 0}
 
 
 # ---- harness-neutral from here on ----
@@ -127,14 +137,27 @@ def add(into, u):
     return into
 
 
-def read_agent(path, seen):
-    """Sums one transcript file; a message id already in `seen` is not counted again."""
+def epoch(ts):
+    try:
+        return datetime.datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    except (AttributeError, ValueError):
+        return None
+
+
+def read_agent(path, seen, since=None):
+    """Sums one transcript file from `since` on; a message id already in `seen` is not counted again."""
     a = {"usage": {}, "calls": 0, "peak": 0, "tools": collections.Counter(), "errors": collections.Counter(),
          "tool_ids": {}, "served": set(), "requested": None, "start": None, "end": None, "prompt": None,
-         "compacts": [], "version": None}
+         "compacts": [], "version": None, "before": 0}
     with open(path, encoding="utf-8", errors="replace") as f:
-        for p in filter(None, map(parse_line, f)):
+        for p in map(parse_line, f):
+            if p is None:
+                continue
             a["version"] = p["version"] or a["version"]
+            t = epoch(p["ts"])
+            if since is not None and t is not None and t < since:
+                a["before"] += 1
+                continue
             if isinstance(p["ts"], str):
                 a["start"], a["end"] = min(a["start"] or p["ts"], p["ts"]), max(a["end"] or p["ts"], p["ts"])
             if "compact" in p:
@@ -148,7 +171,7 @@ def read_agent(path, seen):
                     a["tool_ids"][tid] = name
                     a["tools"][name] += 1
             a["requested"] = a["requested"] or p.get("requested")
-            if "call" not in p or p["call"][0] in seen:
+            if "call" not in p or p["call"][0] and p["call"][0] in seen:      # no id: the line is its own message
                 continue
             cid, model, u = p["call"]
             seen.add(cid)
@@ -180,15 +203,16 @@ def engine():
         return {"version": None, "sha": None}
 
 
-def compactions(s):
+def compactions(s, since=None):
     hooked = os.path.join(paths.WORK, "compactions.jsonl")
     hooked = open(hooked, encoding="utf-8").read().splitlines() if os.path.exists(hooked) else []
-    by_hook = [r for r in hooked if f'"session_id": "{s["session_id"]}"' in r]
+    at = lambda r: epoch(json.loads(r).get("at")) or 0
+    by_hook = [r for r in hooked if f'"session_id": "{s["session_id"]}"' in r and (since is None or at(r) >= since)]
     return {"count": len(by_hook) if by_hook else len(s["compacts"]), "source": "hook" if by_hook else "transcript",
             "pre_tokens": [c[1] for c in s["compacts"]]}
 
 
-def manifest(s, eng):
+def manifest(s, eng, since=None):
     try:
         import graph
         rules = {i: n.get("name") for i, n in graph.load()[0].items() if n.get("type") == "Rule"}
@@ -215,10 +239,12 @@ def manifest(s, eng):
             "start": main["start"], "end": main["end"],
             "tokens": {**{k: total.get(k) for k in TOKENS}, "input_excludes_cache": True,
                        "messages": sum(a["calls"] for a in s["agents"])},
-            "roles": roles, "subagents": len(s["agents"]) - 1, "compactions": compactions(s),
-            "rules": {a["description"] or a["id"]: a["rules"] for a in s["agents"][1:]},
+            "roles": roles, "subagents": len(s["agents"]) - 1, "compactions": compactions(s, since),
+            "rules": {a["id"]: {"description": a["description"], "rules": a["rules"]} for a in s["agents"][1:]},
             "failures": {"tool_errors": dict(tool_errors),
-                         "unfinished_agents": [a["description"] or a["id"] for a in s["agents"] if a.get("unfinished")]}}
+                         "unfinished_agents": [a["description"] or a["id"] for a in s["agents"][1:] if a["finished"] is False],
+                         "finish_unknown": [a["description"] or a["id"] for a in s["agents"][1:] if a["finished"] is None]},
+            **({"session_started_before_run": True} if s["started_before_run"] else {})}
 
 
 def nanos(ts):
@@ -318,13 +344,36 @@ def keep_inputs(run, since):
 
 
 def default_transcript():
-    if os.environ.get("CLAUDE_TRANSCRIPT_PATH"):
-        return os.environ["CLAUDE_TRANSCRIPT_PATH"]
-    slug = os.path.abspath(paths.HOME).replace("/", "-").replace(".", "-")
-    found = glob.glob(os.path.join(os.path.expanduser("~/.claude/projects"), slug, "*.jsonl"))
+    """(path, source): this session's own transcript by $CLAUDE_CODE_SESSION_ID, else the project's newest."""
+    d = os.path.join(os.path.expanduser("~/.claude/projects"), os.path.abspath(paths.HOME).replace("/", "-").replace(".", "-"))
+    own = os.path.join(d, os.environ.get("CLAUDE_CODE_SESSION_ID", "") + ".jsonl")
+    if os.environ.get("CLAUDE_CODE_SESSION_ID") and os.path.isfile(own):
+        return own, "session_id"
+    found = glob.glob(os.path.join(d, "*.jsonl"))
     if not found:
-        raise FileNotFoundError(f"no transcript for {slug}")
-    return max(found, key=os.path.getmtime)
+        raise FileNotFoundError(f"no transcript in {d}")
+    return max(found, key=os.path.getmtime), "newest"
+
+
+def opt(args, name):
+    if name not in args:
+        return None
+    i = args.index(name) + 1
+    if i >= len(args) or args[i].startswith("--"):
+        raise ValueError(f"{name} needs a value")
+    return args[i]
+
+
+def run_start(log):
+    """The run's start: the run log's `start`, else when the session-start hook wrote .work/session_start.json."""
+    try:
+        t = epoch(json.load(open(log, encoding="utf-8")).get("start"))
+        if t is not None:
+            return t
+    except Exception:
+        pass
+    p = os.path.join(paths.WORK, "session_start.json")
+    return os.path.getmtime(p) if os.path.exists(p) else None
 
 
 def main(args):
@@ -337,19 +386,22 @@ def main(args):
         except Exception:
             pass
         return
-    log = args[args.index("--into") + 1] if "--into" in args else None
+    try:
+        log, path = opt(args, "--into"), opt(args, "--transcript")
+    except ValueError as e:
+        return print(json.dumps({"ok": False, "reason": str(e)}))
     run = os.path.basename(log)[:-5] if log and log.endswith(".json") else None
+    since = run_start(log) if log else None
     s = None
     try:
-        s = session(args[args.index("--transcript") + 1] if "--transcript" in args else default_transcript())
-        out = manifest(s, engine()) if s["ok"] else s
+        path, source = (path, "arg") if path else default_transcript()
+        s = session(path, since)
+        out = {**manifest(s, engine(), since), "transcript_source": source} if s["ok"] else s
     except Exception as e:   # the run log gets a reason, the run goes on
         out = {"ok": False, "reason": f"{type(e).__name__}: {e}"}
     if log:
         try:
             d = json.load(open(log, encoding="utf-8"))
-            start = s["agents"][0]["start"] if s and s.get("ok") else None
-            since = int(nanos(start)) / 1e9 if start else None
             if out["ok"] and run and paths.cfg("run_telemetry") == "full":
                 out["trace"] = soft(lambda: write_trace(trace(s, out["engine"], run), run))
             if run:
