@@ -290,6 +290,53 @@ class Gate(unittest.TestCase):
         self.assertEqual((r["gate"], "pins no engine commit" in r["reason"]), ("skipped", True), r)
 
 
+class Calibration(unittest.TestCase):
+    """The issue's one "Was this right?" question: the printed figure the paper is least sure of, asked once."""
+
+    def setUp(self):
+        self.home = tmp_home(self)
+        edges = [{"id": "e:sure", "src": "company:corvane", "rel": "REPORTED", "dst": "company:halcyon-mutual", "confidence": 0.9,
+                  "quote": "The premium rose 12% to €4.6m", "source": "article:a", "also": [{"source": "article:b"}]},
+                 {"id": "e:thin", "src": "company:tallyfern", "rel": "REPORTED", "dst": "company:corvane", "confidence": 0.6,
+                  "quote": "Tallyfern opened an office in Northmark with 40 staff", "source": "article:a"},
+                 {"id": "e:gone", "src": "company:tallyfern", "rel": "REPORTED", "dst": "company:corvane", "confidence": 0.3,
+                  "quote": "Tallyfern hired 90 people", "source": "article:a", "invalid_at": "2030-01-06"}]
+        with open(os.path.join(self.home, "graph", "edges.jsonl"), "a") as f:
+            f.write("".join(json.dumps(e) + "\n" for e in edges))
+        stat = lambda fact, num: {"num": num, "label": "x", "fact": fact}
+        self.issue = self.put(DAY, {"stories": [{**STORY, "stat": stat("e:sure", "12%")},
+                                                {**STORY, "id": "s2", "stat": stat("e:thin", "40")},
+                                                {**STORY, "id": "s3", "stat": stat("e:gone", "90")},
+                                                {**STORY, "id": "s4", "stat": {"num": "7"}}]})
+
+    def put(self, day, iss):
+        p = os.path.join(self.home, "issues", day + ".json")
+        with open(p, "w") as f:
+            json.dump(iss, f)
+        return p
+
+    def calib(self, *settings):
+        if settings:
+            p = os.path.join(self.home, "reader.md")
+            text = open(p).read()
+            with open(p, "w") as f:
+                f.write(text.replace("\n---\n", "\n" + "\n".join(settings) + "\n---\n", 1))
+        return json.loads(run("evals.py", "calib", self.issue, home=self.home, check=True).stdout)
+
+    def test_the_least_sure_live_receipt_is_asked_once(self):
+        r = self.calib()
+        self.assertEqual(r["ask"], {"qid": "calib-s2", "item": "s2", "fact": "e:thin", "num": "40", "label": "x",
+                                    "confidence": 0.6, "outlets": 1, "options": ["Yes", "No"]})
+        self.put("2030-01-03", {"letter": {"questions": [{"qid": "calib-s1", "text": "Was this right?", "fact": "e:thin"}]}})
+        self.assertEqual(self.calib()["ask"]["fact"], "e:sure")          # asked about before: never again
+        self.put("2030-01-04", {"letter": {"questions": [{"qid": "calib-s3", "fact": "e:sure"}]}})
+        r = self.calib()
+        self.assertEqual((r["ask"], "no printed figure" in r["reason"]), (None, True))      # e:gone is invalidated
+
+    def test_off_asks_nothing(self):
+        self.assertEqual(self.calib("calibration: off"), {"ok": True, "ask": None, "reason": "calibration is off"})
+
+
 class Labels(unittest.TestCase):
     """The reader's labels from the Story nodes and the page's docs, merged into data/labels.jsonl."""
 

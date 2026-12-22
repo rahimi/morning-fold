@@ -6,6 +6,7 @@
     python3 tools/evals.py input <cases.jsonl> --case <id> --variant V [--model M] --map <map.jsonl> --out <folder> [--results <r>]
     python3 tools/evals.py collect --map <map.jsonl> --variant V                                 (results, timed now)
     python3 tools/evals.py labels [--db <folder>] [--out <labels.jsonl>]                       (in the instance)
+    python3 tools/evals.py calib issues/<date>.json                                          (in the instance, before the letter)
     python3 tools/evals.py agree --judge <judge.jsonl> [--labels <labels.jsonl>]
     python3 tools/evals.py plan --margin <m> [--margin <scorer>=<m> ...] [--critical <scorer>,...] --out <plan.json>
     python3 tools/evals.py stats --base <scores.jsonl> [--variant <scores.jsonl> ...] [--aa <scores.jsonl>] [--plan <plan.json>]
@@ -44,6 +45,11 @@ labels: the reader's labels into data/labels.jsonl of the instance: reactions (t
 page's own docs), calibration answers (an answers doc whose qid is "calib-<item>", Yes or No) and letter replies (item and
 verdict for a person to fill in the file; kept on the next harvest). --db: a folder the Artifact tool's read_db wrote
 with out_dir (reactions/, answers/, replies/).
+
+calib: the issue's one calibration question ("Was this right?", qid calib-<item>, Yes or No), when reader.md's
+`calibration` is on (the default): the story whose stat's fact (stat.fact) the paper is least sure of (lowest confidence,
+then fewest independent outlets), never a fact an earlier letter asked about, never an invalidated one. Prints the item,
+the fact, the figure, or "ask": null with the reason.
 
 agree: Cohen's kappa of the judge's verdict per item (wrong when a claim is unsupported) against the labels' verdicts;
 below 0.6 the judge is not to be used.
@@ -824,6 +830,38 @@ def labels(db=None, path=None):
             "verdicts": dict(collections.Counter(r["correct"] for r in rows if r.get("correct") and r.get("mf.item.id")))}
 
 
+def calib(issue_file):
+    """The issue's one calibration question (RUN.md, issue run step 6): of the stories whose stat names its fact
+    (stat.fact), the one the paper is least sure of (the fact's confidence, then its fewest independent outlets, then
+    the first printed), never a fact an earlier issue asked about (its letter's calib-* questions carry `fact`) nor
+    one the paper has since invalidated. None when `calibration` is off or no story qualifies."""
+    import glob
+    import graph
+    if paths.cfg("calibration") != "on":
+        return {"ok": True, "ask": None, "reason": "calibration is off"}
+    iss = json.load(open(issue_file, encoding="utf-8"))
+    asked = set()
+    for p in glob.glob(os.path.join(paths.HOME, "issues", "*.json")):
+        if os.path.realpath(p) != os.path.realpath(issue_file):
+            try:
+                qs = (json.load(open(p, encoding="utf-8")).get("letter") or {}).get("questions") or []
+            except (OSError, ValueError, AttributeError):
+                continue
+            asked |= {q.get("fact") for q in qs if isinstance(q, dict) and str(q.get("qid", "")).startswith("calib-")}
+    nodes, edges = graph.load()
+    picks = []
+    for k, st in enumerate(x for x in listed(iss.get("stories")) if isinstance(x, dict)):
+        stat = st.get("stat") if isinstance(st.get("stat"), dict) else {}
+        e = edges.get(stat.get("fact"))
+        if e and graph.live(e) and stat["fact"] not in asked:
+            picks.append((e.get("confidence", 1.0), len(graph.origins_of(e, nodes)), k, st.get("id") or "s%d" % (k + 1), stat))
+    if not picks:
+        return {"ok": True, "ask": None, "reason": "no printed figure with a live receipt that was not asked about before"}
+    conf, outlets, _, item, stat = min(picks, key=lambda x: x[:3])
+    return {"ok": True, "ask": {"qid": "calib-" + item, "item": item, "fact": stat["fact"], "num": stat.get("num"),
+                                "label": stat.get("label"), "confidence": conf, "outlets": outlets, "options": ["Yes", "No"]}}
+
+
 def agree(judge, label_file, kill=0.6, enough=50):
     """Cohen's kappa of the judge's verdict per item (wrong when it found a claim no source supports) against the
     reader's verdicts (labels with an item and `correct`). Below `kill` the judge is not used until the scorer is fixed."""
@@ -1094,6 +1132,8 @@ def main(args):
             print(json.dumps({"ok": not missing, "lines": len(out), "missing": missing}), file=sys.stderr)
         elif cmd == "labels":
             print(json.dumps(labels(opt("--db"), opt("--out")), indent=1))
+        elif cmd == "calib" and len(args) > 1:
+            print(json.dumps(calib(args[1]), indent=1, ensure_ascii=False))
         elif cmd == "agree":
             if not opt("--judge"):
                 raise Refused("agree needs --judge")

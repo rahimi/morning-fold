@@ -134,6 +134,7 @@ DEFAULTS = {
     "tts_engine": "kokoro",          # no longer read (0.5.1): each voice's model names its backend in model/TTS.json
     "telemetry": "on",               # on | off: the page records one coarse reading doc per edition (opened, pages seen, audio)
     "run_telemetry": "base",         # base | full: each run log's manifest (usage.py); full also keeps the run's trace in traces/ and charts drift (drift.py)
+    "calibration": "on",             # on | off: at most one "Was this right?" question about a printed figure per issue (evals.py calib)
     "models": {},                    # per-role model overrides, e.g. {"reporter": "haiku"}: haiku|sonnet|opus|fable or a model id
     "theses_board": "moved",         # moved | full: the back page lists the theses that moved, the rest in one line
     "name_search_day": "Mon",        # weekly web search for every watched name ("" to skip)

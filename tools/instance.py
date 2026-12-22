@@ -294,7 +294,7 @@ def cmd_check(args):
     if paths.cfg("engine_updates") not in ("auto", "rc", "off"):
         problems.append("reader.md: engine_updates must be auto, rc or off")
     for k, ok in (("audio", ("on", "off")), ("telemetry", ("on", "off")), ("theses_board", ("moved", "full")),
-                  ("tts_engine", ("kokoro",))):
+                  ("calibration", ("on", "off")), ("tts_engine", ("kokoro",))):
         if paths.cfg(k) not in ok:
             problems.append(f"reader.md: {k} must be {' or '.join(ok)}")
     if paths.cfg("run_telemetry") not in ("base", "full"):

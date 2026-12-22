@@ -105,9 +105,11 @@ class Check(unittest.TestCase):
 
     def test_run_telemetry_and_models(self):
         code, res = check(tmp_home(self))
-        self.assertEqual((res["settings"]["run_telemetry"], res["settings"]["models"]), ("base", {}))   # defaults
+        self.assertEqual((res["settings"]["run_telemetry"], res["settings"]["models"], res["settings"]["calibration"]),
+                         ("base", {}, "on"))   # defaults
         for kv, bad, warn in (({"run_telemetry": "full", "models": '{"reporter": "haiku", "desk-check": "claude-sonnet-5-5"}'}, None, None),
                               ({"run_telemetry": "on"}, "run_telemetry", None),
+                              ({"calibration": "off"}, None, None), ({"calibration": "sometimes"}, "calibration", None),
                               ({"models": '{"reporter": "gpt"}'}, "models.reporter", None),
                               ({"models": '["haiku"]'}, "'models' should be dict", None),
                               ({"models": '{"writer": "opus"}'}, None, "models.writer")):

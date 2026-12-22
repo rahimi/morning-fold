@@ -99,6 +99,7 @@ Use `engine/examples/instance/` (a fictional reader) as the **format** reference
 | `audio_max_minutes`, `audio_keep_days`, `audio_timeout_minutes` | longest script; days an episode stays on the page; minutes after which synthesis is abandoned | 8, 14, 10 |
 | `telemetry` | `on`: the page keeps one coarse reading record per edition (step 9); any other value: none | on |
 | `run_telemetry` | what each run records about itself, in the paper's repository only: `base` a manifest in the run log (models per role, tokens, compactions, failures); `full` also the run's trace in `traces/` (one span per agent, a few KB a run) and the weekly drift tripwire (`tools/drift.py`) | base |
+| `calibration` | `on`: at most one letter question per issue, "Was this right?" about one printed figure the paper is least sure of (Yes · No, skippable, never repeated); your answers check the paper's own checks (`EVALS.md`, step 7); `off`: none | on |
 | `models` | a model per sub-agent role instead of the engine's choice, e.g. `{"reporter": "haiku"}`; roles `reporter`, `desk-check`, `rival-read`; values `haiku`, `sonnet`, `opus`, `fable` or a model id | {} |
 | `theses_board` | `moved`: the back page lists the theses that moved and one "Unchanged" line; `full`: every open thesis | moved |
 | `name_search_day`, `name_search_window_days` | the weekday the issue run searches the web for every watched name (`""` skips it); how many days back | Mon, 14 |
