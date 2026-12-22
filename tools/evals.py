@@ -2,7 +2,10 @@
 """The evaluation harness: cases from frozen days, fixed scorers, paired statistics (EVALS.md says how to run it).
 
     python3 tools/evals.py cases [--role desk-check] [--seed-errors K] [--seed S]          (in a replay, with its env)
-    python3 tools/evals.py score <cases.jsonl> [--results <results.jsonl>] [--variant NAME]  (in a replay, with its env)
+    python3 tools/evals.py score <cases.jsonl> [--results <r.jsonl>] [--judge <j.jsonl>] [--variant NAME]   (in a replay)
+    python3 tools/evals.py input <cases.jsonl> --case <id>                                    (what the role is given)
+    python3 tools/evals.py labels [--db <folder>] [--out <labels.jsonl>]                       (in the instance)
+    python3 tools/evals.py agree --judge <judge.jsonl> [--labels <labels.jsonl>]
     python3 tools/evals.py plan --margin <m> [--margin <scorer>=<m> ...] [--critical <scorer>,...] --out <plan.json>
     python3 tools/evals.py stats --base <scores.jsonl> [--variant <scores.jsonl> ...] [--aa <scores.jsonl>] [--plan <plan.json>]
     python3 tools/evals.py size [--base 0.9] [--drop 0.05] [--corr 0.5] [--per-day 20] [--icc 0.05] [--two-sided]
@@ -22,7 +25,19 @@ found in the cited articles' archived text (`quotes`), figures and dates the arc
 the origins left after copy chains fold reprints together (`copies`, stories with two or more cited texts); per seeded
 error whether a fixed scorer caught it (`seeded.det`). With --results (a role's outputs, one line per case, EVALS.md)
 also per seeded error whether that output found it (`seeded.found`) and per case the fixes that match no seeded error
-(`fixes.other`).
+(`fixes.other`). With --judge (the judge's lines, EVALS.md) per item the share of claims the cited texts support
+(`judge.support`), citation recall and precision (`judge.citation_recall`, `judge.citation_precision`), or a pairwise
+pick judged in both orders (`judge.pairwise`).
+
+input: what a case's role gets, without its ground truth: the draft and each item's sources.
+
+labels: the reader's labels into data/labels.jsonl of the instance: reactions (the Story nodes' counts; with --db the
+page's own docs), calibration answers (an answers doc whose qid is "calib-<item>", Yes or No) and letter replies (item and
+verdict for a person to fill in the file; kept on the next harvest). --db: a folder the Artifact tool's read_db wrote
+with out_dir (reactions/, answers/, replies/).
+
+agree: Cohen's kappa of the judge's verdict per item (wrong when a claim is unsupported) against the labels' verdicts;
+below 0.6 the judge is not to be used.
 
 plan: the decision rule, written before the runs: the non-inferiority margin (in the scorer's own unit; `lint.*` counts
 per item, the rest shares), the critical scorers no unit may get worse on, and the time. stats refuses a result older
@@ -36,7 +51,8 @@ of the base gives the noise floor (A/A); a margin inside it is flagged.
 
 size: days needed to see a drop with a paired binary item (Miller's eq. 9; one-sided unless --two-sided, 80% power).
 
-Reads the replay and the live instance's history through git; writes only what --out names.
+Reads the replay and the live instance's history through git; writes only what --out names and, for labels, the
+instance's data/labels.jsonl. Calls no model: the runs and the judge are sub-agents (EVALS.md).
 """
 import collections
 import copy
@@ -381,11 +397,42 @@ def found_by(err, fixes):
                for f in fixes if isinstance(f, dict))
 
 
-def score(case_file, results=None, variant="det"):
+SUPPORT = {"yes": 1, "partial": 0.5, "no": 0}
+
+
+def judged(c, j, variant, stamp):
+    """A judge's line for one item: claim support (yes 1, partial 0.5, no 0), citation recall (claims with a citation
+    whose cited texts support them fully, ALCE) and citation precision (citations that support their claim); or a
+    pairwise pick, judged twice in swapped order: the variant wins only when both orders pick it, a split is a tie."""
+    v, at_, model = j.get("mf.eval.variant") or variant, j.get("mf.eval.at") or stamp, j.get("mf.model.requested")
+    item = j.get("mf.item.id")
+    if isinstance(j.get("picks"), list) and len(j["picks"]) == 2:
+        p = j["picks"]
+        return [rec(c, item, "judge.pairwise", 1 if p == ["variant"] * 2 else 0 if p == ["base"] * 2 else 0.5, v, at_,
+                    model_requested=model, eval_detail=p)]
+    cl = [x for x in j.get("claims") or [] if isinstance(x, dict) and x.get("support") in SUPPORT]
+    if not cl:
+        return []
+    cites = sum(len(listed(x.get("cited"))) for x in cl)
+    good = sum(len(set(listed(x.get("cited"))) & set(listed(x.get("supporting")))) for x in cl if x["support"] != "no")
+    no = [x.get("claim") for x in cl if x["support"] == "no"]
+    return [rec(c, item, "judge.support", sum(SUPPORT[x["support"]] for x in cl) / len(cl), v, at_, model_requested=model,
+                eval_n=len(cl), eval_detail=no or None),
+            rec(c, item, "judge.citation_recall", sum(x["support"] == "yes" and bool(listed(x.get("cited"))) for x in cl) / len(cl),
+                v, at_, model_requested=model)] + \
+        ([rec(c, item, "judge.citation_precision", good / cites, v, at_, model_requested=model)] if cites else [])
+
+
+def score(case_file, results=None, variant="det", judge=None):
     cs = [c for c in read_jsonl(case_file) if os.path.realpath(c.get("mf.replay", "")) == os.path.realpath(paths.HOME)]
     res = {r.get("mf.case.id"): r for r in read_jsonl(results)} if results else {}
+    jl = collections.defaultdict(list)
+    for j in read_jsonl(judge) if judge else []:
+        jl[j.get("mf.case.id")].append(j)
     out, stamp = [], now()
     for c in cs:
+        for j in jl.get(c["mf.case.id"], []):
+            out += judged(c, j, variant, stamp)
         ref = datetime.date.fromisoformat(c["mf.day"])
         found = deterministic(c)
         for item, scores in found.items():
@@ -510,6 +557,127 @@ def size(base=0.9, drop=0.05, corr=0.5, per_day=20, icc=0.05, two_sided=False, a
                         "sided": 2 if two_sided else 1, "alpha": alpha, "power": power}}
 
 
+# ---------------------------------------------------------------- the reader's labels
+
+def page_items(date):
+    """{page: story id} of an issue (issues/<date>.json): a story's page is its `page`, else its position."""
+    try:
+        iss = json.load(open(os.path.join(paths.HOME, "issues", date + ".json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {"p%s" % (s.get("page") or k + 1): s.get("id") or "s%d" % (k + 1)
+            for k, s in enumerate(x for x in listed(iss.get("stories")) if isinstance(x, dict))}
+
+
+def docs(folder, collection):
+    """(doc id, fields) of a collection as the Artifact tool's read_db saves it with out_dir: <folder>/<collection>/<id>.json."""
+    d = os.path.join(folder, collection)
+    for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if f.endswith(".json"):
+            try:
+                o = json.load(open(os.path.join(d, f), encoding="utf-8"))
+            except ValueError:
+                continue
+            o = o.get("data") if isinstance(o.get("data"), dict) else o
+            yield f[:-5], o
+
+
+def harvest(db=None):
+    """The reader's labels, keyed by (kind, day, doc): reactions (the Story nodes' counts, and the page's docs), letter
+    replies (the item and the verdict left for a person to fill) and calibration answers (qid "calib-<item>": Yes means
+    the item is right, No wrong). `correct` is "ok", "wrong" or null (a taste, not a verdict)."""
+    import graph
+    out = {}
+    nodes = graph.load()[0]
+    for n in nodes.values():
+        p = n.get("props") or {}
+        if n["type"] == "Story" and isinstance(p.get("reactions"), dict) and p.get("date"):
+            iss = json.load(open(os.path.join(paths.HOME, "issues", p["date"] + ".json"), encoding="utf-8")) \
+                if os.path.exists(os.path.join(paths.HOME, "issues", p["date"] + ".json")) else {}
+            sid = next((x.get("id") or "s%d" % (k + 1) for k, x in enumerate(listed(iss.get("stories")))
+                        if isinstance(x, dict) and x.get("headline") == n.get("name")), None)
+            for r, k in p["reactions"].items():
+                if k and r in ("more", "less", "off"):
+                    out[("reaction", p["date"], "%s:%s" % (sid or n["id"], r))] = {
+                        "mf.day": p["date"], "mf.item.id": sid, "kind": "reaction", "value": r,
+                        "correct": "wrong" if r == "off" else None, "from": "graph"}
+    for doc, o in docs(db, "reactions") if db else []:
+        day, page = (doc.split(":", 1) + [""])[:2]
+        sid = page_items(day).get(page)
+        for key in [k for k in out if k[:2] == ("reaction", day) and k[2].startswith("%s:" % sid)]:
+            del out[key]                      # the page's own doc says more than the Story's count
+        out[("reaction", day, doc)] = {"mf.day": day, "mf.item.id": sid, "kind": "reaction", "value": o.get("reaction"),
+                                        "correct": "wrong" if o.get("reaction") == "off" else None, "outcome": o.get("outcome"),
+                                        "from": "page"}
+    for doc, o in docs(db, "answers") if db else []:
+        day, qid = (doc.split(":", 1) + [""])[:2]
+        if qid.startswith("calib-") and o.get("answer") in ("Yes", "No"):
+            out[("calibration", day, doc)] = {"mf.day": day, "mf.item.id": qid[6:], "kind": "calibration",
+                                               "value": o["answer"], "correct": "ok" if o["answer"] == "Yes" else "wrong",
+                                               "from": "page"}
+    for doc, o in docs(db, "replies") if db else []:
+        out[("reply", str(o.get("edition") or ""), doc)] = {"mf.day": o.get("edition"), "mf.item.id": None, "kind": "reply",
+                                                         "value": o.get("text"), "outcome": o.get("outcome"),
+                                                         "correct": None, "from": "page"}
+    return out
+
+
+def labels(db=None, path=None):
+    """Merges the harvest into the label file (one JSON line per label); an item or verdict a person filled in a
+    label stays when the harvest has none."""
+    path = path or os.path.join(paths.HOME, "data", "labels.jsonl")
+    have = {(r.get("kind"), r.get("mf.day"), r.get("doc")): r for r in (read_jsonl(path) if os.path.exists(path) else [])}
+    for key, r in harvest(db).items():
+        old = have.get(key) or {}
+        have[key] = {**r, "doc": key[2], **{k: old[k] for k in ("mf.item.id", "correct") if r.get(k) is None and old.get(k)}}
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        for key in sorted(have, key=lambda k: tuple(str(x) for x in k)):
+            f.write(json.dumps(have[key], ensure_ascii=False) + "\n")
+    rows = list(have.values())
+    return {"ok": True, "file": path, "labels": len(rows), "by_kind": dict(collections.Counter(r["kind"] for r in rows)),
+            "verdicts": dict(collections.Counter(r["correct"] for r in rows if r.get("correct") and r.get("mf.item.id")))}
+
+
+def agree(judge, label_file, kill=0.6, enough=50):
+    """Cohen's kappa of the judge's verdict per item (wrong when it found a claim no source supports) against the
+    reader's verdicts (labels with an item and `correct`). Below `kill` the judge is not used until the scorer is fixed."""
+    day = lambda r: r.get("mf.day") or str(r.get("mf.case.id") or "").split(":")[0]
+    jv = {}
+    for j in read_jsonl(judge):
+        cl = [x for x in j.get("claims") or [] if isinstance(x, dict) and x.get("support") in SUPPORT]
+        if cl and j.get("mf.item.id"):
+            k = (day(j), j["mf.item.id"])
+            jv[k] = "wrong" if any(x["support"] == "no" for x in cl) or jv.get(k) == "wrong" else "ok"
+    lv = {}
+    for r in read_jsonl(label_file):
+        if r.get("correct") in ("ok", "wrong") and r.get("mf.item.id"):
+            k = (day(r), r["mf.item.id"])
+            lv[k] = "wrong" if r["correct"] == "wrong" or lv.get(k) == "wrong" else "ok"
+    both = sorted(jv.keys() & lv.keys())
+    n = len(both)
+    conf = collections.Counter("%s/%s" % (jv[k], lv[k]) for k in both)
+    if not n:
+        return {"n": 0, "kappa": None, "verdict": "no item has both a judge verdict and a label"}
+    po = sum(jv[k] == lv[k] for k in both) / n
+    pe = sum((sum(jv[k] == c for k in both) / n) * (sum(lv[k] == c for k in both) / n) for c in ("ok", "wrong"))
+    kappa = None if pe == 1 else round((po - pe) / (1 - pe), 4)
+    verdict = ("one class only: kappa undefined" if kappa is None else "kill: fix the scorer before anything is tuned"
+               if kappa < kill else "pass") + ("" if n >= enough else "; too few labels to decide (%d of %d)" % (n, enough))
+    return {"n": n, "agreement": round(po, 4), "kappa": kappa, "kill_below": kill, "verdict": verdict,
+            "judge/label": dict(conf)}
+
+
+def show(case_file, case_id):
+    """What a case's role is given, and nothing else: the draft, and per item its cited URLs and the dossier's quotes.
+    Never the seeded errors or the expected fixes."""
+    c = next((x for x in read_jsonl(case_file) if x.get("mf.case.id") == case_id), None)
+    if not c:
+        raise Refused("no case " + str(case_id))
+    return {"mf.case.id": case_id, "mf.role": c["mf.role"], "draft": c["draft"],
+            "items": [{"id": i["id"], "sources": i["sources"], "evidence": i.get("evidence", [])} for i in c["items"]]}
+
+
 # ---------------------------------------------------------------- command line
 
 def main(args):
@@ -526,10 +694,18 @@ def main(args):
             print(json.dumps({"ok": True, "cases": len(out), "items": len(out[0]["items"]), "draft_from": out[0]["draft_from"],
                               "seeded": collections.Counter(e["kind"] for c in out for e in c["seeded"])}), file=sys.stderr)
         elif cmd == "score":
-            out, n = score(args[1], opt("--results"), opt("--variant", "det"))
+            out, n = score(args[1], opt("--results"), opt("--variant", "det"), opt("--judge"))
             for r in out:
                 print(json.dumps(r, ensure_ascii=False))
             print(json.dumps({"ok": True, "cases": n, "units": len(out)}), file=sys.stderr)
+        elif cmd == "input":
+            print(json.dumps(show(args[1], opt("--case")), ensure_ascii=False, indent=1))
+        elif cmd == "labels":
+            print(json.dumps(labels(opt("--db"), opt("--out")), indent=1))
+        elif cmd == "agree":
+            if not opt("--judge"):
+                raise Refused("agree needs --judge")
+            print(json.dumps(agree(opt("--judge"), opt("--labels") or os.path.join(paths.HOME, "data", "labels.jsonl")), indent=1))
         elif cmd == "plan":
             ms = many("--margin")
             if not ms or not opt("--out"):

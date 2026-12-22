@@ -166,6 +166,90 @@ class Day(unittest.TestCase):
         self.assertEqual(got[("desk-check", "draft", "lint.weekday", None)]["mf.eval.value"], 1)     # 6 January 2030 is a Sunday
         self.assertEqual(got[("desk-check", "draft", "numbers", None)]["mf.eval.value"], 1)
 
+    def test_the_judge_scores_claims_and_pairs_in_both_orders(self):
+        plain = self.lines(self.evals("cases"))[0]
+        cid = plain["mf.case.id"]
+        j = os.path.join(self.up, "judge.jsonl")
+        write(j, [{"mf.case.id": cid, "mf.item.id": "s1", "mf.eval.variant": "base", "mf.eval.at": "2030-01-08T00:00:00Z",
+                   "claims": [{"claim": "Corvane renewed with Halcyon", "support": "yes", "cited": [A, B], "supporting": [A]},
+                              {"claim": "The premium rose 12%", "support": "partial", "cited": [A], "supporting": [A]},
+                              {"claim": "Quell called Halcyon a partner", "support": "no", "cited": [], "supporting": []}]},
+                  {"mf.case.id": cid, "mf.item.id": "s1", "mf.eval.variant": "terse", "picks": ["variant", "base"]},
+                  {"mf.case.id": "2030-01-09:desk-check", "mf.item.id": "s1", "claims": [{"claim": "x", "support": "no"}]}])
+        got = self.score([plain], "--judge", j)
+        r = lambda s: got[("desk-check", "s1", s, None)]
+        self.assertEqual((r("judge.support")["mf.eval.value"], r("judge.support")["mf.eval.n"]), (0.5, 3))
+        self.assertEqual(r("judge.support")["mf.eval.detail"], ["Quell called Halcyon a partner"])
+        self.assertAlmostEqual(r("judge.citation_recall")["mf.eval.value"], 1 / 3)
+        self.assertAlmostEqual(r("judge.citation_precision")["mf.eval.value"], 2 / 3)     # B supports nothing
+        self.assertEqual((r("judge.pairwise")["mf.eval.value"], r("judge.pairwise")["mf.eval.variant"]), (0.5, "terse"))
+        self.assertEqual(sum(k[2].startswith("judge.") for k in got), 4)      # the other day's line is that day's
+
+    def test_input_gives_the_role_its_draft_and_never_the_ground_truth(self):
+        self.evals("cases", "--seed-errors", "4")
+        p = os.path.join(self.up, "cases.jsonl")
+        open(p, "w").write(self.evals("cases", "--seed-errors", "4").stdout)
+        r = json.loads(self.evals("input", p, "--case", DAY + ":desk-check:seed0").stdout)
+        self.assertEqual(sorted(r), ["draft", "items", "mf.case.id", "mf.role"])
+        self.assertEqual(r["items"][0]["sources"], [A, B])
+        for word in ('"seeded"', '"expect', '"mark"', "premium figure"):
+            self.assertNotIn(word, json.dumps(r))
+
+
+class Labels(unittest.TestCase):
+    """The reader's labels from the Story nodes and the page's docs, merged into data/labels.jsonl."""
+
+    def setUp(self):
+        self.home = tmp_home(self)
+        json.dump({"date": DAY, "stories": [STORY, {**STORY, "id": "s2", "headline": "Northmark fines Brightwater Re", "page": 3}]},
+                  open(os.path.join(self.home, "issues", DAY + ".json"), "w"))
+        open(os.path.join(self.home, "graph", "nodes.jsonl"), "a").write(json.dumps(
+            {"id": "story:corvane-glass", "type": "Story", "name": STORY["headline"],
+             "props": {"date": DAY, "reactions": {"more": 1}}}) + "\n")
+        self.db = os.path.join(os.path.dirname(self.home), "db")
+        for col, doc, data in (("reactions", DAY + ":p3", {"edition": DAY, "page": "p3", "reaction": "off", "outcome": "Checked."}),
+                               ("answers", DAY + ":calib-s1", {"edition": DAY, "qid": "calib-s1", "answer": "Yes"}),
+                               ("answers", DAY + ":audio-keep", {"edition": DAY, "qid": "audio-keep", "answer": "No"}),
+                               ("replies", "r1", {"edition": DAY, "text": "The Brightwater fine was smaller.", "status": "handled"})):
+            os.makedirs(os.path.join(self.db, col), exist_ok=True)
+            json.dump(data, open(os.path.join(self.db, col, doc + ".json"), "w"))
+
+    def labels(self, *a):
+        return json.loads(run("evals.py", "labels", *a, home=self.home, check=True).stdout)
+
+    def test_reactions_answers_and_replies_become_labels_by_item(self):
+        r = self.labels()
+        self.assertEqual((r["labels"], r["by_kind"], r["verdicts"]), (1, {"reaction": 1}, {}))     # More is taste
+        r = self.labels("--db", self.db)
+        self.assertEqual(r["by_kind"], {"reaction": 2, "calibration": 1, "reply": 1})
+        self.assertEqual(r["verdicts"], {"wrong": 1, "ok": 1})
+        rows = [json.loads(x) for x in open(os.path.join(self.home, "data", "labels.jsonl"))]
+        by = {(x["kind"], x["mf.item.id"]): x for x in rows}
+        self.assertEqual((by[("reaction", "s2")]["correct"], by[("reaction", "s2")]["outcome"]), ("wrong", "Checked."))  # page 3 is s2
+        self.assertEqual((by[("calibration", "s1")]["correct"], by[("reaction", "s1")]["value"]), ("ok", "more"))
+        reply = by[("reply", None)]
+        self.assertIsNone(reply["correct"])
+        reply.update({"mf.item.id": "s2", "correct": "wrong"})          # a person reads the reply and fills it in
+        open(os.path.join(self.home, "data", "labels.jsonl"), "w").write("".join(json.dumps(x) + "\n" for x in rows))
+        self.assertEqual(self.labels("--db", self.db)["verdicts"], {"wrong": 2, "ok": 1})     # kept on the next harvest
+
+    def test_agreement_is_cohens_kappa_and_kills_below_point_six(self):
+        d = os.path.dirname(self.home)
+        lab = write(os.path.join(d, "l.jsonl"), [{"mf.day": DAY, "mf.item.id": "s%d" % k, "correct": c}
+                                                 for k, c in enumerate(["ok", "ok", "wrong", "wrong", "ok"], 1)])
+        claims = lambda bad: [{"claim": "c", "support": "yes"}] + ([{"claim": "d", "support": "no"}] if bad else [])
+        jl = lambda verdicts: write(os.path.join(d, "j.jsonl"), [{"mf.case.id": DAY + ":desk-check", "mf.item.id": "s%d" % k,
+                                                                  "claims": claims(v)} for k, v in enumerate(verdicts, 1)])
+        r = evals.agree(jl([False, False, True, True, False]), lab)
+        self.assertEqual((r["n"], r["kappa"], r["verdict"].split(";")[0]), (5, 1.0, "pass"))
+        self.assertIn("too few labels", r["verdict"])
+        # po = 3/5; pe = (3/5)(3/5) + (2/5)(2/5) = 13/25; kappa = (15/25 - 13/25) / (12/25) = 1/6
+        r = evals.agree(jl([False, True, True, False, False]), lab)
+        self.assertEqual((r["kappa"], r["verdict"].split(";")[0], r["judge/label"]["wrong/ok"]),
+                         (round(1 / 6, 4), "kill: fix the scorer before anything is tuned", 1))
+        self.assertIsNone(evals.agree(jl([False] * 5), write(os.path.join(d, "o.jsonl"), [
+            {"mf.day": DAY, "mf.item.id": "s1", "correct": "ok"}]))["kappa"])
+
 
 def write(path, rows):
     open(path, "w").write("".join(json.dumps(r) + "\n" for r in rows))
