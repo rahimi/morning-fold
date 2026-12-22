@@ -206,8 +206,13 @@ def engine():
 def compactions(s, since=None):
     hooked = os.path.join(paths.WORK, "compactions.jsonl")
     hooked = open(hooked, encoding="utf-8").read().splitlines() if os.path.exists(hooked) else []
-    at = lambda r: epoch(json.loads(r).get("at")) or 0
-    by_hook = [r for r in hooked if f'"session_id": "{s["session_id"]}"' in r and (since is None or at(r) >= since)]
+    def ours(r):      # a broken line is skipped
+        try:
+            o = json.loads(r)
+            return o.get("session_id") == s["session_id"] and (since is None or (epoch(o.get("at")) or 0) >= since)
+        except (ValueError, AttributeError):
+            return False
+    by_hook = [r for r in hooked if ours(r)]
     return {"count": len(by_hook) if by_hook else len(s["compacts"]), "source": "hook" if by_hook else "transcript",
             "pre_tokens": [c[1] for c in s["compacts"]]}
 
@@ -346,9 +351,12 @@ def keep_inputs(run, since):
 def default_transcript():
     """(path, source): this session's own transcript by $CLAUDE_CODE_SESSION_ID, else the project's newest."""
     d = os.path.join(os.path.expanduser("~/.claude/projects"), os.path.abspath(paths.HOME).replace("/", "-").replace(".", "-"))
-    own = os.path.join(d, os.environ.get("CLAUDE_CODE_SESSION_ID", "") + ".jsonl")
-    if os.environ.get("CLAUDE_CODE_SESSION_ID") and os.path.isfile(own):
-        return own, "session_id"
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if sid:      # the project folder's name may be spelled otherwise (a path with "_" or spaces): any project's
+        own = [os.path.join(d, sid + ".jsonl")] + glob.glob(os.path.join(os.path.dirname(d), "*", glob.escape(sid) + ".jsonl"))
+        own = [p for p in own if os.path.isfile(p)]
+        if own:
+            return own[0], "session_id"
     found = glob.glob(os.path.join(d, "*.jsonl"))
     if not found:
         raise FileNotFoundError(f"no transcript in {d}")

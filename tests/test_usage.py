@@ -194,6 +194,11 @@ class Usage(unittest.TestCase):
         os.utime(os.path.join(proj, "own.jsonl"), (1e9, 1e9))
         u = self.usage("--", env={"HOME": self.d, "CLAUDE_CODE_SESSION_ID": "own"})
         self.assertEqual((u["tokens"]["input"], u["transcript_source"]), (6, "session_id"))
+        other = os.path.join(self.d, ".claude", "projects", "-spelled-otherwise", "elsewhere.jsonl")
+        self.write(other, [call("msg_3", 4, 1)])
+        os.utime(other, (1e9, 1e9))
+        u = self.usage("--", env={"HOME": self.d, "CLAUDE_CODE_SESSION_ID": "elsewhere"})
+        self.assertEqual((u["tokens"]["input"], u["transcript_source"]), (4, "session_id"))
         u = self.usage("--", env={"HOME": self.d, "CLAUDE_CODE_SESSION_ID": ""})
         self.assertEqual((u["tokens"]["input"], u["transcript_source"]), (9, "newest"))
 
@@ -236,6 +241,10 @@ class Usage(unittest.TestCase):
             self.assertEqual((r.returncode, r.stdout), (0, ""))
         self.assertEqual(open(os.path.join(work, ".gitignore")).read(), "*\n")
         self.assertEqual(self.usage()["compactions"], {"count": 2, "source": "hook", "pre_tokens": []})
+        with open(os.path.join(work, "compactions.jsonl"), "a") as f:
+            f.write('{"session_id": "session-1", "at": \n[1]\n')      # a broken line and a non-object
+        u = self.usage()
+        self.assertEqual((u["ok"], u["compactions"]["count"]), (True, 2))
 
     def test_a_missing_run_log_is_not_created(self):
         missing = os.path.join(self.home, "runs", "none.json")
