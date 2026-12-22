@@ -283,6 +283,41 @@ def edge_view(e, nodes):
     return d
 
 
+TOP_ROLES = {"CEO_OF", "CO_CEO_OF", "MANAGING_DIRECTOR_OF", "HEAD_OF"}
+
+
+def supersession(nodes, edges, new):
+    """Open role facts that a fact in `new` may end, found by structure, no model, nothing closed: the organisation's
+    other CEO (one holder), and the same person's other top role at an organisation not tied to this one by ownership
+    or a deal (directly or through one organisation: siblings), nor its group or brand by name. Each pair once, as {slot, older, newer}: by valid_from when both
+    have one, else by when the paper learned them."""
+    open_ = lambda e: live(e) and not e.get("valid_to") and e["rel"] in TOP_ROLES
+    tops = [e for e in edges.values() if open_(e)]
+    by_src, by_dst = collections.defaultdict(list), collections.defaultdict(list)
+    for e in tops:
+        by_src[e["src"]].append(e)
+        by_dst[e["dst"]].append(e)
+    tied = collections.defaultdict(set)         # ownership or a deal, either way round
+    for e in edges.values():
+        if live(e) and e["rel"] in RELS["ownership"] + RELS["deals"]:
+            tied[e["src"]].add(e["dst"]); tied[e["dst"]].add(e["src"])
+    nm = lambda i: names(nodes.get(i, {}), True)
+    related = lambda a, b: b in tied[a] or tied[a] & tied[b] or any(x == y or part_of(x, y) for x in nm(a) for y in nm(b))
+    view = lambda e: {"id": e["id"], "fact": edge_view(e, nodes)["fact"], **({"valid_from": e["valid_from"]} if e.get("valid_from") else {})}
+    found, seen = [], set()
+    for n in (e for e in new if open_(e)):
+        org = [o for o in by_dst[n["dst"]] if n["rel"] == o["rel"] == "CEO_OF" and o["src"] != n["src"]]
+        person = [o for o in by_src[n["src"]] if o["dst"] != n["dst"] and not related(o["dst"], n["dst"])]
+        for slot, os_ in (("one CEO per organisation", org), ("one person, two top roles", person)):
+            for o in os_:
+                if frozenset((n["id"], o["id"])) not in seen:
+                    seen.add(frozenset((n["id"], o["id"])))
+                    k = "valid_from" if o.get("valid_from") and n.get("valid_from") else "created"   # else when learned
+                    older, newer = sorted((o, n), key=lambda e: str(e.get(k) or ""))
+                    found.append({"slot": slot, "older": view(older), "newer": view(newer)})
+    return found
+
+
 # ---------------------------------------------------------------- grounding
 # Article texts fetched in this run are cached by tools/fetch.py; a fact's quote must occur in its source's text.
 TEXT_CACHE = os.environ.get("FOLD_TEXT_CACHE") or os.path.join(paths.WORK, "text")
@@ -480,8 +515,12 @@ def upsert(data):
                 ns = name_sim(nodes[nid], o, strict=True)
                 if ns >= 0.9:
                     dupes.append({"new": nid, "maybe_same_as": other, "name_similarity": round(ns, 2)})
+    sup = supersession(nodes, edges, [edges[i] for i in created if i in edges])
     return {"created": created, "updated": updated, "embedded": embedded,
             "possible_duplicates": dupes, "problems": problems,
+            **({"supersession_candidates": sup, "supersession_hint": "an open role this fact may end: close the older "
+                "(upsert it with valid_to) or invalidate it when the new fact proves it over; a dual role stays, with a note"}
+               if sup else {}),
             **({"merged_into_existing": merged, "merged_hint": "these landed under `also` of a known fact (same src, rel, dst, "
                 "valid_from): its note stands, the dossier shows yours. A figure for another date or period is its own fact: "
                 "give it that valid_from"}
@@ -1043,12 +1082,13 @@ def cmd_audit(args):
                     stale.append(edge_view(e, nodes))
             except ValueError:
                 pass
-    # conflicting facts: same src+rel, different dst, overlapping or open validity
+    # conflicting facts: one target with several open owners; open top roles that a newer one may end (supersession)
     by = collections.defaultdict(list)
     for e in edges.values():
-        if e["rel"] in ("CEO_OF", "OWNS", "MANAGING_DIRECTOR_OF") and not e.get("valid_to"):
-            by[(e["rel"], e["dst"] if e["rel"] == "OWNS" else e["src"])].append(e)
-    conflicts = [[edge_view(x, nodes) for x in v] for v in by.values() if len({x["src"] if x["rel"] == "OWNS" else x["dst"] for x in v}) > 1]
+        if e["rel"] == "OWNS" and not e.get("valid_to"):
+            by[e["dst"]].append(e)
+    conflicts = [[edge_view(x, nodes) for x in v] for v in by.values() if len({x["src"] for x in v}) > 1]
+    superseded = supersession(nodes, edges, edges.values())
     orphans = [brief(n) for n in nodes.values() if n["type"] in ACTOR_TYPES + ("Topic",)
                and not any(n["id"] in (e["src"], e["dst"]) for e in edges.values())]
     thin = [brief(n) for n in ents if not n.get("text")]
@@ -1081,7 +1121,8 @@ def cmd_audit(args):
          "possibly_stale_roles": window("possibly_stale_roles", stale, 40),
          "stale_roles_hint": "a role you confirm as still current: upsert {\"edges\": [{\"id\", \"src\", \"rel\", \"dst\" as listed, "
                              f"\"current_on\": \"{today}\"}}]}}; audit skips it for 183 days",
-         "conflicts": window("conflicts", conflicts, 20), "orphans": window("orphans", orphans, 40),
+         "conflicts": window("conflicts", conflicts, 20),
+         "supersession_candidates": window("supersession_candidates", superseded, 40), "orphans": window("orphans", orphans, 40),
          "entities_without_summary": window("entities_without_summary", thin, 60),
          "dangling_sources": window("dangling_sources", dangling, 40), "dangling_count": len(dangling), "capped": capped,
          "sources": src_fail, "rules": rules})

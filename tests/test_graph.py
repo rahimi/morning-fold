@@ -96,6 +96,42 @@ class Duplicates(unittest.TestCase):
         self.assertIn({"company:hollin", "company:hollin-digital"},
                       [{g["a"], g["b"]} for g in audit["unlinked_group_pairs"]])     # a brand: listed to link, not merge
 
+class Supersession(unittest.TestCase):
+    """A new top role lists the open role it may end (never closes it): the org's other CEO, the person's other top
+    role at an unrelated organisation. A role at a subsidiary or a brand, or one already closed, is no candidate."""
+
+    def test_moves_are_candidates_dual_roles_are_not(self):
+        home = tmp_home(self)
+        co = lambda i, n: {"id": f"company:{i}", "type": "Company", "name": n}
+        pe = lambda i, n: {"id": f"person:{i}", "type": "Person", "name": n}
+        ed = lambda i, s, r, d, **k: {"id": i, "src": s, "rel": r, "dst": d, **k}
+        add_nodes(home, [co("ostrava", "Ostrava Mutual"), co("kestrel", "Kestrel Direct"),
+                         co("kestrel-claims", "Kestrel Claims"), co("pelling", "Pelling Re"), co("pelling-digital", "Pelling Re Digital"), co("tamsin", "Tamsin Life"),
+                         pe("ida-vorn", "Ida Vorn"), pe("noel-brack", "Noel Brack"), pe("ruth-calder", "Ruth Calder")],
+                  [ed("e:old-ceo", "person:ida-vorn", "CEO_OF", "company:ostrava", valid_from="2023-04"),
+                   ed("e:closed", "person:ida-vorn", "HEAD_OF", "company:tamsin", valid_from="2020-01", valid_to="2022-12"),
+                   ed("e:parent", "company:ostrava", "PARENT_OF", "company:kestrel"),
+                   ed("e:parent2", "company:ostrava", "OWNS", "company:kestrel-claims"),
+                   ed("e:calder", "person:ruth-calder", "CEO_OF", "company:pelling", valid_from="2021-06")])
+        dual = upsert(self, home, {"edges": [
+            {"src": "person:ida-vorn", "rel": "MANAGING_DIRECTOR_OF", "dst": "company:kestrel"},          # subsidiary
+            {"src": "person:ida-vorn", "rel": "HEAD_OF", "dst": "company:kestrel-claims"},              # its sibling
+            {"src": "person:ruth-calder", "rel": "HEAD_OF", "dst": "company:pelling-digital"},          # brand by name
+            {"src": "person:noel-brack", "rel": "WORKS_AT", "dst": "company:pelling"}]})                # not a top role
+        self.assertNotIn("supersession_candidates", dual)
+        md, head = dual["created"][:2]
+        res = upsert(self, home, {"edges": [
+            {"src": "person:ida-vorn", "rel": "CEO_OF", "dst": "company:pelling", "valid_from": "2026-02"}]})  # a move
+        got = {(c["slot"], c["older"]["id"]) for c in res["supersession_candidates"]}
+        self.assertEqual(got, {("one person, two top roles", "e:old-ceo"), ("one person, two top roles", md),
+                               ("one person, two top roles", head), ("one CEO per organisation", "e:calder")})
+        self.assertTrue(all(c["newer"]["fact"] == "Ida Vorn —CEO_OF→ Pelling Re" for c in res["supersession_candidates"]))
+        audit = run_json("graph.py", "audit", home=home)
+        pairs = {frozenset((c["older"]["id"], c["newer"]["id"])) for c in audit["supersession_candidates"]}
+        new_ceo = [c["newer"]["id"] for c in res["supersession_candidates"]][0]
+        self.assertEqual(pairs, {frozenset((o, new_ceo)) for o in ("e:old-ceo", "e:calder", md, head)})
+        self.assertEqual(audit["conflicts"], [])         # two CEO roles of one person: a candidate, not a conflict
+
 
 class SourceStatus(unittest.TestCase):
     """A Source the run creates for a cited article is never read; a source sources.json declares is."""
