@@ -183,7 +183,10 @@ class Install(unittest.TestCase):
             if "-c" in cmd:                                         # the re-probe
                 return subprocess.CompletedProcess(cmd, 0, " ".join(missing), "")
             return subprocess.CompletedProcess(cmd, pip_codes.pop(0), "", "")
+        cfg = speak.paths.cfg                                       # an English paper, whatever reader.md is above
+        pin = lambda k: "en" if k == "language" else None if k == "audio_voice" else cfg(k)
         with mock.patch.object(speak.subprocess, "run", fake), mock.patch("builtins.print"), \
+                mock.patch.object(speak.paths, "cfg", pin), mock.patch.object(speak.sys, "platform", "linux"), \
                 self.assertRaises(SystemExit) as e:
             speak.main(["install"])
         return e.exception.code, calls
