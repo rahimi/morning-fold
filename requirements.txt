@@ -4,6 +4,7 @@ tokenizers
 requests
 feedparser
 trafilatura
+# PyMuPDF (PDF text and figures, fetch.py) is AGPL-3.0 or an Artifex commercial licence; see README, Licence.
 pymupdf
 faster-whisper
 av==15.1.0
