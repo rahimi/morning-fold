@@ -62,6 +62,50 @@ class Canary(unittest.TestCase):
         self.assertEqual(m["alarms"], [{"alarm": "canary", "where": {"issues/2030-01-07.json": [3]}}])
         self.assertNotIn(CANARY, open(log).read())
 
+    def test_a_canary_is_found_however_it_is_split_or_spelled(self):
+        home = with_canaries(self)
+        disguised = ["Quill\nmoss-7Q4", "Quillmoss&nbsp;7Q4", "Quillmoss  7Q4", "Quill<b>moss</b>-7Q4", "Quill\u00admoss-7Q4",
+                     "Quill\u200bmoss-7Q4", "Quillmoss\u20137Q4", "Quillmoss\u20117Q4", "\uff31\uff55\uff49\uff4c\uff4cmoss-7Q4",
+                     "QUILLMOSS 7q4"]
+        md = os.path.join(os.path.dirname(home), "script.md")
+        for text in disguised:
+            open(md, "w", encoding="utf-8").write(f"The hub opens on Friday. {text} was there.")
+            r = run("speak.py", "check", md, "--lang", "en", home=home)           # the audio script is checked too
+            self.assertEqual(r.returncode, 1, repr(text))
+            self.assertIn("canary 3 of data/canaries.json is in the script", r.stdout, repr(text))
+        open(md, "w", encoding="utf-8").write("The hub opens on Friday. Quill moss grows there.")
+        r = run("speak.py", "check", md, "--lang", "en", home=home)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        open(md, "w", encoding="utf-8").write("Quillmoss seven Q four: spelled out, like an encoded one, it is out of scope.")
+        r = run("speak.py", "check", md, "--lang", "en", home=home)
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_the_week_page_is_checked_too(self):
+        home = with_canaries(self)
+        week = os.path.join(home, "week.html")
+        for body, hit in (("<p>Plain week.</p>", False), ("<p>Brindle <i>Accord</i> 22</p>", True)):
+            open(week, "w").write(body)
+            r = run("check_issue.py", "--week", week, home=home)
+            self.assertEqual("canary 2 of data/canaries.json is in the page" in r.stdout, hit, r.stdout)
+
+    def test_an_unreadable_canary_file_is_an_error_everywhere(self):
+        home = with_canaries(self)
+        log = os.path.join(home, "runs", "2030-01-07-issue.json")
+        json.dump({"kind": "issue", "start": "2030-01-07T05:00:00Z"}, open(log, "w"))
+        for bad in ("[\"Quillmoss-7Q4\",", '{"canaries": "Quillmoss-7Q4"}', "[7]"):
+            open(os.path.join(home, "data", "canaries.json"), "w").write(bad)
+            r = run("check_issue.py", self.page(home), "2026-03-04", home=home)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("data/canaries.json is unreadable", r.stdout)
+            run("usage.py", "--transcript", os.path.join(home, "none.jsonl"), "--into", log, home=home, check=True)
+            self.assertEqual(json.load(open(log))["manifest"]["alarms"][0]["alarm"], "canaries unreadable")
+            chk = json.loads(run("instance.py", "check", home=home).stdout)
+            self.assertTrue(any("unreadable" in p for p in chk["problems"]), chk)
+        json.dump(["short", CANARY], open(os.path.join(home, "data", "canaries.json"), "w"))
+        chk = json.loads(run("instance.py", "check", home=home).stdout)
+        self.assertTrue(any("canary 1 has fewer than 6" in w for w in chk["warnings"]), chk)
+        self.assertFalse(any("canary 2" in w for w in chk["warnings"]))
+
     def test_without_a_canary_file_nothing_is_checked(self):
         home = tmp_home(self)
         self.assertFalse(os.path.exists(os.path.join(home, "data", "canaries.json")))

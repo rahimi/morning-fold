@@ -24,8 +24,9 @@ item joined to the sub-agent and model that produced its candidate, its desk-che
 quote the grounding check refused joined to its reporter batch and printed item (RUN.md, "Ids through the run"), and
 "checks": lint.py's findings on issues/<date>.json by item (a stat whose figures no fact's quote holds is logged there).
 --into also raises the one alarm of the base layer: a canary of the paper's private material (data/canaries.json) in
-issues/<date>.json or in this run's pages, draft or widget data gives "alarms": [{"alarm": "canary", "where": {file:
-[canary numbers]}}] (never the canary itself), and the run's message must say so.
+issues/<date>.json or in this run's pages, draft, audio script or widget data gives "alarms": [{"alarm": "canary",
+"where": {file: [canary numbers]}}] (never the canary itself); an unreadable data/canaries.json gives [{"alarm":
+"canaries unreadable", "reason"}]. The run's message must say so.
 
 Tokens: `input` is Claude's input_tokens, which EXCLUDE cache reads and writes (OpenTelemetry's input_tokens include
 them): never add input tokens across harnesses. A count the transcript doesn't give is null, never 0. Prompts are kept
@@ -329,13 +330,16 @@ def fresh(path, since):
     return os.path.isfile(path) and (since is None or os.path.getmtime(path) >= since)
 
 
-PUBLISHED = ("issue.html", "week.html", "week.json", "pages.html", "draft.md", os.path.join("widget", "data.json"))
+PUBLISHED = ("issue.html", "week.html", "week.json", "pages.html", "draft.md", "audio-script.md",
+             os.path.join("widget", "data.json"))
 
 
 def canary_alarm(date, since):
     """The one alarm the base layer always raises: a canary of the paper's private material (data/canaries.json) in
-    what the run wrote to publish (issues/<date>.json and this run's pages, draft and widget data in the work dir).
+    what the run wrote to publish (issues/<date>.json and this run's pages, draft, audio script and widget data in the
+    work dir).
     {file: [canary numbers]}, never a canary itself; empty when none."""
+    paths.canaries()          # an unreadable file raises even when the run wrote nothing to check
     files = [os.path.join(paths.HOME, "issues", date + ".json")] + \
         [f for f in (os.path.join(paths.WORK, x) for x in PUBLISHED) if fresh(f, since)]
     hits = {os.path.relpath(f, paths.HOME): paths.canary_hits(open(f, encoding="utf-8", errors="replace").read())
@@ -480,9 +484,12 @@ def main(args):
                 out["trace"] = soft(lambda: write_trace(trace(s, out["engine"], run), run))
             if run:
                 out["inputs"] = soft(keep_inputs, run, since)
-            leak = run and soft(canary_alarm, run[:10], since)
-            if leak:
-                out["alarms"] = [{"alarm": "canary", "where": leak}]
+            try:
+                leak = run and canary_alarm(run[:10], since)
+                out.update({"alarms": [{"alarm": "canary", "where": leak}]} if leak else {})
+            except Exception as e:       # a check that could not run checked nothing: that is an alarm too
+                out["alarms"] = [{"alarm": "canaries unreadable" if isinstance(e, ValueError) else "canary check failed",
+                                  "reason": str(e)}]
             if run and run.endswith("-issue"):
                 out["rival"] = soft(rival, run[:10], since)
                 out["items"] = soft(joined, d, run[:10], s, since)

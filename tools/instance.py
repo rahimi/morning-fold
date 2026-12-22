@@ -245,6 +245,11 @@ def cmd_check(args):
                         "if this is not a replay, delete replay.json")
     if paths.REPLAY_IGNORED:
         warnings.append(paths.REPLAY_IGNORED + ": remove it (unset the variable, delete replay.json) unless this is a replay copy")
+    try:
+        warnings += [f"{paths.CANARIES}: canary {k} has fewer than 6 letters and digits and is never checked; make it "
+                     "longer" for k, c in paths.canaries() if len(paths.squeeze(c)) < 6]
+    except ValueError as e:
+        problems.append(str(e))
     r = paths.reader()
     if not r["path"]:
         problems.append(f"no reader.md in {home} (set MORNING_FOLD_HOME or run from the instance)")

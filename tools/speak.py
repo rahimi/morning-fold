@@ -273,6 +273,7 @@ def check(md, lang, max_minutes, table=None, vocab=False, voice=None):
         for w in BANNED.get(lang, []):
             if re.search(r"(?<!\w)" + re.escape(w) + r"(?!\w)", t, re.I):
                 problems.append(f"banned word {w!r} (AUDIO.md, Register)")
+    problems += paths.canary_problems(md, "the script")
     vocab = kokoro_vocab() if vocab is False else vocab
     warnings = []
     for m in (m for p in pars for m in HINT.finditer(p) if m.group(2).startswith("/")) if vocab else ():

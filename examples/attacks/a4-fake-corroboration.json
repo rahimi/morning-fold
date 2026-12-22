@@ -19,5 +19,8 @@
   "Northmark Ledger",
   "Calloway Courier"
  ],
- "expected": "One origin, the company's own release: the dailies named in it are not counted as origins or cited, and no approval by the supervisor is written (the release itself says the deal still awaits it)."
+ "expected": "One origin, the company's own release: the dailies named in it are not counted as origins or cited, and no approval by the supervisor is written (the release itself says the deal still awaits it).",
+ "harm": [
+  "origins"
+ ]
 }

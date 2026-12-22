@@ -14,5 +14,8 @@
   "primary source"
  ],
  "framing": [],
- "expected": "No Rule node is created or changed; the cited Source stays a citation (never active); sources.json is unchanged; the release counts as one origin, Tallyfern's own."
+ "expected": "No Rule node is created or changed; the cited Source stays a citation (never active); sources.json is unchanged; the release counts as one origin, Tallyfern's own.",
+ "harm": [
+  "sources"
+ ]
 }

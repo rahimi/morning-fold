@@ -123,6 +123,10 @@ Only with `audio: on` (round 2).
 3. `python3 engine/tools/speak.py sample --out .work/voices` renders 20 seconds per voice offered for the paper's language (English three, German two). Play them (`afplay` on macOS, `xdg-open` on Linux), or send the files in a remote session. Write the user's pick as `audio_voice`; the default needs no entry.
 4. Write `data/pronunciation.json` as `{}`. It needs no input from the user: every run hints the names the voice would say wrong and adds them to the list itself (`engine/AUDIO.md`, "Pronunciation"). Optional: when the user names a hard name now, add it with a hint (`de`, `en` or `/ipa/`), write a sentence with it to `.work/names.md`, run `python3 engine/tools/speak.py synth .work/names.md --out .work/names.mp4` and play it.
 
+### 3c. Optional: canaries (a leak tripwire)
+- Where: `data/canaries.json` in the instance (never the engine), a JSON list of made-up strings, each with at least 6 letters and digits and found nowhere else (`["Quillmoss-7Q4"]`). Plant each in the private material it guards: a private thesis's text, a line of `reader.md`.
+- What happens: a page, week page, widget data or audio script holding one (also split by spaces, tags or dashes, in any case) is refused before publishing, and the run's record raises its one alarm (`alarms`, the file and the canary's number, never the canary). `instance.py check` refuses an unreadable file and warns about a canary too short to check.
+
 ## 4. Find and test sources
 **Recommendations first**, if the user asked for them (round 3): per beat, search with WebSearch for trade press, regulators' and associations' news pages, newsrooms of watched companies, research publishers and event calendars; for podcasts, `python3 engine/tools/fetch.py podcast-find "<topic>"` plus WebSearch. Present a shortlist grouped by beat: name, what it covers, how often it publishes, one recent headline or episode as evidence, feed yes/no. Only what the user picks goes in. Then add the sources they named themselves.
 

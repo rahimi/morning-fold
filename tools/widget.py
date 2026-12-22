@@ -141,10 +141,9 @@ def main(argv):
     try:
         datetime.date.fromisoformat(a.date)
         data, warnings = build(a.date, a.week, a.audio, a.empty)
-        leak = paths.canary_hits(json.dumps(data, ensure_ascii=False))
+        leak = paths.canary_problems(json.dumps(data, ensure_ascii=False), "the widget's data (from issues/<date>.json)")
         if leak:
-            raise ValueError("canary %s of data/canaries.json is in the widget's data: private material leaked; find "
-                             "where (issues/<date>.json) and cut it" % ", ".join(map(str, leak)))
+            raise ValueError("; ".join(leak))
     except (SystemExit, ValueError) as e:
         print(json.dumps({"error": str(e)}, ensure_ascii=False, indent=1))
         sys.exit(1)

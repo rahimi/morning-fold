@@ -203,16 +203,53 @@ def load_json(name, default):
     return json.load(open(p, encoding="utf-8"))
 
 
-def canary_hits(text):
-    """The numbers (1-based) of the instance's canaries that `text` holds, case and HTML escapes ignored. Canaries are
-    strings planted in the paper's private material (a private thesis, a line in reader.md), listed in
-    data/canaries.json (a list, or {"canaries": [...]}; under 6 characters ignored); one in anything published is a
-    leak. Callers name the numbers, never the canary."""
+CANARIES = os.path.join("data", "canaries.json")
+
+
+def squeeze(text):
+    """Text reduced to its letters and digits, as a reader would see it: tags dropped, HTML escapes resolved, NFKC
+    (full-width letters, ligatures), soft hyphens and zero-width characters gone, case folded, and every other
+    character (spaces, line breaks, dashes, punctuation) removed. A canary split by a tag, a line break, a
+    non-breaking space or a dash still matches; an encoded one (base64, a cipher) does not."""
     import html
-    d = load_json(os.path.join("data", "canaries.json"), [])
-    cs = d.get("canaries", []) if isinstance(d, dict) else d
-    low = html.unescape(text).casefold()
-    return [k for k, c in enumerate(cs, 1) if isinstance(c, str) and len(c.strip()) >= 6 and c.strip().casefold() in low]
+    import re
+    import unicodedata
+    t = unicodedata.normalize("NFKC", html.unescape(re.sub(r"<[^>]*>", "", text)))
+    return re.sub(r"[\W_]+", "", t).casefold()
+
+
+def canaries():
+    """[(number, canary)] from data/canaries.json (a list of strings, or {"canaries": [...]}), numbered from 1; []
+    without the file. Raises ValueError, saying what to fix, when the file can't be read as that."""
+    p = os.path.join(HOME, CANARIES)
+    if not os.path.exists(p):
+        return []
+    try:
+        d = json.load(open(p, encoding="utf-8"))
+        cs = d.get("canaries") if isinstance(d, dict) else d
+        assert isinstance(cs, list) and all(isinstance(c, str) for c in cs)
+    except (ValueError, AssertionError, OSError) as e:
+        raise ValueError(f"{CANARIES} is unreadable ({type(e).__name__}): it must be a JSON list of strings; nothing "
+                         "can be checked for leaks until it is fixed") from None
+    return list(enumerate(cs, 1))
+
+
+def canary_hits(text):
+    """The numbers of the instance's canaries that `text` holds, compared as squeeze() reduces both (canaries with
+    fewer than 6 letters and digits are skipped: instance.py check warns). Canaries are strings planted in the paper's
+    private material (a private thesis, a line in reader.md); one in anything published is a leak. Callers name the
+    numbers, never the canary. Raises ValueError for an unreadable file."""
+    t = squeeze(text)
+    return [k for k, c in canaries() if len(squeeze(c)) >= 6 and squeeze(c) in t]
+
+
+def canary_problems(text, where):
+    """One line per canary found in `where`, or the unreadable file's message: for a check that refuses."""
+    try:
+        return [f"canary {k} of {CANARIES} is in {where}: private material leaked into it; find where and cut it"
+                for k in canary_hits(text)]
+    except ValueError as e:
+        return [str(e)]
 
 
 def sources_file():

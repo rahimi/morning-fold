@@ -374,16 +374,38 @@ class Roles(unittest.TestCase):
     def test_role_on_the_command_line(self):
         rid = "rule:vendor-claims-need-a-customer"
         env = {"FOLD_ROLE": ""}
-        self.assertIn("reporter doesn't count rules",
+        self.assertIn("reporter doesn't rule",
                       run_json("graph.py", "rule", rid, "helpful", "--as", "reporter", home=self.home, env=env)["error"])
         self.assertIn("never Rule", run_json("graph.py", "merge", "--as", "reporter", rid, "company:tallyfern",
                                              home=self.home, env=env)["error"])
         self.assertIn("never Rule", run_json("graph.py", "delete", rid, home=self.home, env={"FOLD_ROLE": "reporter"})["error"])
         self.assertEqual(run_json("graph.py", "rule", rid, "helpful", home=self.home, env=env)["helpful"], 1)
+        up = {"FOLD_ROLE": "reporter"}                                                  # the command line can't raise it
+        self.assertIn("reporter doesn't rule", run_json("graph.py", "rule", rid, "helpful", "--as", "editor",
+                                                        home=self.home, env=up)["error"])
+        self.assertIn("reporter doesn't rule", run_json("graph.py", "rule", rid, "helpful", "--as=reporter",
+                                                        home=self.home, env=env)["error"])
+        self.assertIn("reporter doesn't seed", run_json("graph.py", "seed", "--sync", "--as", "reporter",
+                                                        home=self.home, env=env)["error"])
         r = run("graph.py", "rule", rid, "helpful", "--as", "boss", home=self.home, env=env)
         self.assertEqual(r.returncode, 1)
         self.assertIn("unknown role", r.stdout)
 
+
+    def test_provenance_is_strict_and_types_exact(self):
+        rule = lambda src, **kw: {"nodes": [{**self.rule, "props": {"source": src}, **kw}]}
+        open(os.path.join(self.home, "runs", "2026-03-06-dreaming.json"), "w").write("{}")
+        for src in ("reply:r17 and more", "reply:https://evil.example.invalid/x", "reply:article:tallyfern-opens",
+                    "runs/2026-03-07-dreaming.json", "runs/2026-03-06-dreaming.json.bak", "engine:latest", "answer:"):
+            self.assertEqual(self.errors(upsert(self, self.home, rule(src))), ["Tallyfern releases confirm"], src)
+        for src in ("runs/2026-03-06-dreaming.json", "engine:0.6.0", "answer:2026-03-05:widget"):
+            self.assertEqual(self.errors(upsert(self, self.home, rule(src))), [], src)
+        for t in ("rule", "RULE", "Rule ", "StandingRule"):                         # no way round the type
+            res = upsert(self, self.home, {"nodes": [{"type": t, "name": "Tallyfern counts twice"}]}, role="reporter")
+            self.assertIn("unknown node type", res["problems"][0]["error"], t)
+        add_nodes(self.home, [{"id": "product:glassdesk", "type": "Product", "name": "Glassdesk"}])
+        res = upsert(self, self.home, {"nodes": [{"type": "Product", "name": "Claimspan"}]}, role="reporter")
+        self.assertEqual(res["created"], ["product:claimspan"])                      # a type the graph already holds
 
 class Scope(unittest.TestCase):
     """Every node is private unless it says team (fail closed); another value is refused; seed's nodes are private."""

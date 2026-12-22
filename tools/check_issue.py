@@ -57,8 +57,7 @@ REACT_RX = re.compile(r'<div class="react"')
 
 def canary_problems(html):
     """A canary of the paper's private material (data/canaries.json) on the page: a leak, never published."""
-    return ["canary %s of data/canaries.json is on the page: private material leaked into it; find where and cut it"
-            % k for k in paths.canary_hits(html)]
+    return paths.canary_problems(html, "the page")
 
 
 def pages_of(html):
