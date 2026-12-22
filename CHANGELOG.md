@@ -5,7 +5,8 @@ What each engine release changes in a reader's paper, newest first. Instances ta
 ## 0.6.0
 
 ### What changes in your paper
-- **The paper keeps a record of what each run cost.** Every run log gets a manifest: which model each role (editor, reporters, desk check, rival read) ran on, how many tokens each used, how often the run compacted its memory, and which tools failed. A `traces/` file holds the same run as a tree of its agents, which an OpenTelemetry viewer such as otel-tui can show. It is read from the session's own transcript and stays in your repository; nothing is sent anywhere, and no prompt text is kept, only a fingerprint of it. The dreaming run adds the small hook that counts compactions to `.claude/settings.json` itself, as it does after every update.
+- **The paper keeps a record of what each run cost.** Every run log gets a manifest: which model each role (editor, reporters, desk check, rival read) ran on, how many tokens each used, how often the run compacted its memory, and which tools failed. With `run_telemetry: full` in `reader.md` (the default is `base`), a `traces/` file also holds the same run as a tree of its agents, which an OpenTelemetry viewer such as otel-tui can show. It is read from the session's own transcript and stays in your repository; nothing is sent anywhere, and no prompt text is kept, only a fingerprint of it. The dreaming run adds the small hook that counts compactions to `.claude/settings.json` itself, as it does after every update.
+- **You can choose the model for a role.** `models: {"reporter": "haiku"}` in `reader.md` runs the reporters on Haiku; the roles are `reporter`, `desk-check` and `rival-read`. Without it nothing changes.
 
 ### Instance changes
 - None.

@@ -103,6 +103,21 @@ class Check(unittest.TestCase):
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("reader.md widget_url", [h["from"] for h in json.loads(r.stdout)["hits"]])
 
+    def test_run_telemetry_and_models(self):
+        code, res = check(tmp_home(self))
+        self.assertEqual((res["settings"]["run_telemetry"], res["settings"]["models"]), ("base", {}))   # defaults
+        for kv, bad, warn in (({"run_telemetry": "full", "models": '{"reporter": "haiku", "desk-check": "claude-sonnet-5-5"}'}, None, None),
+                              ({"run_telemetry": "on"}, "run_telemetry", None),
+                              ({"models": '{"reporter": "gpt"}'}, "models.reporter", None),
+                              ({"models": '["haiku"]'}, "'models' should be dict", None),
+                              ({"models": '{"writer": "opus"}'}, None, "models.writer")):
+            home = tmp_home(self)
+            set_keys(home, **kv)
+            code, res = check(home)
+            self.assertEqual(code, 1 if bad else 0, (kv, res["problems"]))
+            self.assertEqual(any(bad in p for p in res["problems"]) if bad else res["problems"], True if bad else [], kv)
+            self.assertEqual(any(warn and warn in w for w in res["warnings"]), bool(warn), (kv, res["warnings"]))
+
 
 class Update(unittest.TestCase):
     def test_none_is_no_instance_change(self):

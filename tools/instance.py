@@ -178,6 +178,9 @@ HOOK = {"type": "command", "timeout": 300,
                    '[ -e engine/.git ] || git submodule update --init -q engine; bash engine/tools/session_start.sh; exit 0'}
 
 
+# The sub-agent roles RUN.md starts; reader.md's `models` may give each its own model.
+ROLES = ("reporter", "desk-check", "rival-read")
+
 # Before a compaction: usage.py counts the session's compactions from this record (a run log's `manifest`).
 COMPACT_HOOK = {"type": "command", "timeout": 10,
                 "command": 'cd "$CLAUDE_PROJECT_DIR" 2>/dev/null && python3 engine/tools/usage.py --compacted >/dev/null 2>&1; exit 0'}
@@ -278,6 +281,14 @@ def cmd_check(args):
                   ("tts_engine", ("kokoro",))):
         if paths.cfg(k) not in ok:
             problems.append(f"reader.md: {k} must be {' or '.join(ok)}")
+    if paths.cfg("run_telemetry") not in ("base", "full"):
+        problems.append("reader.md: run_telemetry must be base or full")
+    models = paths.cfg("models")
+    for role, m in (models.items() if isinstance(models, dict) else []):
+        if not (m in ("haiku", "sonnet", "opus", "fable") or isinstance(m, str) and re.fullmatch(r"claude-[a-z0-9.-]+", m)):
+            problems.append(f"reader.md: models.{role} must be haiku, sonnet, opus, fable or a model id (claude-...), got {m!r}")
+        elif role not in ROLES:
+            warnings.append(f"reader.md: models.{role}: no such role (the runs' roles: {', '.join(ROLES)})")
     if paths.cfg("widget") not in ("ask", "on", "off"):
         problems.append("reader.md: widget must be ask, on or off")
     elif paths.cfg("widget") == "on" and paths.cfg("widget_url") \

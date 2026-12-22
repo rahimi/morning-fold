@@ -7,8 +7,8 @@
 PATH: --transcript, else $CLAUDE_TRANSCRIPT_PATH, else the newest *.jsonl in
 ~/.claude/projects/<HOME with "/" and "." as "-">/. Sub-agents are read from <PATH without .jsonl>/subagents/.
 Prints the run manifest (models per role, harness and engine version, tokens, compactions, failures, prompt hashes).
---into merges it into that run log as "manifest" (a missing run log is not created) and writes the trace to
-traces/<date>-<kind>.jsonl: one OpenTelemetry TracesData (OTLP/JSON) per line, one line per run (a re-run replaces
+--into merges it into that run log as "manifest" (a missing run log is not created) and, with reader.md's
+`run_telemetry: full` (default base), writes the trace to traces/<date>-<kind>.jsonl: one OpenTelemetry TracesData (OTLP/JSON) per line, one line per run (a re-run replaces
 its line), one span per agent: the editor's session is the root, each sub-agent a child of whoever started it.
 `otel-tui --from-json-file <file>` shows it. Sending it to an OTLP collector (protobuf) is not built.
 
@@ -286,7 +286,7 @@ def main(args):
     if log:
         try:
             d = json.load(open(log, encoding="utf-8"))
-            if out["ok"] and run:
+            if out["ok"] and run and paths.cfg("run_telemetry") == "full":
                 try:
                     out["trace"] = write_trace(trace(s, out["engine"], run), run)
                 except Exception as e:

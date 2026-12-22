@@ -36,6 +36,11 @@ class Usage(unittest.TestCase):
         with open(path, "w") as f:
             f.write("\n".join(x if isinstance(x, str) else json.dumps(x) for x in lines) + "\n")
 
+    def full(self):
+        p = os.path.join(self.home, "reader.md")
+        text = open(p).read()
+        open(p, "w").write(text.replace("\n---\n", "\nrun_telemetry: full\n---\n", 1))
+
     def usage(self, *args, env=None):
         r = run("usage.py", *(args or ("--transcript", self.path)), home=self.home, env=env)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -67,7 +72,15 @@ class Usage(unittest.TestCase):
         self.assertEqual(m["failures"], {"tool_errors": {"Bash": 1}, "unfinished_agents": ["desk-check: draft"]})
         self.assertEqual((m["start"], m["end"]), ("2030-01-07T05:00:00.000Z", "2030-01-07T05:20:00.000Z"))
 
+    def test_base_telemetry_keeps_the_manifest_only(self):
+        log = self.log()
+        self.usage("--transcript", FIXTURE, "--into", log)
+        m = json.load(open(log))["manifest"]
+        self.assertEqual((m["ok"], "trace" in m), (True, False))
+        self.assertFalse(os.path.exists(os.path.join(self.home, "traces")))
+
     def test_into_merges_the_manifest_and_writes_one_trace_line_per_run(self):
+        self.full()
         log = self.log()
         self.usage("--transcript", FIXTURE, "--into", log)
         self.usage("--transcript", FIXTURE, "--into", log)      # a re-run replaces its line
@@ -104,6 +117,7 @@ class Usage(unittest.TestCase):
         self.write(os.path.join(sub, "agent-inner.jsonl"), [call("s2", 3, 3)])
         json.dump({"agentType": "x", "description": "researcher: one", "toolUseId": "toolu_inner"},
                   open(os.path.join(sub, "agent-inner.meta.json"), "w"))
+        self.full()
         self.usage("--transcript", self.path, "--into", self.log("2030-01-08-issue.json"))
         by_role = {attrs(s)["mf.role"]: s for s in spans(os.path.join(self.home, "traces", "2030-01-08-issue.jsonl"))}
         self.assertEqual(by_role["researcher"]["parentSpanId"], by_role["agent"]["spanId"])
