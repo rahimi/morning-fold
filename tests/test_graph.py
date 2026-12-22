@@ -200,3 +200,39 @@ class EventShort(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WriteRules(unittest.TestCase):
+    """The graph's mechanical write rules are code: upsert refuses a self-edge and a Topic named after a figure, warns on
+    a relation outside the vocabulary, a Topic for one company's results and a placeholder name; audit lists what the
+    graph already holds against them."""
+
+    def test_upsert_enforces_and_audit_lists(self):
+        home = tmp_home(self)
+        add_nodes(home, [{"id": "source:policy-desk", "type": "Source", "name": "Policy Desk"},
+                         {"id": "topic:12m-glass-claims", "type": "Topic", "name": "12m glass claims"}],
+                  [{"id": "e:self", "src": "company:halcyon-mutual", "rel": "SAID", "dst": "company:halcyon-mutual"},
+                   {"id": "e:plans", "src": "company:halcyon-mutual", "rel": "PLANS", "dst": "company:tallyfern"}])
+        res = upsert(self, home, {"nodes": [{"type": "Topic", "name": "Halcyon's €38m claims bill"},
+                                            {"type": "Topic", "name": "Glass claims, 38% automated"},
+                                            {"type": "Topic", "name": "Corvane Q3 2026 results"},
+                                            {"type": "Topic", "name": "Claims automation 2026"},
+                                            {"type": "Topic", "name": "Solvency II"},
+                                            {"id": "source:policy-desk", "type": "Source", "name": "policy-desk"}],
+                                  "edges": [{"src": "company:tallyfern", "rel": "SAID", "dst": "company:tallyfern"},
+                                            {"src": "company:tallyfern", "rel": "PUBLISHED", "dst": "company:halcyon-mutual"}]})
+        errors = [p.get("node") or p["edge"]["rel"] for p in res["problems"] if "error" in p]
+        warnings = [p.get("node") or p["edge"]["rel"] for p in res["problems"] if "warning" in p]
+        self.assertEqual(errors, ["Halcyon's €38m claims bill", "Glass claims, 38% automated", "SAID"])
+        self.assertEqual(warnings, ["topic:corvane-q3-2026-results", "source:policy-desk", "PUBLISHED"])
+        self.assertEqual(sorted(c for c in res["created"] if c.startswith("topic:")),
+                         ["topic:claims-automation-2026", "topic:corvane-q3-2026-results", "topic:solvency-ii"])
+        nodes = {n["id"]: n for n in map(json.loads, open(os.path.join(home, "graph", "nodes.jsonl"), encoding="utf-8"))}
+        self.assertEqual(nodes["source:policy-desk"]["name"], "Policy Desk")
+        audit = run_json("graph.py", "audit", home=home)
+        published = [e for e in res["created"] if e.startswith("e:")][0]
+        self.assertEqual(sorted((b["rule"], b["id"]) for b in audit["rule_breaks"]),
+                         sorted([("figure or results as a Topic", "topic:12m-glass-claims"),
+                                 ("figure or results as a Topic", "topic:corvane-q3-2026-results"),
+                                 ("relation outside the vocabulary", "e:plans"), ("self-edge", "e:self"),
+                                 ("relation outside the vocabulary", published)]))

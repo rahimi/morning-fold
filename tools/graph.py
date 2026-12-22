@@ -45,6 +45,25 @@ CORE_TYPES = ["Company", "Fund", "Person", "Deal", "Event", "Source", "Article",
               "Thesis", "Story", "Issue", "Rule", "Reader", "Topic", "Signal",
               "Regulator", "Policy", "Project", "Question"]
 ACTOR_TYPES = ("Company", "Fund", "Person", "Regulator", "Policy", "Project")   # real-world entities worth watching
+# Write rules a tool can enforce (upsert refuses or warns, audit lists what the graph already holds): a figure is a fact
+# on its company, never a Topic; nor is one company's period results (a Topic is a theme that recurs across companies)
+FIGURE_RX = re.compile(r"(?<![\w])\d[\d.,]*\s*(?:%|prozent\b|percent\b|per cent\b|€|eur\b|euro\b|\$|usd\b|mio\b|mrd\b|"
+                       r"millions?\b|millionen\b|billions?\b|bn\b|m\b|k\b|tsd\b|milliarden?\b)|[€$£]\s*\d|^\s*[\d.,]+\s*$", re.I)
+RESULTS_RX = re.compile(r"\b(?:results|earnings|quartalszahlen|geschäftszahlen|jahreszahlen)\b|\bguidance\s+(?:20)?\d\d\b", re.I)
+
+
+def rule_breaks(nodes, edges):
+    """What the graph holds against its write rules: self-edges, relations outside the vocabulary, Topics named after a
+    figure or one company's results, Sources named by their id (a placeholder name)."""
+    out = [{"rule": "self-edge", "id": e["id"], "what": edge_view(e, nodes)["fact"]} for e in edges.values() if e["src"] == e["dst"]]
+    out += [{"rule": "relation outside the vocabulary", "id": e["id"], "what": edge_view(e, nodes)["fact"]}
+            for e in edges.values() if e["rel"] not in ALL_RELS]
+    for n in nodes.values():
+        if n["type"] == "Topic" and (FIGURE_RX.search(n["name"]) or RESULTS_RX.search(n["name"])):
+            out.append({"rule": "figure or results as a Topic", "id": n["id"], "what": n["name"]})
+        if n["type"] == "Source" and n["name"] in (n["id"], n["id"].split(":", 1)[-1]):
+            out.append({"rule": "placeholder name", "id": n["id"], "what": n["name"]})
+    return out
 
 
 def now():
@@ -341,6 +360,13 @@ def _norm(s):
     return re.sub(r"\s+", " ", s).strip()
 
 
+def shingles(text, n):
+    """The set of n-word runs of a text (normalised: case, accents, dashes and quotes aside), as hashes: two texts that
+    share one share n consecutive words."""
+    w = re.findall(r"\w+", _norm(text or ""))
+    return {hash(tuple(w[i:i + n])) for i in range(len(w) - n + 1)}
+
+
 _MOJI = re.compile("[\u00c2-\u00f4][\u0080-\u00bf\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc"
                    "\u2013\u2014\u2018-\u201a\u201c-\u201e\u2020-\u2022\u2026\u2030\u2039\u203a\u20ac\u2122]+")
 _MARK = re.compile("[\u00c2\u00c3][\u0080-\u00bf]|\u00e2\u20ac")      # "Ã¶", "Â ", "â€": UTF-8 read as Latin-1/cp1252
@@ -441,6 +467,17 @@ def upsert(data):
             nid = f"{n['type'].lower()}:{slug(n['name'])}"
         cur = nodes.get(nid)
         new = cur is None
+        if new and n["type"] == "Topic" and FIGURE_RX.search(n.get("name") or ""):
+            problems.append({"node": n.get("name"), "error": "a figure is a fact, not a Topic: put it on the company's edge "
+                             "(props and note, with its period and source), or on the publisher's REPORTED edge to an existing "
+                             "Topic"}); continue
+        if new and n["type"] == "Topic" and RESULTS_RX.search(n.get("name") or ""):
+            problems.append({"node": nid, "warning": "one company's results are facts on the company, not a Topic (a Topic "
+                             "is a theme that recurs across companies and weeks): written anyway, prefer edges"})
+        if not new and n.get("name") in (nid, nid.split(":", 1)[-1]) and cur["name"] != n["name"]:
+            problems.append({"node": nid, "warning": f"name {n['name']!r} is the node's id, kept {cur['name']!r}: pass the "
+                             "existing name, or none"})
+            n = {k: v for k, v in n.items() if k != "name"}
         if new:
             cur = {"id": nid, "type": n["type"], "name": n.get("name", nid), "created": ts}
             if BACKFILL:
@@ -1147,7 +1184,8 @@ def cmd_audit(args):
          "conflicts": window("conflicts", conflicts, 20),
          "supersession_candidates": window("supersession_candidates", superseded, 40), "orphans": window("orphans", orphans, 40),
          "entities_without_summary": window("entities_without_summary", thin, 60),
-         "dangling_sources": window("dangling_sources", dangling, 40), "dangling_count": len(dangling), "capped": capped,
+         "dangling_sources": window("dangling_sources", dangling, 40), "dangling_count": len(dangling),
+         "rule_breaks": window("rule_breaks", rule_breaks(nodes, edges), 40), "capped": capped,
          "sources": src_fail, "rules": rules})
 
 

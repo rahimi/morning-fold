@@ -14,6 +14,8 @@ Prints {"findings": [{check, item, severity, what, text}], "counts": {check: n}}
   "billion": a Milliarde).
 - memory_date: From the memory gives no date before the issue's day ("On 3 May", "in April", "07/2025", "2025-05-03"):
   a remembered claim is dated and older than the run.
+- memory_repeat: From the memory repeats 12 words in a row of a story body or In brief text printed in the 7 days
+  before (issues/*.json): the memory is for what the reader hasn't just read.
 - receipt: every number in a story's stat and headline stands in the quote of the stat's fact (`stat.fact`: the id of
   the graph edge, or a list of ids), after reading German and English formats alike ("1,2 Mrd." = "1.2bn", "4.600" =
   "4,600"), to the stat's own precision ("€256m" holds for "255,8 Mio."); years and dates are not figures. A stat
@@ -295,6 +297,27 @@ def voice_findings(text, private):
     return out
 
 
+def repeat_findings(mem, ref, printed):
+    """printed: [(date, item, text)] of the last 7 days; one finding per earlier item that shares 12 words in a row."""
+    import graph
+    sh = graph.shingles(mem, 12)
+    return [("memory_repeat", "warning", "From the memory repeats %s %s word for word: the reader read it this week"
+             % (d, i), mem[:120]) for d, i, t in printed if sh & graph.shingles(t, 12)]
+
+
+def printed_week(ref):
+    """[(date, item, text)]: story bodies and In brief texts of the issues of the 7 days before ref (issues/*.json)."""
+    out = []
+    for k in range(1, 8):
+        d = (ref - datetime.timedelta(days=k)).isoformat()
+        try:
+            iss = json.load(open(os.path.join(paths.HOME, "issues", d + ".json"), encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        out += [(d, i, flat(it.get("body")) + "\n" + flat(it.get("text"))) for i, it in items(iss) if i[0] in "sb"]
+    return out
+
+
 def finding(check, item, sev, what, text):
     return {"check": check, "item": item, "severity": sev, "what": what, "text": text}
 
@@ -313,12 +336,14 @@ def lint_issue(issue, lang=None, edges=None):
         import graph
         edges = graph.load()[1]
     ref = datetime.date.fromisoformat(str(issue["date"])[:10])
-    out = []
+    out, week = [], None
     for iid, it in items(issue):
         text = "\n".join(flat(it.get(k)) for k in TEXT_KEYS if it.get(k))
         res = weekday_findings(text, ref) + format_findings(text, lang)
         if isinstance(it.get("from_memory"), str) and it["from_memory"].strip():
             res += memory_findings(it["from_memory"], ref)
+            week = printed_week(ref) if week is None else week
+            res += repeat_findings(it["from_memory"], ref, week)
         if "stat" in it:
             res += receipt_findings(it, edges or {})
         out += [finding(c, iid, s, w, t) for c, s, w, t in res]

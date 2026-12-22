@@ -105,6 +105,23 @@ class Receipt(unittest.TestCase):
         self.assertEqual(val("in 2025, Q3 and on 3 March, 4changes"), [])
 
 
+class MemoryRepeat(unittest.TestCase):
+    """From the memory never repeats, word for word, what the last seven days printed."""
+
+    def test_twelve_words_from_last_weeks_body_warn(self):
+        home = tmp_home(self)          # issues/2026-03-03.json: "Halcyon Mutual says its claims assistant settles simple ..."
+        def found(date, mem):
+            f = os.path.join(home, "issues", date + ".json")
+            json.dump({"date": date, "stories": [{"id": "s1", "from_memory": mem}]}, open(f, "w"))
+            r = json.loads(run("lint.py", f, home=home, check=True).stdout)["findings"]
+            os.remove(f)
+            return [(x["item"], x["what"][:40]) for x in r if x["check"] == "memory_repeat"]
+        copy = "As we noted on 2 March, Halcyon Mutual says its claims assistant settles simple glass claims end to end."
+        self.assertEqual(found("2026-03-06", copy), [("s1", "From the memory repeats 2026-03-03 s1 wo")])
+        self.assertEqual(found("2026-03-11", copy), [])                                         # eight days on
+        self.assertEqual(found("2026-03-06", "On 2 March: Halcyon Mutual says its claims assistant settles simple glass claims end"), [])   # 11 words
+
+
 class Voice(unittest.TestCase):
     """Text in the reader's own voice: invented experience and ownership claims are warnings, quotations aside."""
 
