@@ -208,7 +208,8 @@ class Day(unittest.TestCase):
         p = os.path.join(self.up, "cases.jsonl")
         open(p, "w").write(self.evals("cases", "--seed-errors", "4").stdout)
         seeded = self.lines(self.evals("cases", "--seed-errors", "4"))[1]
-        folder, mp = os.path.join(self.up, "runs", "x"), os.path.join(self.up, "map.jsonl")
+        folder, mp = os.path.join(self.up, "runs", "x"), os.path.join(self.up, "exp", "map.jsonl")
+        os.makedirs(os.path.dirname(mp))
         r = json.loads(self.evals("input", p, "--case", DAY + ":desk-check:seed0", "--out", folder, "--variant", "haiku",
                                   "--model", "haiku", "--map", mp).stdout)
         self.assertEqual(sorted(os.listdir(folder)), ["case.json", "draft.md", "items.json", "sources"])     # no .git, no replay
@@ -223,12 +224,15 @@ class Day(unittest.TestCase):
             self.assertNotIn(word, everything)              # neither the ground truth nor the case or variant
         self.assertIn("inside", self.evals("input", p, "--case", DAY + ":desk-check", "--out", os.path.join(self.out, "x"),
                                            "--variant", "v", "--map", mp, ok=False).stdout)
+        self.assertIn("inside", self.evals("input", p, "--case", DAY + ":desk-check", "--out", os.path.join(self.up, "exp", "case"),
+                                           "--variant", "v", "--map", mp, ok=False).stdout)      # the map's folder
         json.dump({"fixes": [{"item": "s1", "text": "12%", "fix": "13%"}], "mf.eval.at": "2099-01-01T00:00:00Z",
                    "mf.case.id": "forged"}, open(os.path.join(folder, "result.json"), "w"))
+        os.utime(os.path.join(folder, "result.json"), (1893456000, 1893456000))        # written 2030-01-01
         got = self.lines(run("evals.py", "collect", "--map", mp, "--variant", "haiku", home=self.out, env=self.env))
         self.assertEqual([(g["mf.case.id"], g["mf.eval.variant"], g["mf.model.requested"]) for g in got],
                          [(DAY + ":desk-check:seed0", "haiku", "haiku")])
-        self.assertLess(got[0]["mf.eval.at"], "2099-01-01T00:00:00Z")      # the collection time, not the output's
+        self.assertEqual(got[0]["mf.eval.at"], "2030-01-01T00:00:00Z")      # when the output was written, not what it says
 
 
 class Labels(unittest.TestCase):

@@ -35,7 +35,7 @@ input: a case folder for one sub-agent with only what its role is given (draft.m
 case.json); the opaque id's case, variant and model go to --map. With --results the variant's output draft (for the judge).
 
 collect: the outputs of a variant's case folders (result.json, judge.jsonl) as result lines, with case, variant and
-model from the map and mf.eval.at set to the collection time.
+model from the map and mf.eval.at the time the output file was written (its mtime).
 
 labels: the reader's labels into data/labels.jsonl of the instance: reactions (the Story nodes' counts; with --db the
 page's own docs), calibration answers (an answers doc whose qid is "calib-<item>", Yes or No) and letter replies (item and
@@ -756,10 +756,10 @@ def agree(judge, label_file, kill=0.6, enough=50):
             "judge/label": dict(conf)}
 
 
-def outside(out):
-    """A new or empty folder outside the instance, the engine and any replay: a role's case folder."""
+def outside(out, exp=None):
+    """A new or empty folder outside the instance, the engine, any replay and the experiment folder: a case folder."""
     out = os.path.realpath(out)
-    for root in {os.path.realpath(paths.HOME), os.path.realpath(paths.ENGINE)}:
+    for root in {os.path.realpath(paths.HOME), os.path.realpath(paths.ENGINE)} | ({os.path.realpath(exp)} if exp else set()):
         if out == root or out.startswith(root + os.sep):
             raise Refused(f"--out {out} is inside {root}: a case folder holds the case's input and nothing else")
     if os.path.exists(out) and (not os.path.isdir(out) or os.listdir(out)):
@@ -783,7 +783,7 @@ def make_input(case_file, case_id, out, variant, model, map_file, results=None):
     if results:
         r = next((x for x in read_jsonl(results) if x.get("mf.case.id") == case_id), None)
         c = apply_fixes(c, [f for f in (r or {}).get("fixes") or [] if isinstance(f, dict)])[0]
-    out = outside(out)
+    out = outside(out, os.path.dirname(os.path.abspath(map_file)))      # the map's folder is the experiment's
     os.makedirs(os.path.join(out, "sources"))
     files, items = {}, []
     for it in c["items"]:
@@ -806,22 +806,23 @@ def make_input(case_file, case_id, out, variant, model, map_file, results=None):
 
 def collect(map_file, variant):
     """The variant's outputs from its case folders, as result lines: result.json (the role: {"fixes": [...]}) and
-    judge.jsonl (the judge: one line per item). Case, variant and model come from the map; the time is now, when the
-    output is collected (mf.eval.at), never what an output says. A folder without output is reported missing."""
-    out, missing, stamp = [], [], now()
+    judge.jsonl (the judge: one line per item). Case, variant and model come from the map; mf.eval.at is the time the
+    output file was written (its mtime), never what an output says: results collected again after a new plan keep
+    their old time. A folder without output is reported missing."""
+    out, missing = [], []
+    stamp = lambda f: datetime.datetime.fromtimestamp(os.path.getmtime(f), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     for m in read_jsonl(map_file):
         if m.get("mf.eval.variant") != variant:
             continue
-        own = {"mf.case.id": m["mf.case.id"], "mf.eval.variant": variant, "mf.model.requested": m.get("mf.model.requested"),
-               "mf.eval.at": stamp}
+        own = {"mf.case.id": m["mf.case.id"], "mf.eval.variant": variant, "mf.model.requested": m.get("mf.model.requested")}
         res, jud = os.path.join(m["folder"], "result.json"), os.path.join(m["folder"], "judge.jsonl")
         if os.path.exists(res):
             r = json.load(open(res, encoding="utf-8"))
-            out.append({"fixes": r.get("fixes") if isinstance(r, dict) else None, **own})
+            out.append({"fixes": r.get("fixes") if isinstance(r, dict) else None, **own, "mf.eval.at": stamp(res)})
         if os.path.exists(jud):
             for j in read_jsonl(jud):
                 out.append({**{k: v for k, v in j.items() if not k.startswith("mf.")},
-                            "mf.item.id": j.get("item") or j.get("mf.item.id"), **own})
+                            "mf.item.id": j.get("item") or j.get("mf.item.id"), **own, "mf.eval.at": stamp(jud)})
         if not (os.path.exists(res) or os.path.exists(jud)):
             missing.append(m["mf.case.id"])
     return out, missing
