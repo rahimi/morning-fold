@@ -293,7 +293,8 @@ class Gate(unittest.TestCase):
         eng, good = self.engine_copy(self.WEEKDAYS)
         r = self.gate(eng, "--old", good)
         self.assertEqual(r["gate"], "fail", r)
-        self.assertEqual((r["failed"], r["held_back"], r["ask_reader"]), (["seeded.det"], ["v9.1.0"], False))
+        self.assertEqual((r["failed"], r["held_back"], r["ask_reader"], r["qid"]),
+                         (["seeded.det"], ["v9.1.0"], False, "gate-anyway-v9-1-0"))
         self.assertLess(r["scorers"]["seeded.det"]["new"], r["scorers"]["seeded.det"]["old"])
         self.assertEqual(self.held(), ["v9.1.0"])
         sys.path.insert(0, os.path.join(ENGINE, "tools"))
@@ -302,9 +303,18 @@ class Gate(unittest.TestCase):
         old_home, paths.HOME = paths.HOME, self.home
         self.addCleanup(setattr, paths, "HOME", old_home)
         self.assertEqual(instance.held_back(), {"v9.1.0"})          # update takes a newer release, never this one
-        eng2, good2 = self.engine_copy(self.WEEKDAYS, tag="v9.2.0")
+        eng2, good2 = self.engine_copy(self.WEEKDAYS, tag="v9.2.0-rc7")
         r = self.gate(eng2, "--old", good2)
-        self.assertEqual((r["held_back"], r["ask_reader"]), (["v9.1.0", "v9.2.0"], True))
+        self.assertEqual((r["held_back"], r["ask_reader"], r["qid"]), (["v9.1.0", "v9.2.0-rc7"], True, "gate-anyway-v9-2-0-rc7"))
+        self.assertRegex(r["qid"], r"^[a-z0-9-]+$")          # the questions ledger's qid rule
+        with open(os.path.join(self.home, "data", "gate.json"), "w") as f:     # the reader said Yes
+            json.dump({"accepted": "v9.2.0-rc7"}, f)
+        r = self.gate(eng2, "--old", good2)
+        self.assertEqual((r["gate"], "accepted" in r["reason"]), ("skipped", True), r)
+        self.assertEqual(instance.held_back(), set())
+        with open(os.path.join(self.home, "data", "gate.json"), "w") as f:
+            json.dump({"failed": [{"tag": "v9.1.0"}, {"tag": "v9.2.0-rc7"}], "accepted": "v9.2.0-rc7"}, f)
+        self.assertEqual(instance.held_back(), {"v9.1.0"})
         eng3, good3 = self.engine_copy(tag="v9.3.0")
         self.assertEqual(self.gate(eng3, "--old", good3)["gate"], "pass")
         self.assertIsNone(self.held())                              # a release that passes ends the hold

@@ -282,8 +282,9 @@ def week(date):
                 feature = "tool:mcp" if a["feature"].startswith("tool:mcp__") else a["feature"]    # a connector's name stays home
                 role = a["role"] if a["role"] in ROLES else "other"
                 note = {"title": "Drift in the %s's %s (%s) starting with engine %s" % (role, feature, a["direction"], new),
-                        "body": "CUSUM (k=1, h=6) on %s runs; baseline of %d runs on engine %s; also changed: %s." % (
-                            a["kind"], BASELINE, old, ", ".join(k for k in a["attributed"] if k != "engine") or "nothing")}
+                        "body": "CUSUM (k=1, h=6) on %s runs against a baseline of %d runs (%s to %s); the engine changed from "
+                                "%s to %s; also changed: %s." % (a["kind"], BASELINE, a["baseline"]["from"], a["baseline"]["to"], old,
+                                                                 new, ", ".join(k for k in a["attributed"] if k != "engine") or "nothing")}
                 relay += [note] if note["title"] not in {r["title"] for r in relay} else []
         dr = {k: dr[k] for k in ("charts", "alarms", "changes", "warming")}
     else:

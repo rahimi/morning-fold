@@ -2,6 +2,8 @@
 import json
 import os
 import re
+import subprocess
+import sys
 import unittest
 
 from common import ENGINE, run, tmp_home
@@ -122,6 +124,30 @@ class Check(unittest.TestCase):
 
 
 class Update(unittest.TestCase):
+    def test_a_release_the_quality_gate_failed_is_held_back_until_the_reader_accepts_it(self):
+        import shutil
+        home = tmp_home(self)
+        eng = os.path.join(os.path.dirname(home), "engine")
+        shutil.copytree(ENGINE, eng, ignore=shutil.ignore_patterns(".git", "__pycache__", "*.onnx*"))
+        g = lambda *a: subprocess.run(["git", "-C", eng, "-c", "user.name=t", "-c", "user.email=t@example.com", *a],
+                                      capture_output=True, text=True, check=True).stdout.strip()
+        g("init", "-q"), g("add", "-A")
+        for tag in ("v9.1.0", "v9.2.0", "v9.3.0"):
+            g("commit", "-q", "--allow-empty", "-m", tag), g("tag", tag)
+        g("remote", "add", "origin", eng), g("checkout", "-q", "--detach", "v9.1.0")
+
+        def target(gate=None):
+            p = os.path.join(home, "data", "gate.json")
+            if gate is not None:
+                with open(p, "w") as f:
+                    json.dump(gate, f)
+            r = subprocess.run([sys.executable, os.path.join(eng, "tools", "instance.py"), "update", "--check"], cwd=home,
+                               env={**os.environ, "MORNING_FOLD_HOME": home}, capture_output=True, text=True)
+            return json.loads(r.stdout)["target"]
+        self.assertEqual(target(), "v9.3.0")
+        self.assertEqual(target({"failed": [{"tag": "v9.3.0", "at": "2031-01-01"}]}), "v9.2.0")
+        self.assertEqual(target({"failed": [{"tag": "v9.3.0"}], "accepted": "v9.3.0"}), "v9.3.0")
+
     def test_none_is_no_instance_change(self):
         import sys
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))

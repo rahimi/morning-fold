@@ -74,7 +74,8 @@ gate: the quality gate after an engine update (RUN.md, dreaming run step 10): th
 desk-check cases (with 4 seeded errors) scored by the engine checked out now and twice by --old (default: the engine
 commit the instance's HEAD pins). "fail" when the seeded errors caught (seeded.det) on the same
 units get worse by more than the old engine's A/A difference (0 for fixed scorers): data/gate.json holds the release
-back until a newer one, and from the second failed release in a row `ask_reader` is true. Quotes, numbers and dates are
+back until a newer one, and from the second failed release in a row `ask_reader` is true (with the Question's `qid`).
+{"accepted": "<tag>"} in data/gate.json (the reader said Yes) skips the gate for that release. Quotes, numbers and dates are
 reported but never gate, since a stricter check lowers them on an unchanged input. "skipped" when a replay or a scorer
 can't run, or the new engine gives no seeded.det: the update is kept, as before. It measures the engine's fixed checks
 on frozen inputs, not the models, with little power (two days, about eight planted errors).
@@ -666,7 +667,7 @@ def size(base=0.9, drop=0.05, corr=0.5, per_day=20, icc=0.05, two_sided=False, a
 
 GATE = ("seeded.det",)              # planted ground truth: fewer of them caught on the same input is a regression
 SHOWN = ("quotes", "numbers", "dates")      # a stricter check can lower these on an unchanged input: reported, never gating
-GATE_FILE = ("data", "gate.json")   # {"failed": [{"tag", "at"}]}: releases that failed, held back until a newer one
+GATE_FILE = ("data", "gate.json")   # {"failed": [{"tag", "at"}]}: releases held back until a newer one; {"accepted": tag}
 
 
 def gate(old=None, n=2):
@@ -689,6 +690,14 @@ def _gate(old, n):
     import replay
     git = lambda *a: subprocess.run(["git", *a], capture_output=True)
     skip = lambda why: {"ok": True, "gate": "skipped", "reason": why}
+    gf = os.path.join(paths.HOME, *GATE_FILE)
+    try:
+        record = json.load(open(gf, encoding="utf-8")) if os.path.exists(gf) else {}
+    except ValueError:
+        record = {}
+    new = replay.version(paths.ENGINE) or "this checkout"
+    if record.get("accepted") == new:
+        return skip("the reader accepted %s without the gate" % new)
     if not old:
         pin = git("-C", paths.HOME, "ls-tree", "HEAD", "engine").stdout.decode().split()
         old = pin[2] if len(pin) > 2 and pin[1] == "commit" else None
@@ -745,9 +754,7 @@ def _gate(old, n):
             return {**skip("the new engine gives no %s units to compare (dropped or renamed?)" % "/".join(GATE)),
                     "scorers": scorers}
         failed = [s for s in GATE if scorers[s]["worse"]]
-        new = replay.version(paths.ENGINE) or "this checkout"
-        gf = os.path.join(paths.HOME, *GATE_FILE)
-        held = (json.load(open(gf, encoding="utf-8")) if os.path.exists(gf) else {}).get("failed") or []
+        held = record.get("failed") or []
         if failed:
             held = [h for h in held if h.get("tag") != new] + [{"tag": new, "at": now()[:10]}]
             os.makedirs(os.path.dirname(gf), exist_ok=True)
@@ -756,7 +763,8 @@ def _gate(old, n):
             os.remove(gf)
         return {"ok": True, "gate": "fail" if failed else "pass", "failed": failed, "old": old, "new": new,
                 "days": list(days), "unusable": unusable, "scorers": scorers,
-                **({"held_back": [h["tag"] for h in held], "ask_reader": len(held) >= 2} if failed else {})}
+                **({"held_back": [h["tag"] for h in held], "ask_reader": len(held) >= 2,
+                    "qid": "gate-anyway-" + re.sub(r"[^a-z0-9]+", "-", new.lower()).strip("-")} if failed else {})}
     except replay.Refused as e:
         return skip(str(e))
     finally:

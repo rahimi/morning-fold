@@ -219,7 +219,9 @@ class Week(unittest.TestCase):
         self.assertIn("no transcript", note)
         self.assertNotIn("pat", note)                     # the reason's path never leaves
         for d in range(8):         # a week-ahead run costing far more is no jump: issue runs against issue runs
-            self.put(drift.day(self.DATE, -d - 8), {"kind": "week-ahead", "manifest": manifest(14.0)}, "week-ahead")
+            m = manifest(8.0)
+            m["tokens"] = {"output": 10 ** 7}
+            self.put(drift.day(self.DATE, -d - 8), {"kind": "week-ahead", "manifest": m}, "week-ahead")
         self.assertGreaterEqual(self.week()["evaluation"]["cost"]["jump"]["ratio"], drift.JUMP)
 
     def test_drift_with_an_engine_release_goes_to_the_relay_and_only_with_full_telemetry(self):
@@ -232,7 +234,7 @@ class Week(unittest.TestCase):
             f.write(text.replace("\n---\n", "\nrun_telemetry: full\n---\n", 1))
         e = self.week()["evaluation"]
         self.assertEqual([r["title"] for r in e["relay"]], ["Drift in the editor's tokens_out (up) starting with engine v9.2.0"])
-        self.assertIn("engine v9.1.0", e["relay"][0]["body"])
+        self.assertIn("baseline of 20 runs (2031-01-31 to 2031-02-19); the engine changed from v9.1.0 to v9.2.0", e["relay"][0]["body"])
         for d in range(30):        # a role outside RUN.md's is never named outside
             p = os.path.join(self.home, "runs", drift.day(self.DATE, -d) + "-issue.json")
             log = json.load(open(p))

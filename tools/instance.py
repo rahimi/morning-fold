@@ -558,10 +558,12 @@ def self_test(prev, res):
 
 
 def held_back():
-    """Releases the quality gate failed (data/gate.json, evals.py gate): not taken again; a newer release is."""
+    """Releases the quality gate failed (data/gate.json, evals.py gate): not taken again; a newer release is. One the
+    reader accepted anyway ({"accepted": tag}) is not held."""
     try:
-        return {h["tag"] for h in json.load(open(os.path.join(paths.HOME, "data", "gate.json"), encoding="utf-8"))["failed"]}
-    except (OSError, ValueError, KeyError, TypeError):
+        g = json.load(open(os.path.join(paths.HOME, "data", "gate.json"), encoding="utf-8"))
+        return {h["tag"] for h in g.get("failed") or []} - {g.get("accepted")}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return set()
 
 
