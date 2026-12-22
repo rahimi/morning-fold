@@ -20,8 +20,9 @@ if [ "${FOLD_PRELOAD_WHISPER:-0}" = "1" ]; then
 fi
 
 # The voice models of the audio edition, into the cache speak.py reads, each checked by its sha256 (the pins of
-# model/TTS.json; tests/test_session_start.py keeps the two in step). Only the languages in FOLD_VOICES (default
-# en). Optional: without it, or for another language, the session hook fetches the model in the background.
+# model/TTS.json for each language's default voice; tests/test_session_start.py keeps the two in step). Only the
+# languages in FOLD_VOICES (default en). Optional: without it, for another language or another voice, the session
+# hook fetches the model in the background.
 voices="${FOLD_VOICES:-en}"
 cache="${MORNING_FOLD_TTS_CACHE:-$HOME/.cache/morning-fold/tts}"
 pinned() { [ -f "$1" ] && [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$2" ]; }
@@ -34,7 +35,8 @@ while read -r lang name sha url; do
 done <<'MODELS'
 en kokoro-v1.0.int8.onnx 6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx
 en voices-v1.0.bin bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin
-de kokoro-martin.onnx c302f1d8bc7adf40a842cb550e18c39a5026bdb1afdd29dbb700b501cb49276b https://huggingface.co/Godelaune/Kokoro-82M-ONNX-German-Martin/resolve/a1cba7fbf0e72fbae38f0a3a48ce0dc8e6077804/kokoro-martin.onnx
-de voices-martin.npz 5b9c8553398d7abf67498ce500c186cefaa7b68fed3e3d415da5380670105acd https://huggingface.co/Godelaune/Kokoro-82M-ONNX-German-Martin/resolve/a1cba7fbf0e72fbae38f0a3a48ce0dc8e6077804/voices-martin.npz
+de pocket-german.safetensors 9fe42605604832349e3f495177bde56b77ae8fee73b2ed4b63236092ccde7621 https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/a7056f505a4a8ca72d8b5fb1440071d6f1a35739/languages/german/model.safetensors
+de pocket-german-tokenizer.json 2d77849811e3d1b6ae80e5b11b203f57e1847901104d8a0573b34f46f8dddb53 https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/a7056f505a4a8ca72d8b5fb1440071d6f1a35739/languages/german/tokenizer.json
+de juergen.safetensors 65104a25b2aa797c50b2cee555cb75deb6abba10169168b95857227a054126d1 https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/a7056f505a4a8ca72d8b5fb1440071d6f1a35739/languages/german/embeddings/juergen.safetensors
 MODELS
 echo "morning-fold environment ready"

@@ -47,7 +47,8 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paths  # noqa: E402
 
-EXTRA = ("kokoro_onnx", "phonemizer", "espeakng_loader", "av")      # the audio extra's modules
+EXTRA = {"kokoro": ("kokoro_onnx", "phonemizer", "espeakng_loader", "av"),   # the audio extra's modules per backend
+         "pocket": ("torch", "pocket_tts")}
 SPEC = json.load(open(os.path.join(paths.ENGINE, "model", "TTS.json"), encoding="utf-8"))
 CACHE = os.path.abspath(os.path.expanduser(os.environ.get("MORNING_FOLD_TTS_CACHE") or "~/.cache/morning-fold/tts"))
 WPM = {"en": 150, "de": 130}
@@ -91,9 +92,25 @@ def kokoro_vocab():
         return None
 
 
-def missing_extra():
-    """The audio extra's modules that are not installed (looked up, not imported)."""
-    return [m for m in EXTRA if importlib.util.find_spec(m) is None]
+def voice_model(lang, voice=None):
+    """(name, spec) of the model that speaks `voice` (default: the language's): the one that lists it, else the
+    language's kokoro model, whose voice file holds more voices than TTS.json offers."""
+    models = SPEC["languages"][lang]["models"]
+    voice = voice or SPEC["languages"][lang]["voice"]
+    return next(((n, m) for n, m in models.items() if voice in m["voices"]),
+                next((n, m) for n, m in models.items() if m["backend"] == "kokoro"))
+
+
+def backends(lang):
+    """The backends a language's models need; kokoro always (the English voices, and check's phoneme vocab)."""
+    return {"kokoro"} | {m["backend"] for m in SPEC["languages"].get(lang, {}).get("models", {}).values()}
+
+
+def missing_extra(lang=None):
+    """The audio extra's modules that are not installed (looked up, not imported), for the language's backends
+    (default: reader.md's language)."""
+    need = backends(base_lang(lang or paths.cfg("language")))
+    return [m for b in EXTRA if b in need for m in EXTRA[b] if importlib.util.find_spec(m) is None]
 
 
 def extra_requirements():
@@ -115,7 +132,7 @@ def install():
     if subprocess.run(pip + plain).returncode == 0:
         subprocess.run(pip + ["--no-deps", "--ignore-requires-python"] + no_deps)
     probe = "import importlib.util as u, sys; print(' '.join(m for m in sys.argv[1:] if u.find_spec(m) is None))"
-    return subprocess.run([sys.executable, "-c", probe, *EXTRA], capture_output=True, text=True).stdout.split()
+    return subprocess.run([sys.executable, "-c", probe, *EXTRA["kokoro"]], capture_output=True, text=True).stdout.split()
 
 
 # ---------------------------------------------------------------- the script (pure functions, no model)
@@ -277,15 +294,15 @@ def sha256(p):
     return h.hexdigest()
 
 
-def model_files(lang, download=False):
-    """{name: local path} for a language's pinned files, each verified; download=True fetches what is missing or
-    wrong (a download that fails its checksum is deleted and stops the tool)."""
-    spec = SPEC["languages"].get(lang)
-    if not spec:
+def model_files(lang, voice=None, download=False):
+    """{name: local path} for the pinned files of the model that speaks the voice (default: the language's), each
+    verified; download=True fetches what is missing or wrong (a download that fails its checksum is deleted and stops
+    the tool)."""
+    if lang not in SPEC["languages"]:
         raise SystemExit(f"no voice model for language {lang!r} in model/TTS.json")
     d = os.path.join(CACHE, lang)
     res = {}
-    for name, f in spec["files"].items():
+    for name, f in voice_model(lang, voice)[1]["files"].items():
         p = os.path.join(d, name)
         if not (os.path.exists(p) and os.path.getsize(p) == f["size"] and sha256(p) == f["sha256"]):
             if not download:
@@ -308,7 +325,7 @@ def model_files(lang, download=False):
     return res
 
 
-# ---------------------------------------------------------------- the backend (tts_engine: kokoro)
+# ---------------------------------------------------------------- the backends (model/TTS.json names each model's)
 def espeak_path():
     """espeak-ng ignores a data path longer than its buffer (about 160 characters) and falls back to a path baked in
     at build time; ESPEAK_DATA_PATH, relative where that is shorter, is what it then reads."""
@@ -343,29 +360,68 @@ def g2p(text, lang):
     return phonemizer.phonemize(text, lang, preserve_punctuation=True, with_stress=True)
 
 
-def synthesize(pars, lang, voice, threads, deadline=None):
-    """The whole backend contract: paragraphs of sentences (text with hints) -> (float32 samples, sample rate).
-    A better model is a new function behind tts_engine plus its model/TTS.json entry."""
-    if paths.cfg("tts_engine") != "kokoro":
-        raise SystemExit(f"unknown tts_engine {paths.cfg('tts_engine')!r} (this engine has: kokoro)")
-    files = model_files(lang, download=True)
+def kokoro(name, files, lang, voice, threads):
+    """Kokoro (ONNX): a sentence with hints -> phonemes through espeak -> (samples, rate), None when nothing to say."""
     espeak_path()
-    import numpy as np
     import onnxruntime as rt
     from kokoro_onnx import Kokoro
     so = rt.SessionOptions()
     so.intra_op_num_threads, so.inter_op_num_threads = threads, 1
-    onnx = next(p for n, p in files.items() if n.endswith(".onnx"))
-    k = Kokoro.from_session(rt.InferenceSession(onnx, so, providers=["CPUExecutionProvider"]),
-                            next(p for n, p in files.items() if not n.endswith(".onnx")))
+    k = Kokoro.from_session(rt.InferenceSession(files[name], so, providers=["CPUExecutionProvider"]),
+                            next(p for n, p in files.items() if n != name))
     if voice not in k.get_voices():
         raise SystemExit(f"voice {voice!r} is not in the {lang} model (it has {', '.join(k.get_voices()[:12])} ...)")
+    def say(s):
+        ph = phonemes(s, lang, k.tokenizer.vocab, g2p)
+        return k.create(ph, voice=voice, is_phonemes=True) if any(c.isalpha() for c in ph) else None
+    return say
+
+
+def pocket_text(sentence, lang):
+    """What Pocket TTS reads: plain text, every hint replaced by its words (it takes no phonemes)."""
+    return spoken(sentence)
+
+
+def pocket(name, files, lang, voice, threads):
+    """Pocket TTS (torch), loaded from the pinned files only: the package's own config for the language with its
+    hf:// paths replaced by the local ones, and the hub kept offline, so nothing is fetched while speaking."""
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    import tempfile
+    from pathlib import Path
+    import torch
+    from pocket_tts import TTSModel
+    from pocket_tts.utils.config import CONFIGS_DIR, load_config
+    spec = voice_model(lang, voice)[1]
+    cfg = load_config(CONFIGS_DIR / f"{spec['config']}.yaml").model_dump()
+    cfg.update(weights_path=files[name], weights_path_without_voice_cloning=None)
+    cfg["flow_lm"]["lookup_table"]["tokenizer_path"] = next(p for n, p in files.items() if n.endswith(".json"))
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
+        json.dump(cfg, f)                  # JSON is YAML
+    try:
+        m = TTSModel.load_model(config=f.name)
+    finally:
+        os.remove(f.name)
+    torch.set_num_threads(threads)         # pocket_tts sets 1 on import
+    state = m.get_state_for_audio_prompt(Path(files[f"{voice}.safetensors"]))
+    def say(s):
+        t = pocket_text(s, lang)
+        return (m.generate_audio(state, t).numpy().reshape(-1), m.sample_rate) if any(c.isalpha() for c in t) else None
+    return say
+
+
+def synthesize(pars, lang, voice, threads, deadline=None):
+    """The whole backend contract: paragraphs of sentences (text with hints) -> (float32 samples, sample rate). The
+    voice's model in model/TTS.json names its backend; a new one is a function like kokoro() plus its entry there."""
+    name, spec = voice_model(lang, voice)
+    files = model_files(lang, voice, download=True)
+    import numpy as np
+    say = {"kokoro": kokoro, "pocket": pocket}[spec["backend"]](name, files, lang, voice, threads)
     out, sr = [], 24000
     for par in pars:
         for i, s in enumerate(par):
-            ph = phonemes(s, lang, k.tokenizer.vocab, g2p)
-            if any(c.isalpha() for c in ph):
-                a, sr = k.create(ph, voice=voice, is_phonemes=True)
+            got = say(s)
+            if got:
+                a, sr = got
                 out += [a.astype(np.float32), np.zeros(int(sr * (SECTION_PAUSE if i == len(par) - 1 else SENTENCE_PAUSE)), np.float32)]
             if deadline and time.time() > deadline:
                 raise SystemExit(f"synthesis passed audio_timeout_minutes ({paths.cfg('audio_timeout_minutes')}); no audio")
@@ -398,13 +454,14 @@ def speak(md, lang, voice, threads, out, deadline=None, max_minutes=None):
     if res["problems"]:
         print(json.dumps({**res, "ok": False}, ensure_ascii=False, indent=1))
         sys.exit(1)
-    pars = [sentences(p, lang) for p in prepared(md, table)[0]]
+    kokoro_voice = voice_model(lang, voice)[1]["backend"] == "kokoro"      # the list's hints are phonemes: Kokoro only
+    pars = [sentences(p, lang) for p in prepared(md, table if kokoro_voice else {})[0]]
     samples, sr = synthesize(pars, lang, voice, threads, deadline)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     mux(samples, sr, out)
     return {"seconds": round(len(samples) / sr, 1), "words": res["words"], "sentences": sum(map(len, pars)),
-            "hints_applied": res["hints_applied"], "pronunciations_applied": res["pronunciations_applied"],
-            "model": next(n for n in SPEC["languages"][lang]["files"] if n.endswith(".onnx")), "voice": voice,
+            "hints_applied": res["hints_applied"], "pronunciations_applied": res["pronunciations_applied"] if kokoro_voice else 0,
+            "model": voice_model(lang, voice)[0], "voice": voice,
             "took_s": round(time.time() - t0, 1), "out": out}
 
 
@@ -452,25 +509,26 @@ def main(args):
                     paths.load_json(os.path.join("data", "pronunciation.json"), {}))
         print(json.dumps({**res, "ok": not res["problems"]}, ensure_ascii=False, indent=1))
         sys.exit(1 if res["problems"] else 0)
-    if (cmd != "models" or opt("--download")) and missing_extra():
-        print(f"audio extra not installed (missing {', '.join(missing_extra())}): "
+    if (cmd != "models" or opt("--download")) and missing_extra(opt("--download") or lang):
+        print(f"audio extra not installed (missing {', '.join(missing_extra(opt('--download') or lang))}): "
               "python3 engine/tools/speak.py install", file=sys.stderr)
         sys.exit(3)
     if cmd == "models":
         if opt("--download"):
-            model_files(opt("--download"), download=True)
-        res = {}
+            model_files(opt("--download"), opt("--voice") or paths.cfg("audio_voice") or None, download=True)
+        res, lic = {}, {}
         for lg, spec in SPEC["languages"].items():
             res[lg] = {n: ("ok" if os.path.exists(p) and sha256(p) == f["sha256"] else
                            "checksum mismatch" if os.path.exists(p) else "missing")
-                       for n, f in spec["files"].items() for p in [os.path.join(CACHE, lg, n)]}
-        print(json.dumps({"cache": CACHE, "files": res, "license": {lg: s["license"] for lg, s in SPEC["languages"].items()}}, indent=1))
+                       for m in spec["models"].values() for n, f in m["files"].items() for p in [os.path.join(CACHE, lg, n)]}
+            lic.update({n: m["license"] for n, m in spec["models"].items()})
+        print(json.dumps({"cache": CACHE, "files": res, "license": lic}, indent=1))
         return
     if not opt("--out") or cmd == "synth" and len(args) < 2:
         sys.exit(__doc__)
     if cmd == "sample":
         made = [speak(SAMPLE[lang], lang, v, threads, os.path.join(opt("--out"), f"{lang}-{v}.mp4"))
-                for v in ([opt("--voice")] if opt("--voice") else SPEC["languages"][lang]["voices"])]
+                for v in ([opt("--voice")] if opt("--voice") else [v for m in SPEC["languages"][lang]["models"].values() for v in m["voices"]])]
         print(json.dumps(made, ensure_ascii=False, indent=1))
         return
     made = speak(open(args[1], encoding="utf-8").read(), lang, voice, threads, opt("--out"),

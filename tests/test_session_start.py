@@ -180,11 +180,11 @@ class Install(unittest.TestCase):
 
 class SetupScript(unittest.TestCase):
     def test_voice_models_match_the_pins(self):
-        """env_setup.sh downloads exactly the files model/TTS.json pins, with their sha256."""
+        """env_setup.sh downloads exactly the files model/TTS.json pins for each language's default voice, with their sha256."""
         text = open(os.path.join(ENGINE, "tools", "env_setup.sh"), encoding="utf-8").read()
         listed = {tuple(ln.split()) for ln in text.split("<<'MODELS'\n")[1].split("\nMODELS")[0].splitlines()}
-        pins = json.load(open(os.path.join(ENGINE, "model", "TTS.json"), encoding="utf-8"))["languages"]
-        self.assertEqual(listed, {(lang, name, f["sha256"], f["from"]) for lang, l in pins.items() for name, f in l["files"].items()})
+        self.assertEqual(listed, {(lang, name, f["sha256"], f["from"]) for lang in speak.SPEC["languages"]
+                                  for name, f in speak.voice_model(lang)[1]["files"].items()})
 
 
 if __name__ == "__main__":

@@ -24,6 +24,7 @@ ALLOWED = {
     "itunes.apple.com": "fetch.py podcast-find looks up a show's feed in Apple's public directory",
     "morning-fold-relay.morning-fold.workers.dev": "the project's own feedback relay",
     "www.contributor-covenant.org": "attribution the code of conduct's licence requires",
+    "creativecommons.org": "the licence link the German voice model's CC BY credit carries (model/TTS.json, AUDIO.md)",
 }
 # Reserved for documentation and examples (RFC 2606 / 6761), or placeholders.
 RESERVED = re.compile(r"(^|\.)(example\.(com|org|net)|invalid|test|localhost)$|^(host|claude|x)$")

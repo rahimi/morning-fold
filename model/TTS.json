@@ -1,35 +1,61 @@
 {
- "engine": "kokoro: kokoro-onnx 0.6.1 (requirements-audio.txt), phonemes from espeak-ng via phonemizer",
- "verified": "2026-11-29",
- "verified_with": "Hugging Face API /api/models/<repo>/tree/<revision> (LFS oid = sha256); the GitHub release model-files-v1.0 publishes no digests, so its two files were hashed locally",
- "fetch": "python3 tools/speak.py models --download <lang> (verifies every sha256; a mismatch deletes the file and fails); cache: $MORNING_FOLD_TTS_CACHE, default ~/.cache/morning-fold/tts/",
+ "engine": "two backends, named per model: kokoro (kokoro-onnx 0.6.1, ONNX; phonemes from espeak-ng via phonemizer) and pocket (pocket-tts 4.0.1, torch; plain text in). requirements-audio.txt pins both",
+ "verified": "2026-12-22",
+ "verified_with": "Hugging Face API /api/models/<repo>/tree/<revision> (LFS oid = sha256); the GitHub release model-files-v1.0 publishes no digests, so its two files were hashed locally; pocket: the tokenizer is not an LFS file (its oid is a git blob sha1), so it was hashed locally and its git blob sha1 checked against the API",
+ "fetch": "python3 tools/speak.py models --download <lang> [--voice V] fetches the model of the paper's voice (verifies every sha256; a mismatch deletes the file and fails); cache: $MORNING_FOLD_TTS_CACHE, default ~/.cache/morning-fold/tts/<lang>/",
+ "layout": "languages.<lang>.voice is the default voice; models are keyed by their weights file; a voice is spoken by the model that lists it (else the language's kokoro model, whose voice file holds more voices than it lists). A pocket model's files: the weights, one tokenizer .json and <voice>.safetensors per voice",
  "languages": {
   "en": {
-   "model": "Kokoro-82M v1.0, int8-quantized ONNX (the kokoro-onnx release assets)",
-   "source": "https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0",
-   "revision": "model-files-v1.0",
-   "base_model": "https://huggingface.co/hexgrad/Kokoro-82M",
-   "license": "Apache-2.0 (hexgrad/Kokoro-82M model card)",
-   "espeak": "en-us",
    "voice": "af_heart",
-   "voices": ["af_heart", "af_bella", "am_michael"],
-   "files": {
-    "kokoro-v1.0.int8.onnx": {"from": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx", "size": 92361271, "sha256": "6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb"},
-    "voices-v1.0.bin": {"from": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin", "size": 28214398, "sha256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"}
+   "models": {
+    "kokoro-v1.0.int8.onnx": {
+     "backend": "kokoro",
+     "model": "Kokoro-82M v1.0, int8-quantized ONNX (the kokoro-onnx release assets)",
+     "source": "https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0",
+     "revision": "model-files-v1.0",
+     "base_model": "https://huggingface.co/hexgrad/Kokoro-82M",
+     "license": "Apache-2.0 (hexgrad/Kokoro-82M model card)",
+     "espeak": "en-us",
+     "voices": ["af_heart", "af_bella", "am_michael"],
+     "files": {
+      "kokoro-v1.0.int8.onnx": {"from": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx", "size": 92361271, "sha256": "6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb"},
+      "voices-v1.0.bin": {"from": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin", "size": 28214398, "sha256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"}
+     }
+    }
    }
   },
   "de": {
-   "model": "Kokoro-82M German fine-tune, single speaker Martin (StyleTTS2), ONNX",
-   "source": "https://huggingface.co/Godelaune/Kokoro-82M-ONNX-German-Martin",
-   "revision": "a1cba7fbf0e72fbae38f0a3a48ce0dc8e6077804",
-   "base_model": "https://huggingface.co/kikiri-tts/kikiri-german-martin",
-   "license": "Apache-2.0 (model card)",
-   "espeak": "de",
-   "voice": "martin",
-   "voices": ["martin"],
-   "files": {
-    "kokoro-martin.onnx": {"from": "https://huggingface.co/Godelaune/Kokoro-82M-ONNX-German-Martin/resolve/a1cba7fbf0e72fbae38f0a3a48ce0dc8e6077804/kokoro-martin.onnx", "size": 325512630, "sha256": "c302f1d8bc7adf40a842cb550e18c39a5026bdb1afdd29dbb700b501cb49276b"},
-    "voices-martin.npz": {"from": "https://huggingface.co/Godelaune/Kokoro-82M-ONNX-German-Martin/resolve/a1cba7fbf0e72fbae38f0a3a48ce0dc8e6077804/voices-martin.npz", "size": 522506, "sha256": "5b9c8553398d7abf67498ce500c186cefaa7b68fed3e3d415da5380670105acd"}
+   "voice": "juergen",
+   "models": {
+    "pocket-german.safetensors": {
+     "backend": "pocket",
+     "model": "Kyutai Pocket TTS, German (100M parameters), the release without voice cloning, with Kyutai's predefined voice juergen",
+     "source": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning",
+     "revision": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+     "config": "german",
+     "license": "CC-BY-4.0 (kyutai/pocket-tts-without-voice-cloning model card)",
+     "credit": "Pocket TTS by Kyutai (https://huggingface.co/kyutai/pocket-tts-without-voice-cloning), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by-4.0/); used unmodified",
+     "voices": ["juergen"],
+     "files": {
+      "pocket-german.safetensors": {"from": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/a7056f505a4a8ca72d8b5fb1440071d6f1a35739/languages/german/model.safetensors", "size": 219029196, "sha256": "9fe42605604832349e3f495177bde56b77ae8fee73b2ed4b63236092ccde7621"},
+      "pocket-german-tokenizer.json": {"from": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/a7056f505a4a8ca72d8b5fb1440071d6f1a35739/languages/german/tokenizer.json", "size": 245966, "sha256": "2d77849811e3d1b6ae80e5b11b203f57e1847901104d8a0573b34f46f8dddb53"},
+      "juergen.safetensors": {"from": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/a7056f505a4a8ca72d8b5fb1440071d6f1a35739/languages/german/embeddings/juergen.safetensors", "size": 6096696, "sha256": "65104a25b2aa797c50b2cee555cb75deb6abba10169168b95857227a054126d1"}
+     }
+    },
+    "kokoro-martin.onnx": {
+     "backend": "kokoro",
+     "model": "Kokoro-82M German fine-tune, single speaker Martin (StyleTTS2), ONNX",
+     "source": "https://huggingface.co/Godelaune/Kokoro-82M-ONNX-German-Martin",
+     "revision": "a1cba7fbf0e72fbae38f0a3a48ce0dc8e6077804",
+     "base_model": "https://huggingface.co/kikiri-tts/kikiri-german-martin",
+     "license": "Apache-2.0 (model card)",
+     "espeak": "de",
+     "voices": ["martin"],
+     "files": {
+      "kokoro-martin.onnx": {"from": "https://huggingface.co/Godelaune/Kokoro-82M-ONNX-German-Martin/resolve/a1cba7fbf0e72fbae38f0a3a48ce0dc8e6077804/kokoro-martin.onnx", "size": 325512630, "sha256": "c302f1d8bc7adf40a842cb550e18c39a5026bdb1afdd29dbb700b501cb49276b"},
+      "voices-martin.npz": {"from": "https://huggingface.co/Godelaune/Kokoro-82M-ONNX-German-Martin/resolve/a1cba7fbf0e72fbae38f0a3a48ce0dc8e6077804/voices-martin.npz", "size": 522506, "sha256": "5b9c8553398d7abf67498ce500c186cefaa7b68fed3e3d415da5380670105acd"}
+     }
+    }
    }
   }
  }
