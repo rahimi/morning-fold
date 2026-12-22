@@ -432,12 +432,13 @@ def zahl(n, year=False):
 
 def zahlen(text):
     """The digits left in German text, as words: four digits as a year, 1.000-style thousands as one number, 2,5 as
-    zwei Komma fünf; a word glued to the digits ("3D") keeps a space from them."""
+    zwei Komma fünf; a word glued to the digits ("3D") keeps a space from them, a decade's -er stays on."""
     def word(m):
         d, dec = m.group(1).replace(".", ""), m.group(2)
         w = zahl(int(d), year=len(m.group(1)) == 4) + (" Komma " + " ".join(UNITS[int(c)] for c in dec) if dec else "")
         before, after = text[m.start() - 1:m.start()], text[m.end():m.end() + 1]
-        return (" " if before.isalpha() else "") + w + (" " if after.isalpha() else "")
+        glued = re.match(r"er[ns]?(?!\w)", text[m.end():])                  # die 1990er: neunzehnhundertneunziger
+        return (" " if before.isalpha() else "") + w + (" " if after.isalpha() and not glued else "")
     return re.sub(r"(\d{1,3}(?:\.\d{3})+(?![\d.]\d)|\d+)(?:,(\d+))?", word, text)
 
 

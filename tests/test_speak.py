@@ -209,6 +209,8 @@ class Numbers(unittest.TestCase):
         self.assertEqual(speak.zahlen("3D-Druck bei Nord 7 Re"), "drei D-Druck bei Nord sieben Re")
         self.assertEqual(speak.zahlen("1.500 Kunden, 2,5 Prozent, 12,05"), "tausendfünfhundert Kunden, zwei Komma fünf Prozent, zwölf Komma null fünf")
         self.assertEqual(speak.zahlen("Ohne Ziffern."), "Ohne Ziffern.")
+        self.assertEqual(speak.zahlen("die 1990er, den 1990ern, des 2000ers, 3Der"),
+                         "die neunzehnhundertneunziger, den neunzehnhundertneunzigern, des zweitausenders, drei Der")
 
 
 @unittest.skipUnless(MODELS, "FOLD_TEST_MODELS=1 runs the voice models")
