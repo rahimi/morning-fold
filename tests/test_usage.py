@@ -128,6 +128,28 @@ class Usage(unittest.TestCase):
         self.assertEqual(gzip.decompress(open(p, "rb").read()), b"fictional items.json\n")
         self.assertEqual(open(p, "rb").read()[4:8], bytes(4))      # no time stamp in the gzip header: no churn in git
 
+    def test_the_rival_read_is_logged_as_hashes_of_my_read_before_and_after(self):
+        work, during = os.path.join(self.d, "work"), 1893993000      # 2030-01-07 05:10 UTC, while the fixture ran
+        os.makedirs(work)
+        before = os.path.join(work, "my_read_before.txt")
+        issue = os.path.join(self.home, "issues", "2030-01-07.json")
+        log = self.log()
+        rival = lambda: (self.usage("--transcript", FIXTURE, "--into", log), json.load(open(log))["manifest"]["rival"])[1]
+        self.assertEqual(rival(), {"before_sha256": None, "after_sha256": None, "changed": None})     # unknown, not "no"
+        json.dump({"stories": [{"my_read": "Watch  Pellwick's\nrenewal."}]}, open(issue, "w"))
+        open(before, "w").write("Watch Pellwick's renewal.\n")
+        os.utime(before, (during, during))
+        r = rival()
+        self.assertEqual((r["changed"], r["before_sha256"] == r["after_sha256"], len(r["after_sha256"])), (False, True, 64))
+        json.dump({"stories": [{"my_read": "Pellwick's renewal may slip; watch the March filing."}]}, open(issue, "w"))
+        self.assertTrue(rival()["changed"])
+        self.assertIn("runs/2030-01-07-issue-inputs/my_read_before.txt.gz", json.load(open(log))["manifest"]["inputs"])
+        os.utime(before, (1e9, 1e9))      # yesterday's file: not this run's My read
+        self.assertIsNone(rival()["changed"])
+        log2 = self.log("2030-01-07-dreaming.json")
+        self.usage("--transcript", FIXTURE, "--into", log2)
+        self.assertNotIn("rival", json.load(open(log2))["manifest"])
+
     def test_an_agent_started_by_an_agent_nests_under_it(self):
         self.write(self.path, [call("m1", 1, 1)])
         sub = os.path.join(self.d, "session-1", "subagents")

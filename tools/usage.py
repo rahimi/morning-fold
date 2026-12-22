@@ -13,7 +13,9 @@ and per sub-agent the ids of the learned rules its prompt carried, found by thei
 its line), one span per agent: the editor's session is the root, each sub-agent a child of whoever started it.
 `otel-tui --from-json-file <file>` shows it. Sending it to an OTLP collector (protobuf) is not built.
 --into also keeps the run's replay inputs, written to the work dir during this run: items.json (fetch.py sources),
-brief.json (graph.py brief) and draft.md (the draft as the desk check got it), gzipped in runs/<date>-<kind>-inputs/.
+brief.json (graph.py brief), draft.md (the draft as the desk check got it) and my_read_before.txt (the lead's My read
+before the rival read), gzipped in runs/<date>-<kind>-inputs/. On an issue run it adds "rival": the hashes of that
+My read before the rival read and as published, and whether it changed.
 
 Tokens: `input` is Claude's input_tokens, which EXCLUDE cache reads and writes (OpenTelemetry's input_tokens include
 them): never add input tokens across harnesses. A count the transcript doesn't give is null, never 0. Prompts are kept
@@ -37,7 +39,7 @@ import paths
 
 SCHEMA = 1           # mf.schema: the version of this record
 TOKENS = ("input", "output", "cache_read", "cache_write", "reasoning")
-INPUTS = ("items.json", "brief.json", "draft.md")     # what a replay of the run needs, from the work dir
+INPUTS = ("items.json", "brief.json", "draft.md", "my_read_before.txt")     # what a replay of the run needs, from the work dir
 
 
 # ---- the Claude Code adapter: all knowledge of its transcript format is in these two functions ----
@@ -275,13 +277,39 @@ def write_trace(td, run):
     return os.path.relpath(p, paths.HOME)
 
 
+def soft(f, *args):
+    try:
+        return f(*args)
+    except Exception as e:      # this part of the record says why it is missing; the rest is kept
+        return {"ok": False, "reason": f"{type(e).__name__}: {e}"}
+
+
+def fresh(path, since):
+    """A work-dir file written during this run (an older one is yesterday's)."""
+    return os.path.isfile(path) and (since is None or os.path.getmtime(path) >= since)
+
+
+def rival(date, since):
+    """The lead story's My read before the rival read (.work/my_read_before.txt) and as published
+    (issues/<date>.json, the first story): hashes, and whether it changed (null when either is missing)."""
+    norm = lambda t: " ".join(t.split()) or None if isinstance(t, str) else None
+    b = os.path.join(paths.WORK, "my_read_before.txt")
+    before = norm(open(b, encoding="utf-8").read()) if fresh(b, since) else None
+    try:
+        after = norm(json.load(open(os.path.join(paths.HOME, "issues", date + ".json"), encoding="utf-8"))["stories"][0]["my_read"])
+    except (OSError, ValueError, LookupError, TypeError):
+        after = None
+    return {"before_sha256": sha(before), "after_sha256": sha(after),
+            "changed": before != after if before and after else None}
+
+
 def keep_inputs(run, since):
     """Gzips this run's replay inputs from the work dir into runs/<run>-inputs/ (a file older than the run is
     yesterday's and stays behind). Returns {file: bytes kept}."""
     kept, d = {}, os.path.join(paths.HOME, "runs", run + "-inputs")
     for name in INPUTS:
         src = os.path.join(paths.WORK, name)
-        if os.path.isfile(src) and (since is None or os.path.getmtime(src) >= since):
+        if fresh(src, since):
             os.makedirs(d, exist_ok=True)
             data = gzip.compress(open(src, "rb").read(), 9, mtime=0)
             open(os.path.join(d, name + ".gz"), "wb").write(data)
@@ -320,17 +348,14 @@ def main(args):
     if log:
         try:
             d = json.load(open(log, encoding="utf-8"))
+            start = s["agents"][0]["start"] if s and s.get("ok") else None
+            since = int(nanos(start)) / 1e9 if start else None
             if out["ok"] and run and paths.cfg("run_telemetry") == "full":
-                try:
-                    out["trace"] = write_trace(trace(s, out["engine"], run), run)
-                except Exception as e:
-                    out["trace"] = {"ok": False, "reason": f"{type(e).__name__}: {e}"}
+                out["trace"] = soft(lambda: write_trace(trace(s, out["engine"], run), run))
             if run:
-                try:
-                    start = s and s["ok"] and s["agents"][0]["start"]
-                    out["inputs"] = keep_inputs(run, float(nanos(start)) / 1e9 if start else None)
-                except Exception as e:
-                    out["inputs"] = {"ok": False, "reason": f"{type(e).__name__}: {e}"}
+                out["inputs"] = soft(keep_inputs, run, since)
+            if run and run.endswith("-issue"):
+                out["rival"] = soft(rival, run[:10], since)
             d["manifest"] = out
             open(log, "w", encoding="utf-8").write(json.dumps(d, indent=1, ensure_ascii=False) + "\n")
         except Exception as e:
