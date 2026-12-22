@@ -22,6 +22,7 @@ if ! python3 -c "import numpy, onnxruntime, tokenizers, requests, feedparser, tr
   fi
 fi
 
+# speak.py install adds Pocket TTS and torch (CPU only) only for a German paper; missing_extra() asks for them likewise.
 audio=off
 if [ "$(py 'import paths, speak; print(paths.cfg("audio") == "on" and speak.base_lang(paths.cfg("language")) in speak.SPEC["languages"])' || echo True)" = "True" ]; then
   audio=present

@@ -6,3 +6,10 @@
 kokoro-onnx==0.6.1
 phonemizer>=3.4
 espeakng-loader>=0.2.4
+# The German voice juergen (Pocket TTS, torch, CPU only): `speak.py install` adds these only for a paper whose
+# language is German, so an English paper never gets torch; the marker keeps them out of a plain `pip install -r`.
+# On Linux it installs torch from the PyTorch CPU index first (PyPI's Linux wheel is the CUDA build, gigabytes more);
+# on macOS PyPI's wheel is the CPU build. tokenizers<0.23: pocket-tts 4.0.1 fails with newer ones.
+torch==2.15.0; extra == "pocket"
+pocket-tts==4.0.1; extra == "pocket"
+tokenizers<0.23; extra == "pocket"

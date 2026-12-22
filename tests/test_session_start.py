@@ -133,7 +133,37 @@ class Install(unittest.TestCase):
         plain, no_deps = speak.extra_requirements()
         audio = [ln.strip() for ln in open(os.path.join(ENGINE, "requirements-audio.txt")) if ln.strip() and ln[0] != "#"]
         self.assertEqual(no_deps, [r for r in audio if r.startswith("kokoro-onnx")])
-        self.assertEqual({r.split(">")[0].split("=")[0] for r in plain}, {"phonemizer", "espeakng-loader", "numpy", "onnxruntime", "av"})
+        self.assertEqual({speak.req_name(r) for r in plain}, {"phonemizer", "espeakng-loader", "numpy", "onnxruntime", "av"})
+        plain_de, no_deps_de = speak.extra_requirements(pocket=True)
+        self.assertEqual((set(plain_de) - set(plain), no_deps_de), ({"torch==2.15.0", "pocket-tts==4.0.1", "tokenizers<0.23"}, no_deps))
+
+    def install_lang(self, lang, platform):
+        calls = []
+        def fake(cmd, **kw):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        with mock.patch.object(speak.subprocess, "run", fake), mock.patch.object(speak.sys, "platform", platform):
+            self.assertEqual(speak.install(lang), [])
+        return calls
+
+    def test_torch_only_for_a_german_paper_and_on_linux_from_the_cpu_index(self):
+        for platform in ("linux", "darwin"):
+            calls = self.install_lang("en-GB", platform)
+            self.assertFalse(any("torch" in a or "pocket" in a for c in calls for a in c), platform)   # English: never torch
+            self.assertNotIn("pocket_tts", calls[-1])                                              # nor probed for
+        linux = self.install_lang("de", "linux")
+        self.assertEqual(linux[0][-3:], ["--index-url", speak.TORCH_CPU, "torch==2.15.0"])        # first, alone, CPU index
+        self.assertIn("pocket-tts==4.0.1", linux[1])
+        self.assertFalse(any("torch" in a for a in linux[1]) or any("--index-url" in a for c in linux[1:] for a in c))
+        self.assertIn("pocket_tts", linux[-1])
+        mac = self.install_lang("de", "darwin")
+        self.assertIn("torch==2.15.0", mac[0])                                                    # PyPI's wheel is CPU-only
+        self.assertFalse(any("--index-url" in a for c in mac for a in c))
+
+    def test_missing_extra_follows_the_language(self):
+        with mock.patch.object(speak.importlib.util, "find_spec", return_value=None):
+            self.assertNotIn("torch", speak.missing_extra("en"))
+            self.assertEqual(speak.missing_extra("de")[-2:], ["torch", "pocket_tts"])
 
     def install(self, pip_codes, missing):
         calls = []

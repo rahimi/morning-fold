@@ -49,6 +49,8 @@ import paths  # noqa: E402
 
 EXTRA = {"kokoro": ("kokoro_onnx", "phonemizer", "espeakng_loader", "av"),   # the audio extra's modules per backend
          "pocket": ("torch", "pocket_tts")}
+POCKET = 'extra == "pocket"'                                  # requirements-audio.txt: only for a pocket voice
+TORCH_CPU = "https://download.pytorch.org/whl/cpu"           # torch on Linux: the CPU build, never PyPI's CUDA one
 SPEC = json.load(open(os.path.join(paths.ENGINE, "model", "TTS.json"), encoding="utf-8"))
 CACHE = os.path.abspath(os.path.expanduser(os.environ.get("MORNING_FOLD_TTS_CACHE") or "~/.cache/morning-fold/tts"))
 WPM = {"en": 150, "de": 130}
@@ -106,33 +108,49 @@ def backends(lang):
     return {"kokoro"} | {m["backend"] for m in SPEC["languages"].get(lang, {}).get("models", {}).values()}
 
 
-def missing_extra(lang=None):
-    """The audio extra's modules that are not installed (looked up, not imported), for the language's backends
-    (default: reader.md's language)."""
+def extra_modules(lang=None):
+    """The audio extra's modules a language's backends need (default: reader.md's language)."""
     need = backends(base_lang(lang or paths.cfg("language")))
-    return [m for b in EXTRA if b in need for m in EXTRA[b] if importlib.util.find_spec(m) is None]
+    return [m for b in EXTRA if b in need for m in EXTRA[b]]
 
 
-def extra_requirements():
+def missing_extra(lang=None):
+    """The audio extra's modules that are not installed (looked up, not imported)."""
+    return [m for m in extra_modules(lang) if importlib.util.find_spec(m) is None]
+
+
+def req_name(r):
+    return re.split(r"[<>=!~;\[ ]", r)[0].lower()
+
+
+def extra_requirements(pocket=False):
     """(plain, no_deps): the pip arguments for the audio extra. requirements-audio.txt holds the versions; kokoro-onnx's
-    own dependencies (numpy, onnxruntime) and av come from requirements.txt."""
+    own dependencies (numpy, onnxruntime) and av come from requirements.txt; the lines marked extra == "pocket"
+    (torch, pocket-tts) only with pocket=True."""
     def read(name):
         return [ln.split("#")[0].strip() for ln in open(os.path.join(paths.ENGINE, name), encoding="utf-8")
                 if ln.split("#")[0].strip()]
-    name = lambda r: re.split(r"[<>=!~;\[ ]", r)[0].lower()
-    audio = read("requirements-audio.txt")
-    core = [r for r in read("requirements.txt") if name(r) in ("numpy", "onnxruntime", "av")]
-    return [r for r in audio if name(r) != "kokoro-onnx"] + core, [r for r in audio if name(r) == "kokoro-onnx"]
+    audio = [r.split(";")[0].strip() for r in read("requirements-audio.txt") if pocket or POCKET not in r]
+    core = [r for r in read("requirements.txt") if req_name(r) in ("numpy", "onnxruntime", "av")]
+    return [r for r in audio if req_name(r) != "kokoro-onnx"] + core, [r for r in audio if req_name(r) == "kokoro-onnx"]
 
 
-def install():
-    """Installs the audio extra into this Python; returns what is still missing afterwards."""
+def install(lang=None):
+    """Installs the audio extra into this Python, Pocket TTS and torch only for a language that has a pocket voice
+    (default: reader.md's); returns what is still missing afterwards. On Linux torch comes from the PyTorch CPU index
+    first, so PyPI's CUDA build is never fetched."""
+    lang = base_lang(lang or paths.cfg("language"))
     pip = [sys.executable, "-m", "pip", "install", "-q"] + ([] if sys.prefix != sys.base_prefix else ["--break-system-packages"])
-    plain, no_deps = extra_requirements()
-    if subprocess.run(pip + plain).returncode == 0:
+    plain, no_deps = extra_requirements("pocket" in backends(lang))
+    torch = [r for r in plain if req_name(r) == "torch"]
+    ok = True
+    if torch and sys.platform.startswith("linux"):
+        ok = subprocess.run(pip + ["--index-url", TORCH_CPU] + torch).returncode == 0
+        plain = [r for r in plain if r not in torch]
+    if ok and subprocess.run(pip + plain).returncode == 0:
         subprocess.run(pip + ["--no-deps", "--ignore-requires-python"] + no_deps)
     probe = "import importlib.util as u, sys; print(' '.join(m for m in sys.argv[1:] if u.find_spec(m) is None))"
-    return subprocess.run([sys.executable, "-c", probe, *EXTRA["kokoro"]], capture_output=True, text=True).stdout.split()
+    return subprocess.run([sys.executable, "-c", probe, *extra_modules(lang)], capture_output=True, text=True).stdout.split()
 
 
 # ---------------------------------------------------------------- the script (pure functions, no model)
