@@ -182,6 +182,19 @@ class Backends(unittest.TestCase):
             speak.synthesize([["Satz."]], "de", "juergen", 3)                   # --threads wins
         self.assertEqual(got, [4, 2, 3])
 
+    def test_sample_skips_a_voice_whose_extra_is_missing(self):
+        """A German paper on martin has no torch: sample renders martin and names juergen's fix instead of dying."""
+        out = []
+        with mock.patch.object(speak, "missing_extra", lambda lang=None, v=None: ["torch"] if v == "juergen" else []), \
+                mock.patch.object(speak, "speak", lambda md, lang, v, *a: {"voice": v}), \
+                mock.patch("builtins.print", lambda *a, **k: out.append((a[0], k.get("file")))), \
+                self.assertRaises(SystemExit) as e:
+            speak.main(["sample", "--lang", "de", "--out", "d"])
+        self.assertEqual(e.exception.code, 0)
+        self.assertIn("audio_voice: juergen", out[0][0])
+        self.assertIs(out[0][1], sys.stderr)
+        self.assertEqual(json.loads(out[1][0]), [{"voice": "martin"}])
+
     def test_synthesize_dispatches_by_the_voice(self):
         self.assertEqual(self.synth("juergen"), {"backend": "pocket", "said": ["Ein Satz.", "Noch einer."]})
         self.assertEqual(self.synth("martin")["backend"], "kokoro")

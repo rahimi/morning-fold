@@ -595,10 +595,15 @@ def main(args):
     if not opt("--out") or cmd == "synth" and len(args) < 2:
         sys.exit(__doc__)
     if cmd == "sample":
-        made = [speak(SAMPLE[lang], lang, v, threads, os.path.join(opt("--out"), f"{lang}-{v}.mp4"))
-                for v in ([opt("--voice")] if opt("--voice") else [v for m in SPEC["languages"][lang]["models"].values() for v in m["voices"]])]
+        made = []
+        for v in [opt("--voice")] if opt("--voice") else [v for m in SPEC["languages"][lang]["models"].values() for v in m["voices"]]:
+            if missing_extra(lang, v):          # another backend's extra (juergen's torch on a paper set to martin)
+                print(f"skipped voice {v}: its extra is not installed (missing {', '.join(missing_extra(lang, v))}); "
+                      f"set audio_voice: {v}, then python3 engine/tools/speak.py install", file=sys.stderr)
+                continue
+            made.append(speak(SAMPLE[lang], lang, v, threads, os.path.join(opt("--out"), f"{lang}-{v}.mp4")))
         print(json.dumps(made, ensure_ascii=False, indent=1))
-        return
+        sys.exit(0 if made else 3)
     made = speak(open(args[1], encoding="utf-8").read(), lang, voice, threads, opt("--out"),
                  time.time() + 60 * paths.cfg("audio_timeout_minutes"), mins)
     print(json.dumps(made, ensure_ascii=False, indent=1))
