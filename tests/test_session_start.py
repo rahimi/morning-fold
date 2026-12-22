@@ -164,6 +164,16 @@ class Install(unittest.TestCase):
         with mock.patch.object(speak.importlib.util, "find_spec", return_value=None):
             self.assertNotIn("torch", speak.missing_extra("en"))
             self.assertEqual(speak.missing_extra("de")[-2:], ["torch", "pocket_tts"])
+            self.assertNotIn("torch", speak.missing_extra("de", "martin"))
+
+    def test_a_german_paper_on_martin_never_needs_torch(self):
+        """The rollback voice must work where torch does not install: the extra follows the configured voice."""
+        cfg = speak.paths.cfg
+        with mock.patch.object(speak.paths, "cfg", lambda k: "martin" if k == "audio_voice" else cfg(k)):
+            with mock.patch.object(speak.importlib.util, "find_spec", return_value=None):
+                self.assertNotIn("torch", speak.missing_extra("de"))
+            calls = self.install_lang("de", "linux")
+        self.assertFalse(any("torch" in a or "pocket" in a for c in calls for a in c))
 
     def install(self, pip_codes, missing):
         calls = []

@@ -108,20 +108,23 @@ def voice_model(lang, voice=None):
                 next((n, m) for n, m in models.items() if m["backend"] == "kokoro"))
 
 
-def backends(lang):
-    """The backends a language's models need; kokoro always (the English voices, and check's phoneme vocab)."""
-    return {"kokoro"} | {m["backend"] for m in SPEC["languages"].get(lang, {}).get("models", {}).values()}
+def backends(lang, voice=None):
+    """The backends the paper's voice needs (default: audio_voice, else the language's): kokoro always (the English
+    voices, and check's phoneme vocab), plus the voice's own. A German paper on martin never needs torch."""
+    if lang not in SPEC["languages"]:
+        return {"kokoro"}
+    return {"kokoro", voice_model(lang, voice or paths.cfg("audio_voice") or None)[1]["backend"]}
 
 
-def extra_modules(lang=None):
-    """The audio extra's modules a language's backends need (default: reader.md's language)."""
-    need = backends(base_lang(lang or paths.cfg("language")))
+def extra_modules(lang=None, voice=None):
+    """The audio extra's modules the voice's backends need (default: reader.md's language and voice)."""
+    need = backends(base_lang(lang or paths.cfg("language")), voice)
     return [m for b in EXTRA if b in need for m in EXTRA[b]]
 
 
-def missing_extra(lang=None):
+def missing_extra(lang=None, voice=None):
     """The audio extra's modules that are not installed (looked up, not imported)."""
-    return [m for m in extra_modules(lang) if importlib.util.find_spec(m) is None]
+    return [m for m in extra_modules(lang, voice) if importlib.util.find_spec(m) is None]
 
 
 def req_name(r):
@@ -141,9 +144,9 @@ def extra_requirements(pocket=False):
 
 
 def install(lang=None):
-    """Installs the audio extra into this Python, Pocket TTS and torch only for a language that has a pocket voice
-    (default: reader.md's); returns what is still missing afterwards. On Linux torch comes from the PyTorch CPU index
-    first, so PyPI's CUDA build is never fetched."""
+    """Installs the audio extra into this Python, Pocket TTS and torch only when the paper's voice is a pocket voice
+    (default: reader.md's language and audio_voice); returns what is still missing afterwards. On Linux torch comes
+    from the PyTorch CPU index first, so PyPI's CUDA build is never fetched."""
     lang = base_lang(lang or paths.cfg("language"))
     pip = [sys.executable, "-m", "pip", "install", "-q"] + ([] if sys.prefix != sys.base_prefix else ["--break-system-packages"])
     plain, no_deps = extra_requirements("pocket" in backends(lang))
@@ -571,8 +574,9 @@ def main(args):
                     paths.load_json(os.path.join("data", "pronunciation.json"), {}))
         print(json.dumps({**res, "ok": not res["problems"]}, ensure_ascii=False, indent=1))
         sys.exit(1 if res["problems"] else 0)
-    if (cmd != "models" or opt("--download")) and missing_extra(opt("--download") or lang):
-        print(f"audio extra not installed (missing {', '.join(missing_extra(opt('--download') or lang))}): "
+    need = (opt("--download") or lang, opt("--voice"))
+    if (cmd != "models" or opt("--download")) and missing_extra(*need):
+        print(f"audio extra not installed (missing {', '.join(missing_extra(*need))}): "
               "python3 engine/tools/speak.py install", file=sys.stderr)
         sys.exit(3)
     if cmd == "models":
