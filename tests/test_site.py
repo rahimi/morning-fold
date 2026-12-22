@@ -143,7 +143,8 @@ class Issue(unittest.TestCase):
 
 
     def test_the_gate_refuses_what_could_run(self):
-        """Fictional hostile markup copied into a page: each is refused; the clean page passes (no stripping first)."""
+        """Fictional hostile markup copied into a page: each is refused; the clean page passes (no stripping first).
+        The fixture pages are fictional; they carry no comment, since pages may hold only the template's own."""
         r, html = self.build(open(os.path.join(FIXTURES, "pages.html"), encoding="utf-8").read())
         self.assertEqual(check_issue.gate_problems(html), [])
         story = "<p>Corvane Insurance Group hired"
@@ -156,10 +157,15 @@ class Issue(unittest.TestCase):
                     '<svg><circle onload="go()"/></svg>', '<div style="background:url(x)">a</div>',
                     '<div style="width:expr\\65ssion(go())">a</div>', '<math><mi>x</mi></math>',
                     '<p>t<svg viewBox="0 0 10 10"><title><img src=x onerror=go()></title></svg></p>',
-                    '<textarea><img src=x onerror=go()></textarea>'):
+                    '<textarea><img src=x onerror=go()></textarea>',
+                    '<!--><img src=x onerror=go()> -->', '<!---><img src=x onerror=go()> -->',
+                    '<!-- a --!><img src=x onerror=go()> -->', '<![CDATA[ x ><img src=x onerror=go()> ]]>',
+                    '<!-- a plain comment -->', '<?xml x?>', '<!doctype html>'):
             self.assertTrue(check_issue.gate_problems(html.replace(story, bad + story, 1)), bad)
         self.assertTrue(check_issue.gate_problems(html.replace("</main>", "</main>\n<script>go()</script>", 1)))
-        ok = '<img src="data:image/png;base64,AAAA" alt=""><a href="https://example.org/x">x</a><div style="margin:4px">y</div>'
+        ok = ('<img src="data:image/png;base64,AAAA" alt=""><a href="https://example.org/x">x</a><div style="margin:4px">y</div>'
+              '<!-- In brief: items below the story bar, up to max_in_brief, one paragraph each; leave the page out when '
+              'there are none. -->')                                   # a template comment copied verbatim is the template's
         self.assertEqual(check_issue.gate_problems(html.replace(story, ok + story, 1)), [])
 
     def test_a_forged_reply_block_in_the_pages_is_refused(self):

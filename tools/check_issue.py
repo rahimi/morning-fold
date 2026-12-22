@@ -87,6 +87,7 @@ def asks_of(html):
 
 # The gate: nothing in a page may run but the template's own code.
 BLOCK_RX = re.compile(r"<!-- (REPLY|AUDIO):start -->.*?<!-- \1:end -->", re.S)
+TOKEN_RX = re.compile(r"<!--.*?-->|<![^>]*>|<\?[^>]*>", re.S)
 TEMPLATES = ("issue_template.html", "week_template.html")
 DATA_SCRIPTS = {"application/json", "application/ld+json"}      # data, never run
 URL_ATTRS = {"href", "src", "srcset", "xlink:href", "action", "formaction", "data", "poster", "background", "cite"}
@@ -102,9 +103,19 @@ RAW = {"title", "textarea", "style", "xmp", "noembed", "noframes", "plaintext", 
 class Gate(HTMLParser):
     """Scripts (type, text, line) and, outside the scripts, what could run: handlers, script URLs, loading styles,
     and in the book (main) any element off BOOK_TAGS."""
-    def __init__(self):
+    def __init__(self, tokens=frozenset()):
         super().__init__(convert_charrefs=True)
         self.scripts, self.bad, self.script, self.book, self.raw = [], [], None, False, None
+        self.tokens = tokens            # the comments and declarations the templates hold, byte for byte
+
+    def token(self, raw):
+        if raw not in self.tokens:
+            self.bad.append("%r at line %d: pages carry no comments, declarations or CDATA" % (raw[:30], self.getpos()[0]))
+
+    handle_comment = lambda self, d: self.token("<!--%s-->" % d)
+    handle_decl = lambda self, d: self.token("<!%s>" % d)
+    unknown_decl = lambda self, d: self.token("<![%s]]>" % d)
+    handle_pi = lambda self, d: self.token("<?%s>" % d)
 
     def handle_starttag(self, tag, attrs):
         at = "line %d" % self.getpos()[0]
@@ -141,27 +152,33 @@ class Gate(HTMLParser):
 
 @functools.lru_cache()
 def trusted():
-    """The REPLY/AUDIO blocks and the script texts of every template a page may be built from (engine and instance)."""
-    blocks, scripts = set(), set()
+    """The REPLY/AUDIO blocks, script texts and comments/declarations of every template a page may be built from
+    (engine and instance)."""
+    blocks, scripts, tokens = set(), set(), set()
     for f in {os.path.join(paths.ENGINE, "site", n) for n in TEMPLATES} | {paths.site_file(n) for n in TEMPLATES}:
         html = open(f, encoding="utf-8").read()
         blocks |= {m.group(0) for m in BLOCK_RX.finditer(html)}
+        tokens |= set(TOKEN_RX.findall(html))
         g = Gate()
         g.feed(html)
         g.close()
         scripts |= {text for _, text, _ in g.scripts}
-    return blocks, scripts
+    return blocks, scripts, frozenset(tokens)
 
 
 def gate_problems(html):
     """What in the page could run that the template did not put there. Only blocks equal to a template's own are
-    left out (blanked, lines kept); everything else is parsed, nothing is stripped."""
-    blocks, scripts = trusted()
-    html = BLOCK_RX.sub(lambda m: m.group(0) if m.group(0) not in blocks else "<!---->" + "\n" * m.group(0).count("\n"), html)
-    g = Gate()
+    left out (blanked, lines kept); everything else is parsed, nothing is stripped. Comments and declarations are
+    where parsers disagree with browsers, so every <! and <? must also start one the templates hold, read off the raw
+    text: a differential that never reaches a parser handler is caught too."""
+    blocks, scripts, tokens = trusted()
+    html = BLOCK_RX.sub(lambda m: m.group(0) if m.group(0) not in blocks else "\n" * m.group(0).count("\n"), html)
+    raw = ["%r at line %d: pages carry no comments, declarations or CDATA" % (html[m.start():m.start() + 30], html.count("\n", 0, m.start()) + 1)
+           for m in re.finditer(r"<[!?]", html) if not any(html.startswith(t, m.start()) for t in tokens)]
+    g = Gate(tokens)
     g.feed(html)
     g.close()
-    return g.bad + ["script at %s is not one of the template's: pages carry no scripts" % at
+    return raw + g.bad + ["script at %s is not one of the template's: pages carry no scripts" % at
                     for typ, text, at in g.scripts if typ not in DATA_SCRIPTS and text not in scripts]
 
 
