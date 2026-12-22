@@ -48,6 +48,8 @@ ACTOR_TYPES = ("Company", "Fund", "Person", "Regulator", "Policy", "Project")   
 
 
 def now():
+    if paths.REPLAY:      # a frozen day: the replayed run's clock, so brief and every write see that day
+        return paths.REPLAY.get("now") or paths.REPLAY["date"] + "T06:00:00Z"
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 

@@ -43,6 +43,23 @@ def find_work():
 WORK = find_work()
 
 
+def find_replay():
+    """A frozen-day replay (tools/replay.py): $MORNING_FOLD_REPLAY (a date), else the copy's replay.json, else None.
+    In a replay fetch.py serves articles from archive/ and refuses the network, and graph.py's clock stands at the
+    replayed run's start (`now`)."""
+    day = os.environ.get("MORNING_FOLD_REPLAY")
+    if day:
+        return {"date": day, "now": day + "T06:00:00Z"}
+    try:
+        r = json.load(open(os.path.join(HOME, "replay.json"), encoding="utf-8"))
+        return r if isinstance(r, dict) and r.get("date") else None
+    except (OSError, ValueError):
+        return None
+
+
+REPLAY = find_replay()
+
+
 def work_dir(*sub):
     """A folder under the work dir, created on demand; the work dir gets its self-ignoring .gitignore."""
     os.makedirs(WORK, exist_ok=True)

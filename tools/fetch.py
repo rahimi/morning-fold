@@ -57,6 +57,10 @@ environment variable when a whole run should use another folder: graph.py's quot
 
 Pages that refuse plain HTTP (403/406/429, a bot-challenge page, or almost no text) are retried in a real
 browser (Playwright Chromium) when it is installed. All output is JSON; a failure never stops the batch.
+
+Replay (a frozen day, tools/replay.py; $MORNING_FOLD_REPLAY=<date> or a replay.json in the instance): no network at
+all. `article` and `transcribe` serve the archived text of each URL and refuse one the archive lacks; `sources` lists
+the day's kept <work>/items.json and writes nothing; `rank` dates items by the replayed day.
 """
 import sys, os, json, re, datetime, hashlib, collections, concurrent.futures as cf
 from urllib.parse import urljoin, urlparse
@@ -67,6 +71,13 @@ if __name__ == "__main__" and "--out" in sys.argv[:-1]:     # --out <dir> on any
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import graph  # noqa: E402  (same folder)
 import paths  # noqa: E402
+
+if paths.REPLAY:      # a frozen day (tools/replay.py): nothing from the web, only what the archive holds
+    import socket
+
+    def _offline(*a, **k):
+        raise OSError("replay: no network (a frozen day reads the archive only)")
+    socket.socket.connect = socket.socket.connect_ex = socket.create_connection = _offline
 
 CHROME = "130"
 HEADERS = {
@@ -396,6 +407,7 @@ def rank(items, nodes, edges):
     texts = [f"{i.get('title', '')}. {i.get('summary', '')}" for i in items]
     V = graph.embed(texts)
     sim = (V @ Q.T).max(axis=1)
+    today = datetime.date.fromisoformat(paths.REPLAY["date"]) if paths.REPLAY else datetime.date.today()
     for i, s, t in zip(items, sim, texts):
         tl = t.lower()
         hits = sorted({nm for nm in names if re.search(r"(?<!\w)" + re.escape(nm) + r"(?!\w)", tl)})
@@ -405,7 +417,7 @@ def rank(items, nodes, edges):
         age = 0
         if i.get("published") and i.get("kind") != "podcast":
             try:
-                age = max(0, (datetime.date.today() - datetime.date.fromisoformat(i["published"][:10])).days - grace)
+                age = max(0, (today - datetime.date.fromisoformat(i["published"][:10])).days - grace)
             except ValueError:
                 pass
         reg = 0.0
@@ -454,6 +466,16 @@ def save_first_seen(fs, today):
 
 def cmd_sources(args):
     statuses, outdir, top = {"active", "seed", "candidate"}, paths.work_dir(), 30
+    if paths.REPLAY:      # a frozen day: the day's kept item list, nothing read, nothing written
+        try:
+            items = json.load(open(os.path.join(outdir, "items.json"), encoding="utf-8"))
+        except (OSError, ValueError):
+            return out({"error": "replay: no items.json in the work dir (tools/replay.py prepare puts the day's kept list there)"})
+        n = int(args[args.index("--top") + 1]) if "--top" in args else top
+        return out({"replay": paths.REPLAY["date"], "after_folding_copies": len(items),
+                    "top": [{k: i[k] for k in ("id", "score", "title", "url", "source", "published", "named", "copies") if i.get(k)}
+                            for i in items if i.get("group") != "heard"][:n],
+                    "full_list": os.path.join(outdir, "items.json")})
     only_due = "--due" in args
     no_baseline = "--no-baseline" in args
     if "--status" in args:
@@ -578,7 +600,7 @@ def json_text(o, key=""):
 
 
 def cmd_article(args):
-    import trafilatura
+    trafilatura = None if paths.REPLAY else __import__("trafilatura")
     paths.work_dir()
     os.makedirs(graph.TEXT_CACHE, exist_ok=True)
 
@@ -588,6 +610,13 @@ def cmd_article(args):
         tf = os.path.join(paths.WORK, "episodes", hashlib.sha1(u.encode()).hexdigest() + ".txt")
         if os.path.exists(tf):                # a transcribed episode: its transcript, not the episode web page
             return {"url": u, "ok": True, "transcript": True, "text_file": tf, "text": open(tf, encoding="utf-8").read()[:12000]}
+        if paths.REPLAY:
+            text = archived(u)
+            if text is None:
+                return {"url": u, "ok": False, "error": "replay: not in the archive (a frozen day reads no web)"}
+            open(graph.text_path(u), "w", encoding="utf-8").write(text)
+            return {"url": u, "asked": u, "ok": True, "replay": True, "chars": len(text), "text_file": graph.text_path(u),
+                    "figures": [], "documents": [], "text": text[:12000]}
         try:
             r = get(u)
             if r.status_code >= 400:
@@ -643,6 +672,13 @@ def cmd_article(args):
 
     with cf.ThreadPoolExecutor(max_workers=6) as ex:
         out(list(ex.map(one, args)))
+
+
+def archived(url):
+    """The archived text of a URL, or None."""
+    import gzip
+    ap = graph.archive_path(url)
+    return gzip.open(ap, "rt", encoding="utf-8").read() if os.path.exists(ap) else None
 
 
 def store_text(keys, text):
@@ -779,7 +815,16 @@ def cmd_transcribe(args):
     for u in sorted(args, key=lambda u: (items.get(u) or {}).get("group") == "heard"):     # trade episodes first
         it = items.get(u)
         res = {"url": u, "ok": False}
-        if not it:
+        if paths.REPLAY:      # a frozen day: the transcript the archive kept, never a download
+            text = archived(u)
+            if text is None:
+                res["error"] = "replay: no transcript in the archive"
+            else:
+                tf = os.path.join(epdir, hashlib.sha1(u.encode()).hexdigest() + ".txt")
+                open(tf, "w", encoding="utf-8").write(text)
+                open(graph.text_path(u), "w", encoding="utf-8").write(text)
+                res.update(ok=True, transcript="archive", words=len(text.split()), text_file=tf)
+        elif not it:
             res["error"] = "not in items.json: run `fetch.py sources` first and pass an episode url from its podcasts or heard list"
         else:
             res.update(show=it.get("show"), title=it.get("title"), published=it.get("published"))
