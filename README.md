@@ -101,7 +101,7 @@ Reporter sub-agents read the day's articles and podcast transcripts and file fac
 The honesty rules:
 
 - **No quote, no fact.** A fact enters the graph only with a short verbatim quote, and the tool refuses it when the quote isn't in the archived source text.
-- **Origins, not URLs.** A press release and its rewrites count once. Verbatim copies (25 words or more in a row shared by two outlets' texts) are folded by the tools; a rewrite in other words is left to the editor's judgement.
+- **Origins, not URLs.** A press release and its rewrites count once. Verbatim copies (27 words or more in a row shared by two outlets' texts, quotations and boilerplate aside) are folded by the tools; a rewrite in other words is left to the editor's judgement.
 - **From the memory.** Each story carries at least one dated claim the paper knew before today.
 - **Contradictions are kept;** facts are invalidated rather than deleted, so the paper can say what it knew on any day.
 - **Podcasts are claims, not facts,** with capped confidence, and never count as an origin.

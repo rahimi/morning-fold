@@ -211,6 +211,9 @@ class WriteRules(unittest.TestCase):
     def test_upsert_enforces_and_audit_lists(self):
         home = tmp_home(self)
         add_nodes(home, [{"id": "source:policy-desk", "type": "Source", "name": "Policy Desk"},
+                         {"id": "source:claimsdaily", "type": "Source", "name": "claimsdaily"},                   # a placeholder
+                         {"id": "source:wire", "type": "Source", "name": "wire", "props": {"url": "https://example.com/wire"}},
+                         {"id": "source:Ostrava", "type": "Source", "name": "Ostrava"},                           # a real name
                          {"id": "topic:12m-glass-claims", "type": "Topic", "name": "12m glass claims"}],
                   [{"id": "e:self", "src": "company:halcyon-mutual", "rel": "SAID", "dst": "company:halcyon-mutual"},
                    {"id": "e:plans", "src": "company:halcyon-mutual", "rel": "PLANS", "dst": "company:tallyfern"}])
@@ -219,16 +222,21 @@ class WriteRules(unittest.TestCase):
                                             {"type": "Topic", "name": "Corvane Q3 2026 results"},
                                             {"type": "Topic", "name": "Claims automation 2026"},
                                             {"type": "Topic", "name": "Solvency II"},
+                                            {"type": "Topic", "name": "9 Euro Ticket"},
+                                            {"type": "Topic", "name": "100% Kapitalanlage"},
                                             {"id": "source:policy-desk", "type": "Source", "name": "policy-desk"}],
                                   "edges": [{"src": "company:tallyfern", "rel": "SAID", "dst": "company:tallyfern"},
                                             {"src": "company:tallyfern", "rel": "PUBLISHED", "dst": "company:halcyon-mutual"}]})
         errors = [p.get("node") or p["edge"]["rel"] for p in res["problems"] if "error" in p]
         warnings = [p.get("node") or p["edge"]["rel"] for p in res["problems"] if "warning" in p]
-        self.assertEqual(errors, ["Halcyon's €38m claims bill", "Glass claims, 38% automated", "SAID"])
+        self.assertEqual(errors, ["Halcyon's €38m claims bill", "Glass claims, 38% automated", "100% Kapitalanlage", "SAID"])
+        self.assertIn("name the Topic after the theme", res["problems"][0]["error"])
         self.assertEqual(warnings, ["topic:corvane-q3-2026-results", "source:policy-desk", "PUBLISHED"])
         self.assertEqual(sorted(c for c in res["created"] if c.startswith("topic:")),
-                         ["topic:claims-automation-2026", "topic:corvane-q3-2026-results", "topic:solvency-ii"])
-        nodes = {n["id"]: n for n in map(json.loads, open(os.path.join(home, "graph", "nodes.jsonl"), encoding="utf-8"))}
+                         ["topic:9-euro-ticket", "topic:claims-automation-2026", "topic:corvane-q3-2026-results",
+                          "topic:solvency-ii"])
+        with open(os.path.join(home, "graph", "nodes.jsonl"), encoding="utf-8") as f:
+            nodes = {n["id"]: n for n in map(json.loads, f)}
         self.assertEqual(nodes["source:policy-desk"]["name"], "Policy Desk")
         audit = run_json("graph.py", "audit", home=home)
         published = [e for e in res["created"] if e.startswith("e:")][0]
@@ -236,40 +244,60 @@ class WriteRules(unittest.TestCase):
                          sorted([("figure or results as a Topic", "topic:12m-glass-claims"),
                                  ("figure or results as a Topic", "topic:corvane-q3-2026-results"),
                                  ("relation outside the vocabulary", "e:plans"), ("self-edge", "e:self"),
+                                 ("placeholder name", "source:claimsdaily"),
                                  ("relation outside the vocabulary", published)]))
 
 
 class CopyChains(unittest.TestCase):
-    """Two outlets whose texts share 25 words in a row printed one text (a wire story, a release): one origin. A shorter
-    shared run, or the same news in other words, stays two."""
+    """Two outlets whose texts share three runs of 25 words in a row printed one text (a wire story, a release): one
+    origin. A shorter shared run, the same news in other words, one statement both quote, a firm's "About" block, a
+    line every page of a site carries, and a bare origin label ("web") stay apart."""
     WIRE = ("Corvane Insurance Group said on Monday that it will move its claims handling for glass and storm damage to "
             "Tallyfern's platform by the end of the year, a step the insurer expects to cut handling costs by a fifth")
+    SAID = ("We will move every glass and storm claim we handle onto one platform by the end of the year because our "
+            "customers expect a decision within a day and our people should spend their time on the hard cases")
+    ABOUT = ("About Corvane\nCorvane Insurance Group is a mutual insurer founded in 1901 that serves private and "
+             "business customers with motor, property and liability cover through agents, brokers and its own online shop")
+    MENU = ("Subscribe to our newsletter for the latest news on insurance technology claims automation and the people "
+            "who run it every weekday morning straight to your inbox free of charge and cancel at any time you like")
+    TEXTS = {"alpha": "Policy Desk.\n" + WIRE + ". More on Monday.",
+             "beta": "Claims Weekly (wire).\n" + WIRE + ". The insurer gave no figures.",
+             "gamma": "Corvane will hand glass and storm claims to Tallyfern this year, it said, to save on handling.",
+             "delta": "Delta reports: " + " ".join(WIRE.split()[:25]) + " and then something else entirely here.",
+             "eps": 'Corvane picks Tallyfern. "' + SAID + '," its chief said.',
+             "zeta": 'The chief put it plainly: „' + SAID + '“ Analysts were unsure.',
+             "eta": "Corvane signs with Tallyfern for claims.\n" + ABOUT,
+             "theta": "Corvane hires a claims chief from a rival.\n" + ABOUT,
+             "iota": "Iota Review: Corvane and Tallyfern agree a claims deal.\n" + MENU,
+             "kappa": "Kappa Post on the Corvane deal.\n" + MENU}
 
     def test_verbatim_copies_count_once(self):
         import gzip
         home = tmp_home(self)
         today = datetime.date.today().isoformat()
-        texts = self.TEXTS = {"alpha": "Policy Desk. " + self.WIRE + ". More on Monday.",
-                 "beta": "Claims Weekly (wire). " + self.WIRE + ". The insurer gave no figures.",
-                 "gamma": "Corvane will hand glass and storm claims to Tallyfern this year, it said, to save on handling.",
-                 "delta": "Delta reports: " + " ".join(self.WIRE.split()[:20]) + " and then something else entirely here."}
         nodes, edges = [], []
-        for k, (o, t) in enumerate(texts.items()):
-            url = f"https://example.com/{o}/corvane"
-            nodes += [{"id": f"source:{o}", "type": "Source", "name": o.title()},
-                      {"id": f"article:{o}", "type": "Article", "name": f"{o} on Corvane",
-                       "props": {"url": url, "source": f"source:{o}", "published": today}}]
-            edges.append({"id": f"e:{o}", "src": "company:corvane-insurance-group", "rel": "USES", "dst": "company:tallyfern",
-                          "source": f"article:{o}", "valid_from": f"2026-0{k + 1}"})
+
+        def article(key, outlet, url, text, k):
+            nodes.append({"id": f"article:{key}", "type": "Article", "name": f"{key} on Corvane",
+                          "props": {"url": url, "source": outlet, "published": today}})
+            edges.append({"id": f"e:{key}", "src": "company:corvane-insurance-group", "rel": "USES",
+                          "dst": "company:tallyfern", "source": f"article:{key}", "valid_from": f"2026-{k:02d}"})
             hx = hashlib.sha1(url.encode()).hexdigest()
             os.makedirs(os.path.join(home, "archive", hx[:2]), exist_ok=True)
             with gzip.open(os.path.join(home, "archive", hx[:2], hx + ".txt.gz"), "wt", encoding="utf-8") as f:
-                f.write(t)
+                f.write(text)
+        for k, (o, t) in enumerate(self.TEXTS.items(), 1):
+            nodes.append({"id": f"source:{o}", "type": "Source", "name": o.title()})
+            article(o, f"source:{o}", f"https://{o}.example.com/corvane", t, k)
+        for k in (1, 2):       # the iota site carries its newsletter line on every page
+            nodes.append({"id": f"article:iota-{k}", "type": "Article", "name": f"iota page {k}",
+                          "props": {"url": f"https://iota.example.com/page-{k}", "source": "source:iota"}})
+            article(f"iota-{k}", "source:iota", f"https://iota.example.com/page-{k}", f"Other news {k}.\n" + self.MENU, 11)
+        article("blog", "web", "https://blog.example.org/corvane", "A blog copied it.\n" + self.WIRE, 12)
         add_nodes(home, nodes, edges)
         d = run_json("graph.py", "dossier", "Tallyfern", "--no-passages", home=home)
         self.assertEqual(d["copy_chains"], [["source:alpha", "source:beta"]])
-        mine = lambda xs: [x for x in xs if x.split(":")[1] in self.TEXTS]       # the example's own facts aside
-        self.assertEqual(mine(d["independent_origins"]), ["source:alpha", "source:delta", "source:gamma"])
+        mine = lambda xs: [x for x in xs if x.split(":")[-1] in self.TEXTS]       # the example's own facts aside
+        self.assertEqual(mine(d["independent_origins"]), ["source:" + o for o in sorted(self.TEXTS) if o != "beta"])
         p = [c for c in run_json("graph.py", "patterns", home=home)["candidates"] if c["id"] == "company:tallyfern"][0]
-        self.assertEqual((mine(p["origins"]), p["copies"]), (["source:alpha", "source:delta", "source:gamma"],
-                                                             [["source:alpha", "source:beta"]]))
+        self.assertEqual((mine(p["origins"]), p["copies"]), (mine(d["independent_origins"]), [["source:alpha", "source:beta"]]))

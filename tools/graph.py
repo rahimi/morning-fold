@@ -47,8 +47,10 @@ CORE_TYPES = ["Company", "Fund", "Person", "Deal", "Event", "Source", "Article",
 ACTOR_TYPES = ("Company", "Fund", "Person", "Regulator", "Policy", "Project")   # real-world entities worth watching
 # Write rules a tool can enforce (upsert refuses or warns, audit lists what the graph already holds): a figure is a fact
 # on its company, never a Topic; nor is one company's period results (a Topic is a theme that recurs across companies)
-FIGURE_RX = re.compile(r"(?<![\w])\d[\d.,]*\s*(?:%|prozent\b|percent\b|per cent\b|€|eur\b|euro\b|\$|usd\b|mio\b|mrd\b|"
-                       r"millions?\b|millionen\b|billions?\b|bn\b|m\b|k\b|tsd\b|milliarden?\b)|[€$£]\s*\d|^\s*[\d.,]+\s*$", re.I)
+# a figure: a number with a percent or a magnitude, or with a currency sign ("38%", "4.6m", "€38", "2 Mrd."); a price in
+# a name ("9 Euro Ticket") or a year is none
+FIGURE_RX = re.compile(r"(?<![\w])\d[\d.,]*\s*(?:%|prozent\b|percent\b|per cent\b|mio\b|mrd\b|millions?\b|millionen\b|"
+                       r"billions?\b|bn\b|m\b|k\b|tsd\b|milliarden?\b|[€$£])|[€$£]\s*\d|^\s*[\d.,]+\s*$", re.I)
 RESULTS_RX = re.compile(r"\b(?:results|earnings|quartalszahlen|geschäftszahlen|jahreszahlen)\b|\bguidance\s+(?:20)?\d\d\b", re.I)
 
 
@@ -61,7 +63,8 @@ def rule_breaks(nodes, edges):
     for n in nodes.values():
         if n["type"] == "Topic" and (FIGURE_RX.search(n["name"]) or RESULTS_RX.search(n["name"])):
             out.append({"rule": "figure or results as a Topic", "id": n["id"], "what": n["name"]})
-        if n["type"] == "Source" and n["name"] in (n["id"], n["id"].split(":", 1)[-1]):
+        if n["type"] == "Source" and n["name"] in (n["id"], n["id"].split(":", 1)[-1]) \
+                and re.fullmatch(r"[a-z0-9][a-z0-9._:-]*", n["name"]) and not (n.get("props") or {}).get("url"):
             out.append({"rule": "placeholder name", "id": n["id"], "what": n["name"]})
     return out
 
@@ -468,9 +471,10 @@ def upsert(data):
         cur = nodes.get(nid)
         new = cur is None
         if new and n["type"] == "Topic" and FIGURE_RX.search(n.get("name") or ""):
-            problems.append({"node": n.get("name"), "error": "a figure is a fact, not a Topic: put it on the company's edge "
-                             "(props and note, with its period and source), or on the publisher's REPORTED edge to an existing "
-                             "Topic"}); continue
+            problems.append({"node": n.get("name"), "error": "a figure is a fact, not a Topic: name the Topic after the "
+                             "theme without the figure (\"glass claims automation\", not \"38% of glass claims automated\") or "
+                             "use an existing one, and put the figure on the company's edge (props and note, with its period "
+                             "and source) or on the publisher's REPORTED edge to that Topic"}); continue
         if new and n["type"] == "Topic" and RESULTS_RX.search(n.get("name") or ""):
             problems.append({"node": nid, "warning": "one company's results are facts on the company, not a Topic (a Topic "
                              "is a theme that recurs across companies and weeks): written anyway, prefer edges"})
@@ -930,27 +934,56 @@ def is_podcast(o, nodes):
     return (nodes.get(o, {}).get("props") or {}).get("kind") == "podcast"
 
 
-COPY_WORDS = 25      # words in a row two outlets' texts share: one copied the other, or both a wire or release
-_shingled = {}
+COPY_WORDS, COPY_RUNS = 25, 3   # 3 runs of 25 words in a row two outlets' texts share: one copied the other, or both a wire
+_shingled, _chrome = {}, {}
+QUOTED_RX = re.compile(r'"[^"\n]{0,1500}"|„[^“”"\n]{0,1500}[“”"]|“[^”\n]{0,1500}”|«[^»\n]{0,1500}»|»[^«\n]{0,1500}«')
+ABOUT_RX = re.compile(r"^\W*(?:über|about|pressekontakt|press contact|media contact|medienkontakt|kontakt|contact)\b[^\n]{0,60}$",
+                      re.I | re.M)
+host_of = lambda url: re.sub(r"^https?://(www\.)?([^/]+).*", r"\2", url or "").lower()
+
+
+def chrome(host, nodes, sample=12):
+    """Lines that repeat across the host's archived pages (menus, cookie notes, "About us" blocks): no copy evidence."""
+    if host not in _chrome:
+        urls = [n["props"]["url"] for n in nodes.values() if n["type"] == "Article"
+                and host_of((n.get("props") or {}).get("url")) == host][:sample]
+        seen = collections.Counter(line for u in urls if (t := source_text(nodes, u))
+                                   for line in {x.strip() for x in t.splitlines() if len(x.strip()) >= 30})
+        _chrome[host] = {line for line, k in seen.items() if k >= 3}
+    return _chrome[host]
+
+
+def copy_text(nodes, s):
+    """The source's text as copy evidence: its quotations (two outlets quoting one statement are two reports), its
+    host's repeated lines and a release's closing blocks ("About X", "Über X", press contact: the same in every release
+    of a firm) left out."""
+    t = source_text(nodes, s) if s.startswith("http") or s in nodes else None
+    if not t:
+        return ""
+    url = s if s.startswith("http") else (nodes.get(s, {}).get("props") or {}).get("url")
+    junk = chrome(host_of(url), nodes) if url else set()
+    t = ABOUT_RX.split(t[:100000], 1)[0]
+    return QUOTED_RX.sub(" ", "\n".join(x for x in t.splitlines() if x.strip() not in junk))
 
 
 def copy_chains(es, nodes):
-    """Outlets behind the facts es whose archived texts share COPY_WORDS words in a row (a wire story or a press
-    release reprinted): [[outlet, ...]] per chain, each counts as one origin. Verbatim copies only: a rewrite in other
-    words is not seen."""
+    """Outlets behind the facts es whose archived texts share COPY_RUNS runs of COPY_WORDS words in a row, quotations
+    and site chrome aside (a wire story or a press release reprinted): [[outlet, ...]] per chain, each counts as one
+    origin. An origin that is no outlet (a bare label such as "web") never joins one. Verbatim copies only: a rewrite in
+    other words is not seen."""
     by = collections.defaultdict(set)
     for e in es:
         for s in [e.get("source")] + [a.get("source") for a in e.get("also") or []]:
-            if origin(s, nodes) and not is_podcast(origin(s, nodes), nodes):
-                by[origin(s, nodes)].add(s)
+            o = origin(s, nodes)
+            if o and not is_podcast(o, nodes) and (o in nodes or "." in o):
+                by[o].add(s)
     for s in set().union(*by.values()) - _shingled.keys():
-        t = source_text(nodes, s) if s.startswith("http") or s in nodes else None
-        _shingled[s] = shingles(t[:100000], COPY_WORDS) if t else set()
+        _shingled[s] = shingles(copy_text(nodes, s), COPY_WORDS)
     outs, root = sorted(by), {}
     find = lambda o: o if root.get(o, o) == o else find(root[o])
     for i, a in enumerate(outs):
         for b in outs[i + 1:]:
-            if find(a) != find(b) and any(_shingled[x] & _shingled[y] for x in by[a] for y in by[b]):
+            if find(a) != find(b) and any(len(_shingled[x] & _shingled[y]) >= COPY_RUNS for x in by[a] for y in by[b]):
                 root[find(b)] = find(a)
     chains = collections.defaultdict(list)
     for o in outs:
