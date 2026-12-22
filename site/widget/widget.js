@@ -87,8 +87,22 @@ const emptyView = m => {
     side || f === "small" ? null : paper, Spacer(), serif(m.L.empty, big ? 28 : f === "small" ? 15 : 20, "semibold", { lineLimit: 4, ...LEFT }));
   return side ? HStack({ ...m.base, spacing: 16, align: "center" }, words, paper) : VStack(m.base, words);
 };
-// The tab: a page of the edition; the lead's is filled in the accent, dates and the listen row are in the accent.
-const plate = (x, size = 32) => mono(x.tab, size >= 32 ? 15 : 13, { weight: "bold", color: x.lead ? C.paper : x.kind === "date" || x.kind === "listen" ? C.accent : C.ink, background: x.lead ? C.accent : well, cornerRadius: size / 4, width: size, height: size, textAlign: "center", monospacedDigit: true });
+// The tab: each kind of page has its own mark in the same rounded box. A story is a page with its corner folded down,
+// with its number (the lead's filled in the accent); a brief is a dot; a date is a calendar leaf, a band
+// of the accent over the day; a forecast is its percent over a bar as long as it; listening is the accent's play sign.
+const box = (size, fill, align, ...kids) => ZStack({ align, width: size, height: size, background: fill, cornerRadius: size / 4 }, ...kids);
+const num = (s, size, color, o) => mono(s, size >= 32 ? 15 : 13, { weight: "bold", color, monospacedDigit: true, ...o });
+const plate = (x, size = 32) => {
+  const k = Math.round(size * 0.3);
+  if (x.kind === "story") return box(size, x.lead ? C.accent : well, "topTrailing", num(x.tab, size, x.lead ? C.paper : C.ink, FULL),
+    Path({ d: [["M", 0, 0], ["L", 1, 1], ["L", 0, 1], ["Z"]], fill: x.lead ? C.paper : C.accent, width: k, height: k }));
+  if (x.kind === "brief") return box(size, well, "center", Circle({ fill: C.muted, width: 6, height: 6 }));
+  if (x.kind === "date") return box(size, well, "top", num(x.tab, size, C.ink, { ...FULL, padding: { top: Math.round(size * 0.25) } }),
+    Rectangle({ fill: C.accent, height: Math.round(size * 0.25), maxWidth: "infinity" }));
+  if (x.kind === "thesis") return box(size, well, "bottomLeading", num(x.tab, size, C.ink, { ...FULL, padding: { bottom: 3 } }),
+    Rectangle({ fill: C.accent, height: 3, width: Math.max(2, Math.round(size * (x.p || 0))) }));
+  return box(size, well, "center", num(x.tab, size, C.accent));
+};
 const fold = (h = 2) => Rectangle({ fill: { color: C.ink, opacity: 0.85 }, height: h, maxWidth: "infinity" });
 const spark = (m, x, w, h = 26) => x.history && x.history.length > 1
   ? Chart({ type: "line", data: [...x.history], color: C.accent, xAxis: false, yAxis: false, domain: [0, 1], lineWidth: 2, mark: { at: -1, dot: 6 }, width: w, height: h, label: m.is.lang === "de" ? "Prognoseverlauf" : "Forecast history" }) : null;
@@ -159,8 +173,11 @@ widget = {
     const first = lead.item && !cal ? [lead.item] : [];
     const rest = [...m.stories.filter(x => !x.lead), ...m.brief, ...m.dates.filter(x => cal || x !== lead.item), ...m.theses];   // today's pages first
     const headed = { ...m.base, padding: { horizontal: 4, bottom: 4 } };
+    // the one-line rows of the large sizes share one size: 15, or 14 or 13 for all when a title would not fit at 15
+    const room1 = (wide ? (W - 72) / 2 : W - 48) - 28 - 12 - (rest.some(x => x.kind === "thesis") ? 52 : 0);
+    const size1 = [15, 14, 13].find(z => rest.every(x => x.text.length * (x.kind === "story" ? 0.52 : 0.47) * z <= room1)) || 13;
     const row = (x, h, sparkW, lines = 2) => link(x.url, HStack({ spacing: 12, height: h, maxWidth: "infinity" }, plate(x, lines === 1 ? 28 : 32),
-      serif(x.text, 15, x.kind === "story" ? "semibold" : "regular", { lineLimit: lines, ...(lines === 1 ? { minScale: 0.75 } : {}), ...LEFT }), sparkW && x.kind === "thesis" ? spark(m, x, sparkW) : null));
+      serif(x.text, lines === 1 ? size1 : 15, x.kind === "story" ? "semibold" : "regular", { lineLimit: lines, ...(lines === 1 ? { minScale: 0.9 } : {}), ...LEFT }), sparkW && x.kind === "thesis" ? spark(m, x, sparkW) : null));
     // listening is a control in the header, never a page of its own
     if (f === "small") { const h = H - 68, pages = [...first, ...rest];
       return VStack(headed, List({ id: "pages", spacing: 0 },
