@@ -310,8 +310,10 @@ ATTRIBUTED = re.compile(r"^\W*(?!(?i:%s)\b)[A-ZÄÖÜ][^\s:.!?]*(?:\s+[^\s:.!?]+
 def voice_findings(text, private):
     """First-person experience and ownership claims in the reader's own voice, quotations and reported speech
     ("Müller: Ich habe ...", "Halcyon's chief: ...", "..., says the CEO") aside; the reader's own labels ("Honestly:",
-    "My take:", "Fazit:") are no attribution."""
-    t, out = unquoted(text), []
+    "My take:", "Fazit:") are no attribution. A voice_private name counts wherever it stands outside quotations,
+    reported speech and labels included ("Halcyon: a strong year.")."""
+    u = t = unquoted(text)
+    out = []
     t = re.sub(r"[^\n.!?]+[.!?]?", lambda m: " " * len(m.group()) if ATTRIBUTED.search(m.group().strip()) else m.group(), t)
     for rx in EXPERIENCE:
         out += [("voice", "warning", "first-person experience the sources can't back: make it a slot for the reader "
@@ -321,8 +323,8 @@ def voice_findings(text, private):
                  "one", t[max(0, m.start() - 40):m.end() + 40].strip()) for m in rx.finditer(t)]
     for name in private:
         out += [("voice", "warning", "names %s, which reader.md's voice_private keeps out of the reader's own post" % name,
-                 t[max(0, m.start() - 40):m.end() + 40].strip())
-                for m in re.finditer(r"(?<!\w)%s(?!\w)" % re.escape(name), t, re.I)]
+                 u[max(0, m.start() - 40):m.end() + 40].strip())
+                for m in re.finditer(r"(?<!\w)%s(?!\w)" % re.escape(name), u, re.I)]     # reported speech too
     return out
 
 

@@ -169,6 +169,10 @@ class Voice(unittest.TestCase):
         self.assertEqual(len(lint.voice_findings("Tallyfern's owners may sell; tallyfern is a vendor.", ["Tallyfern"])), 2)
         self.assertEqual(lint.voice_findings("Tallyferns and Corvane", ["Tallyfern"]), [])
 
+    def test_a_private_name_warns_in_reported_speech_too(self):
+        for t in ["Halcyon: a strong year.", "A strong year, says Halcyon.", "Ruth Calder: Halcyon had a strong year."]:
+            self.assertEqual([w[:25] for _, _, w, _ in lint.voice_findings(t, ["Halcyon"])], ["names Halcyon, which read"], t)
+
     def test_only_the_blocks_reader_md_names_and_its_private_names(self):
         home = tmp_home(self)
         iss = {"date": "2026-03-06", "stories": [{"id": "s1", "body": "I seldom meet this."}],
