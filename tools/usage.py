@@ -436,7 +436,8 @@ def main(args):
     except ValueError as e:
         return print(json.dumps({"ok": False, "reason": str(e)}))
     run = os.path.basename(log)[:-5] if log and log.endswith(".json") else None
-    since = run_start(log) if log else None
+    # a replay's writes carry its frozen clock (graph.now): count from the replayed run's start, not the real one
+    since = (epoch(paths.REPLAY.get("now")) if paths.REPLAY else run_start(log)) if log else None
     s = None
     try:
         path, source = (path, "arg") if path else default_transcript()

@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -119,8 +120,15 @@ class Replay(unittest.TestCase):
         self.assertNotIn("article:corvane-renewal", open(os.path.join(out, "graph", "nodes.jsonl")).read())
         self.assertFalse(os.path.exists(os.path.join(out, "notes.md")))                  # nothing from later days
         self.assertIn('artifact_url: ""', open(os.path.join(out, "reader.md")).read())    # never the reader's page
-        self.assertTrue(os.path.islink(os.path.join(out, "engine")))
+        eng = os.path.join(out, "engine")       # a throwaway copy of the engine, never a link to it
+        self.assertFalse(os.path.islink(eng))
+        self.assertTrue(os.path.realpath(eng).startswith(os.path.realpath(out) + os.sep))
+        self.assertTrue(os.path.exists(os.path.join(eng, "tools", "replay.py")))
+        self.assertEqual(subprocess.run(["git", "-C", out, "status", "--short"], capture_output=True).returncode, 0)
         env = r["env"]
+        upd = run("instance.py", "update", home=out, env=env)
+        self.assertEqual((upd.returncode, json.loads(upd.stdout)["reason"]),
+                         (1, "replay: the engine is not updated in a replay copy"))
         art = json.loads(run("fetch.py", "article", READ, "https://example.com/not-archived", home=out, env=env).stdout)
         self.assertEqual([(a["ok"], a.get("replay")) for a in art], [(True, True), (False, None)])
         self.assertIn("renewed its glass cover", open(art[0]["text_file"]).read())     # cached for the quote check
@@ -150,6 +158,50 @@ class Replay(unittest.TestCase):
         r = self.replay("inputs", DAY, "--out", os.path.join(self.up, "in"))[1]
         self.assertEqual(r["files"]["brief.json"], f"rebuilt by engine {sha}")
         self.assertEqual(json.load(gzip.open(os.path.join(self.up, "in", "brief.json.gz")))["today"], DAY)
+
+    def test_a_replay_signal_in_a_live_instance_is_ignored_with_a_warning(self):
+        today = lambda env=None: run("graph.py", "brief", home=self.home, env=env)
+        self.git("remote", "add", "origin", "https://example.com/fictional-instance.git")
+        r = today({"MORNING_FOLD_REPLAY": "2030-02-03"})
+        self.assertNotEqual(json.loads(r.stdout)["today"], "2030-02-03")
+        self.assertIn("MORNING_FOLD_REPLAY) ignored: this repository has an origin remote", r.stderr)
+        rj = os.path.join(self.home, "replay.json")
+        json.dump({"date": "2030-02-03", "now": "2030-02-03T05:00:00Z"}, open(rj, "w"))
+        self.assertNotEqual(json.loads(today().stdout)["today"], "2030-02-03")
+        chk = json.loads(run("instance.py", "check", home=self.home).stdout)
+        self.assertTrue(any("replay.json) ignored" in w for w in chk.get("warnings", [])), chk)
+        self.git("remote", "remove", "origin")      # no remote, but replay.json names this folder as the live instance
+        json.dump({"date": "2030-02-03", "live": self.home}, open(rj, "w"))
+        self.assertIn("this is the live instance", today().stderr)
+        os.remove(rj)
+        self.assertIn("replay.json", open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                                    "tools", "instance.py")).read().split("GITIGNORE = ")[1].split('"""')[1])
+
+    def test_fetch_ids_the_items_dates_by_the_replayed_day_and_resolves_no_name(self):
+        code = ("import sys, json, socket; sys.path.insert(0, sys.argv[1]); import fetch\n"
+                "try:\n    socket.getaddrinfo('example.com', 443); dns = 'resolved'\nexcept OSError as e:\n    dns = str(e)\n"
+                "print(json.dumps([fetch.label([{'url': sys.argv[2]}]), str(fetch.day()), dns]))")
+        tools = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools")
+        env = {**os.environ, "MORNING_FOLD_HOME": self.home, "MORNING_FOLD_WORK": os.path.join(self.up, "work"),
+               "MORNING_FOLD_REPLAY": "2030-02-03"}
+        r = subprocess.run([sys.executable, "-c", code, tools, READ], env=env, capture_output=True, text=True)
+        self.assertEqual(json.loads(r.stdout), [[{"url": READ, "id": item(READ)}], "2030-02-03",
+                                                "replay: no network (a frozen day reads the archive only)"])
+
+    def test_the_record_of_a_replayed_run_counts_from_the_replayed_start(self):
+        out = os.path.join(self.up, "copy")
+        env = self.replay("prepare", DAY, "--out", out)[1]["env"]
+        fixture = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "transcript",
+                               "a0000000-0000-4000-8000-000000000001.jsonl")
+        json.dump({"stories": [{"id": "s1"}]}, open(os.path.join(out, "issues", f"{DAY}.json"), "w"))
+        open(os.path.join(env["MORNING_FOLD_WORK"], "refusals.jsonl"), "w").write(
+            json.dumps({"at": f"{DAY}T05:00:00Z", "item": item(READ), "source": "article:x"}) + "\n")
+        later = 1893993000 + 10 ** 7      # written after the replayed start (a real replay's files always are)
+        os.utime(os.path.join(env["MORNING_FOLD_WORK"], "refusals.jsonl"), (later, later))
+        log = os.path.join(out, "runs", f"{DAY}-issue.json")
+        json.dump({"kind": "issue", "start": "2099-01-01T00:00:00Z"}, open(log, "w"))     # the real clock's start
+        run("usage.py", "--transcript", fixture, "--into", log, home=out, env=env)
+        self.assertEqual([x["item"] for x in json.load(open(log))["manifest"]["items"]["refusals"]], [item(READ)])
 
     def test_the_replay_variable_sets_the_clock(self):
         b = json.loads(run("graph.py", "brief", home=self.home, env={"MORNING_FOLD_REPLAY": "2030-02-03"}).stdout)

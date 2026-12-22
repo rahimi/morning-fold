@@ -8,8 +8,8 @@ The day's run is found by its run log, runs/<date>-<kind>.json: `after` is the i
 the instance as that run found it (the last commit before the run log's `start`, else `after`'s parent).
 
 prepare: a local clone of the instance at `before`, in <dir> (outside the instance and the engine), with no remote (a
-run in it can commit but never push), the engine running this tool linked as engine/ (run a candidate engine's own
-replay.py to test it), archive/ as of `after` (the texts the day read), reader.md's artifact_url and widget_url blanked
+run in it can commit but never push), a copy of the engine running this tool as engine/ (its committed HEAD; run a
+candidate engine's own replay.py to test it; the copy is never updated: instance.py update refuses in a replay), archive/ as of `after` (the texts the day read), reader.md's artifact_url and widget_url blanked
 (nothing is published to or read from the reader's page), the day's inputs unpacked into <dir>/.work (the kept
 runs/<date>-<kind>-inputs/, else --inputs: a folder `inputs` wrote), and replay.json, which puts fetch.py and graph.py in
 replay mode (paths.py) and records what was resolved: dates, commits, engine, inputs, what was changed. Work in it with
@@ -104,11 +104,7 @@ def prepare(date, kind, out, inputs=None):
     git("checkout", "-q", "--detach", day["before"], cwd=out)
     if show(day["after"], "archive"):
         git("checkout", "-q", day["after"], "--", "archive", cwd=out)
-    eng = os.path.join(out, "engine")
-    if os.path.isdir(eng) and not os.path.islink(eng) and not os.listdir(eng):
-        os.rmdir(eng)
-    if not os.path.exists(eng):
-        os.symlink(paths.ENGINE, eng)
+    eng_sha = copy_engine(os.path.join(out, "engine"))
     rp, changed = os.path.join(out, "reader.md"), []
     if os.path.exists(rp):
         text = open(rp, encoding="utf-8").read()
@@ -131,11 +127,25 @@ def prepare(date, kind, out, inputs=None):
                 got[n] = (how.get(n) or "given", open(p, "rb").read())
     for n, (_, b) in got.items():
         open(os.path.join(work, n), "wb").write(gzip.decompress(b))
-    stamp = {**day, "live": paths.HOME, "engine": {"path": paths.ENGINE, "version": version(paths.ENGINE)},
+    stamp = {**day, "live": paths.HOME, "engine": {"from": paths.ENGINE, "commit": eng_sha, "version": version(paths.ENGINE)},
              "archive_from": day["after"], "inputs": {n: got[n][0] if n in got else "missing" for n in INPUTS},
              "changed": changed, "never": "push, publish, read or write the reader's page database"}
     json.dump(stamp, open(os.path.join(out, "replay.json"), "w", encoding="utf-8"), indent=1)
     return {"ok": True, "out": out, **stamp, "env": {"MORNING_FOLD_HOME": out, "MORNING_FOLD_WORK": work}}
+
+
+def copy_engine(dest):
+    """The engine running this tool, copied into the replay as its own engine/: its committed HEAD when it is a git
+    checkout (returns the commit), else its files without .git. Never a link: nothing in a replay reaches the engine."""
+    import shutil
+    if os.path.isdir(dest) and not os.listdir(dest):
+        os.rmdir(dest)
+    r = subprocess.run(["git", "-C", paths.ENGINE, "archive", "HEAD"], capture_output=True)
+    if r.returncode == 0 and r.stdout:
+        untar(r.stdout, dest)
+        return subprocess.run(["git", "-C", paths.ENGINE, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    shutil.copytree(paths.ENGINE, dest, ignore=shutil.ignore_patterns(".git"))
+    return None
 
 
 def version(engine):

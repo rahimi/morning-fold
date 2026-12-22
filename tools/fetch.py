@@ -77,7 +77,7 @@ if paths.REPLAY:      # a frozen day (tools/replay.py): nothing from the web, on
 
     def _offline(*a, **k):
         raise OSError("replay: no network (a frozen day reads the archive only)")
-    socket.socket.connect = socket.socket.connect_ex = socket.create_connection = _offline
+    socket.socket.connect = socket.socket.connect_ex = socket.create_connection = socket.getaddrinfo = _offline
 
 CHROME = "130"
 HEADERS = {
@@ -392,9 +392,20 @@ def profile(nodes, edges):
     return [q for q in qs if q.strip()], names
 
 
-def rank(items, nodes, edges):
-    for i in items:     # the item's id through the run: reporter batches, candidates and refusals name it
+def label(items):
+    """Each item's id through the run: reporter batches, candidates and refusals name it."""
+    for i in items:
         i["id"] = graph.item_id(i["url"])
+    return items
+
+
+def day():
+    """Today, or the replayed day in a replay."""
+    return datetime.date.fromisoformat(paths.REPLAY["date"]) if paths.REPLAY else datetime.date.today()
+
+
+def rank(items, nodes, edges):
+    label(items)
     if not items:
         return items
     qs, names = profile(nodes, edges)
@@ -407,7 +418,7 @@ def rank(items, nodes, edges):
     texts = [f"{i.get('title', '')}. {i.get('summary', '')}" for i in items]
     V = graph.embed(texts)
     sim = (V @ Q.T).max(axis=1)
-    today = datetime.date.fromisoformat(paths.REPLAY["date"]) if paths.REPLAY else datetime.date.today()
+    today = day()
     for i, s, t in zip(items, sim, texts):
         tl = t.lower()
         hits = sorted({nm for nm in names if re.search(r"(?<!\w)" + re.escape(nm) + r"(?!\w)", tl)})

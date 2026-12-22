@@ -95,6 +95,7 @@ __pycache__/
 .venv/
 graph/.lock
 graph/vectors.npz.tmp
+replay.json
 backfill/audio/
 backfill/.lock
 """
@@ -239,6 +240,8 @@ def cmd_hook(args):
 def cmd_check(args):
     problems, warnings = [], []
     home = paths.HOME
+    if paths.REPLAY_IGNORED:
+        warnings.append(paths.REPLAY_IGNORED + ": remove it (unset the variable, delete replay.json) unless this is a replay copy")
     r = paths.reader()
     if not r["path"]:
         problems.append(f"no reader.md in {home} (set MORNING_FOLD_HOME or run from the instance)")
@@ -541,6 +544,8 @@ def self_test(prev, res):
 
 
 def cmd_update(args):
+    if paths.REPLAY:      # a replay copy's engine is a throwaway copy, never updated
+        report({"update": False, "reason": "replay: the engine is not updated in a replay copy"}, 1)
     if git("rev-parse", "HEAD") is None:
         report({"update": False, "reason": f"{paths.ENGINE} is not a git checkout (an unpacked archive?)"})
     if "--verify" in args:

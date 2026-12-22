@@ -11,11 +11,11 @@
  "items": {"ranked": 84, "read": 31},
  "reporters": [{"agent": "reporter: batch 1", "items": ["4f1c2a9e0b7d", "a83e5d10c6f2"], "articles": 6, "skipped": 2, "facts": 11}],
  "candidates": [
-  {"id": "c1", "headline": "Halcyon Mutual puts its claims bot on the payroll", "items": ["4f1c2a9e0b7d"], "agent": "reporter: batch 1", "impact": 3, "novelty": 3, "depth": 2, "origins": 2, "total": 10,
-   "corroboration_search": "items list copies: none; graph also-list: none; WebSearch 'Halcyon Mutual 38 percent glass claims': insurer's own release found (primary source, counts 2)",
+  {"id": "c1", "claim": "Halcyon Mutual puts its claims bot on the payroll", "items": ["4f1c2a9e0b7d"], "agent": "reporter: batch 1", "impact": 3, "novelty": 3, "depth": 2, "origins": 2, "total": 10,
+   "corroboration": "items list copies: none; graph also-list: none; WebSearch 'Halcyon Mutual 38 percent glass claims': insurer's own release found (primary source, counts 2)",
    "result": "story"},
-  {"id": "c2", "headline": "Tallyfern signs a second insurer", "items": ["article:tallyfern-signs-a-second-insurer"], "agent": "editor",
-   "impact": 2, "novelty": 2, "depth": 1, "origins": 1, "total": 6, "corroboration_search": "", "result": "in_brief"}
+  {"id": "c2", "claim": "Tallyfern signs a second insurer", "items": ["article:tallyfern-signs-a-second-insurer"], "agent": "editor",
+   "impact": 2, "novelty": 2, "depth": 1, "origins": 1, "total": 6, "corroboration": "", "result": "in_brief"}
  ],
  "dossiers": [{"story": 1, "entities": ["Halcyon Mutual", "Tallyfern"]}],
  "desk_check": [{"item": "s1", "what": "one claim lacked its source in the draft; added"}],

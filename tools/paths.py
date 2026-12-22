@@ -46,17 +46,33 @@ WORK = find_work()
 def find_replay():
     """A frozen-day replay (tools/replay.py): $MORNING_FOLD_REPLAY (a date), else the copy's replay.json, else None.
     In a replay fetch.py serves articles from archive/ and refuses the network, and graph.py's clock stands at the
-    replayed run's start (`now`)."""
+    replayed run's start (`now`). Honoured only in a repository without an `origin` remote (a replay copy has none) and,
+    for replay.json, not in the live instance it was copied from: a live paper never goes offline by a stray file or
+    variable. (signal, None) when it is ignored, with the reason in REPLAY_IGNORED."""
+    global REPLAY_IGNORED
     day = os.environ.get("MORNING_FOLD_REPLAY")
-    if day:
-        return {"date": day, "now": day + "T06:00:00Z"}
     try:
-        r = json.load(open(os.path.join(HOME, "replay.json"), encoding="utf-8"))
-        return r if isinstance(r, dict) and r.get("date") else None
+        r = {"date": day, "now": day + "T06:00:00Z"} if day else json.load(open(os.path.join(HOME, "replay.json"), encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    if not isinstance(r, dict) or not r.get("date"):
+        return None
+    import subprocess
+    try:
+        origin = subprocess.run(["git", "-C", HOME, "remote", "get-url", "origin"], capture_output=True, timeout=10).returncode == 0
+    except Exception:
+        origin = False
+    why = "this repository has an origin remote" if origin else \
+        "this is the live instance the replay copied" if r.get("live") and os.path.realpath(r["live"]) == os.path.realpath(HOME) else None
+    if why:
+        REPLAY_IGNORED = f"replay signal ({'MORNING_FOLD_REPLAY' if day else 'replay.json'}) ignored: {why}"
+        import sys
+        print(f"warning: {REPLAY_IGNORED}", file=sys.stderr)
+        return None
+    return r
 
 
+REPLAY_IGNORED = None
 REPLAY = find_replay()
 
 
