@@ -2,6 +2,14 @@
 
 What each engine release changes in a reader's paper, newest first. Instances take the latest release tag (`reader.md`'s `engine_updates`); the dreaming run installs it and tells the reader the first section below. "Instance changes" lists what an instance must change by hand or by the run before the release works; most releases have none.
 
+## 0.6.0
+
+### What changes in your paper
+- The run log can note how many tokens the run used (main session, sub-agents, per model) and how often it compacted its memory, read from the session's own transcript; nothing leaves your repository. The dreaming run adds the small hook that counts compactions to `.claude/settings.json` itself, as it does after every update.
+
+### Instance changes
+- None.
+
 ## 0.5.2
 
 ### What changes in your paper

@@ -19,6 +19,8 @@ Each reader's paper lives in their own **private** repository (the instance), wi
 - `graph/`, `archive/`, `index/`: everything the paper has learned, and copies of every article and transcript it read;
 - `issues/`, `runs/`: every issue and the run logs, including what the reader's replies changed.
 
+A run log may also hold the run's token usage (`tools/usage.py`): counts only, read from the session's own Claude Code transcript on the run's machine (and a `.work/compactions.jsonl` line per compaction, written by the paper's PreCompact hook). No transcript text is copied and nothing is sent anywhere.
+
 The replies, answers, reactions and reading records themselves are stored with each published page on claude.ai, in the page's own database, which only the page's owner reads.
 
 Together that is a detailed profile of one person and their work, and the archive holds other publishers' texts. It must stay private: never make it public, never add it to a public organisation, never push it into the engine. The engine is a submodule so that a `git add -A` in the instance can never push content into it.

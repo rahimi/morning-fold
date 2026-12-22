@@ -40,7 +40,8 @@ class Hook(unittest.TestCase):
         before = open(os.path.join(home, ".claude", "settings.json")).read()
         self.assertEqual(self.hook(home), (0, "ok"))
         self.assertEqual(open(os.path.join(home, ".claude", "settings.json")).read(), before)
-        self.assertEqual(settings(home), {"hooks": {"SessionStart": [{"hooks": [instance.HOOK]}]}})
+        self.assertEqual(settings(home), {"hooks": {"SessionStart": [{"hooks": [instance.HOOK]}],
+                                                    "PreCompact": [{"hooks": [instance.COMPACT_HOOK]}]}})
 
     def test_other_keys_and_hooks_are_kept(self):
         home = tmp_home(self)
@@ -70,6 +71,16 @@ class Hook(unittest.TestCase):
         self.assertEqual(self.hook(home), (0, "written"))
         self.assertEqual(settings(home)["hooks"]["SessionStart"],
                          [empty, {"hooks": [instance.HOOK]}, {"matcher": "startup", "hooks": [mine]}])
+
+    def test_the_compaction_hook_joins_a_users_own_and_never_fails(self):
+        home = tmp_home(self)
+        write(home, {"hooks": {"SessionStart": [{"hooks": [instance.HOOK]}], "PreCompact": [{"hooks": [OTHER]}]}})
+        self.assertEqual(self.hook(home, "--check"), (1, "missing"))
+        self.assertEqual(self.hook(home), (0, "written"))
+        self.assertEqual(settings(home)["hooks"]["PreCompact"], [{"hooks": [OTHER]}, {"hooks": [instance.COMPACT_HOOK]}])
+        r = subprocess.run(["bash", "-c", instance.COMPACT_HOOK["command"]], input="not json", capture_output=True,
+                           text=True, env={**os.environ, "CLAUDE_PROJECT_DIR": os.path.join(home, "nowhere")})
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
 
     def test_invalid_settings_are_left_alone(self):
         home = tmp_home(self)

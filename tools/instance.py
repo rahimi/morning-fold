@@ -46,10 +46,11 @@
       the reason. While feedback_relay is the placeholder (no relay deployed) it sends nothing (exit 0).
 
   python3 engine/tools/instance.py hook [--check]
-      Writes the paper's SessionStart hook into .claude/settings.json: one command, the same for every engine
-      release, that in a cloud session checks the engine submodule out and runs engine/tools/session_start.sh
-      (it installs what the engine needs and the cached setup lacks). Every other key and hook stays; only an
-      entry that runs session_start.sh is replaced. Prints JSON {hook: ok|written|missing|outdated, path}.
+      Writes the paper's hooks into .claude/settings.json, each one command the same for every engine release:
+      SessionStart, in a cloud session, checks the engine submodule out and runs engine/tools/session_start.sh
+      (it installs what the engine needs and the cached setup lacks); PreCompact records each compaction for
+      tools/usage.py. Every other key and hook stays; only an entry that runs session_start.sh or
+      usage.py --compacted is replaced. Prints JSON {hook: ok|written|missing|outdated, path}.
       --check: only reports (exit 1 when missing or outdated).
 
   python3 engine/tools/instance.py sync [--push] [--prune]
@@ -177,30 +178,45 @@ HOOK = {"type": "command", "timeout": 300,
                    '[ -e engine/.git ] || git submodule update --init -q engine; bash engine/tools/session_start.sh; exit 0'}
 
 
-def own_hook(h):
+# Before a compaction: usage.py counts the session's compactions from this record (a run log's `usage`).
+COMPACT_HOOK = {"type": "command", "timeout": 10,
+                "command": 'cd "$CLAUDE_PROJECT_DIR" 2>/dev/null && python3 engine/tools/usage.py --compacted >/dev/null 2>&1; exit 0'}
+HOOKS = {"SessionStart": HOOK, "PreCompact": COMPACT_HOOK}
+
+
+def own_hook(h, event="SessionStart"):
     c = h.get("command", "")
+    if event == "PreCompact":
+        return c == COMPACT_HOOK["command"] or "engine/tools/usage.py --compacted" in c and c.startswith("cd ")
     return c == HOOK["command"] or c.startswith(PREFIX) and "engine/tools/session_start.sh" in c
 
 
 def hook_state():
-    """(state, path, settings with the hook in place): ok, missing or outdated. Ours sits alone in its own group
-    without a matcher; anything else of ours is moved there. Raises ValueError on a file that isn't settings."""
+    """(state, path, settings with the hooks in place): ok, missing or outdated. Each of ours (SessionStart, PreCompact)
+    sits alone in its own group without a matcher; anything else of ours is moved there. Raises ValueError on a file
+    that isn't settings."""
     p = os.path.join(paths.HOME, ".claude", "settings.json")
     try:
         cfg = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
-        groups = cfg.setdefault("hooks", {}).setdefault("SessionStart", [])
-        own = [(n, h) for n, g in enumerate(groups) for h in g["hooks"] if own_hook(h)] if isinstance(groups, list) else 0
+        states = [place(cfg, event, hook) for event, hook in HOOKS.items()]
     except (ValueError, AttributeError, TypeError, KeyError) as e:
         raise ValueError(f"{type(e).__name__}: {e}")
-    if own == 0:
-        raise ValueError("hooks.SessionStart is not a list")
-    state = "missing" if not own else "ok" if [groups[n] for n, _ in own] == [{"hooks": [HOOK]}] else "outdated"
+    state = "ok" if set(states) == {"ok"} else "outdated" if "outdated" in states else "missing"
+    return state, p, cfg
+
+
+def place(cfg, event, hook):
+    groups = cfg.setdefault("hooks", {}).setdefault(event, [])
+    if not isinstance(groups, list):
+        raise ValueError(f"hooks.{event} is not a list")
+    own = [(n, h) for n, g in enumerate(groups) for h in g["hooks"] if own_hook(h, event)]
+    state = "missing" if not own else "ok" if [groups[n] for n, _ in own] == [{"hooks": [hook]}] else "outdated"
     emptied = {id(groups[n]) for n, _ in own}
     for n, h in own:
         groups[n]["hooks"].remove(h)
-    groups.insert(own[0][0] if own else len(groups), {"hooks": [HOOK]})
-    cfg["hooks"]["SessionStart"] = [g for g in groups if g["hooks"] or id(g) not in emptied]
-    return state, p, cfg
+    groups.insert(own[0][0] if own else len(groups), {"hooks": [hook]})
+    cfg["hooks"][event] = [g for g in groups if g["hooks"] or id(g) not in emptied]
+    return state
 
 
 def cmd_hook(args):
@@ -371,7 +387,7 @@ def cmd_check(args):
     try:
         state = hook_state()[0]
         if state != "ok":
-            warnings.append(f".claude/settings.json: the SessionStart hook is {state} "
+            warnings.append(f".claude/settings.json: the paper's hooks are {state} "
                             "(cloud runs install what the engine needs with it): python3 engine/tools/instance.py hook")
     except ValueError as e:
         warnings.append(f".claude/settings.json is not valid settings JSON ({e}): fix it, then instance.py hook")
