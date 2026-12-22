@@ -17,7 +17,7 @@ Each reader's paper lives in their own **private** repository (the instance), wi
 - `reader.md`: who the reader is, their beats, the companies and people they watch (possibly their employer and investments), their schedule and settings;
 - `sources.json` and `theses.json`: what they read and what they forecast;
 - `graph/`, `archive/`, `index/`: everything the paper has learned, and copies of every article and transcript it read;
-- `issues/`, `runs/`: every issue and the run logs, including what the reader's replies changed.
+- `issues/`, `runs/`: every issue and the run logs, including what the reader's replies changed, and each run's replay inputs (the ranked items, the start-up brief, the draft before the desk check).
 
 A run log also holds the run's manifest (`tools/usage.py`), and `traces/` its trace: models, token counts, durations, tool counts and a hash of each sub-agent's prompt, read from the session's own Claude Code transcript on the run's machine (and a `.work/compactions.jsonl` line per compaction, written by the paper's PreCompact hook). No transcript or prompt text is copied and nothing is sent anywhere.
 

@@ -11,6 +11,8 @@ Prints the run manifest (models per role, harness and engine version, tokens, co
 `run_telemetry: full` (default base), writes the trace to traces/<date>-<kind>.jsonl: one OpenTelemetry TracesData (OTLP/JSON) per line, one line per run (a re-run replaces
 its line), one span per agent: the editor's session is the root, each sub-agent a child of whoever started it.
 `otel-tui --from-json-file <file>` shows it. Sending it to an OTLP collector (protobuf) is not built.
+--into also keeps the run's replay inputs, written to the work dir during this run: items.json (fetch.py sources),
+brief.json (graph.py brief) and draft.md (the draft as the desk check got it), gzipped in runs/<date>-<kind>-inputs/.
 
 Tokens: `input` is Claude's input_tokens, which EXCLUDE cache reads and writes (OpenTelemetry's input_tokens include
 them): never add input tokens across harnesses. A count the transcript doesn't give is null, never 0. Prompts are kept
@@ -21,6 +23,7 @@ Reads local files only and sends nothing. Never fails a run: on any problem it p
 import collections
 import datetime
 import glob
+import gzip
 import hashlib
 import json
 import os
@@ -33,6 +36,7 @@ import paths
 
 SCHEMA = 1           # mf.schema: the version of this record
 TOKENS = ("input", "output", "cache_read", "cache_write", "reasoning")
+INPUTS = ("items.json", "brief.json", "draft.md")     # what a replay of the run needs, from the work dir
 
 
 # ---- the Claude Code adapter: all knowledge of its transcript format is in these two functions ----
@@ -255,6 +259,20 @@ def write_trace(td, run):
     return os.path.relpath(p, paths.HOME)
 
 
+def keep_inputs(run, since):
+    """Gzips this run's replay inputs from the work dir into runs/<run>-inputs/ (a file older than the run is
+    yesterday's and stays behind). Returns {file: bytes kept}."""
+    kept, d = {}, os.path.join(paths.HOME, "runs", run + "-inputs")
+    for name in INPUTS:
+        src = os.path.join(paths.WORK, name)
+        if os.path.isfile(src) and (since is None or os.path.getmtime(src) >= since):
+            os.makedirs(d, exist_ok=True)
+            data = gzip.compress(open(src, "rb").read(), 9, mtime=0)
+            open(os.path.join(d, name + ".gz"), "wb").write(data)
+            kept[os.path.relpath(os.path.join(d, name + ".gz"), paths.HOME)] = len(data)
+    return kept
+
+
 def default_transcript():
     if os.environ.get("CLAUDE_TRANSCRIPT_PATH"):
         return os.environ["CLAUDE_TRANSCRIPT_PATH"]
@@ -291,6 +309,12 @@ def main(args):
                     out["trace"] = write_trace(trace(s, out["engine"], run), run)
                 except Exception as e:
                     out["trace"] = {"ok": False, "reason": f"{type(e).__name__}: {e}"}
+            if run:
+                try:
+                    start = s and s["ok"] and s["agents"][0]["start"]
+                    out["inputs"] = keep_inputs(run, float(nanos(start)) / 1e9 if start else None)
+                except Exception as e:
+                    out["inputs"] = {"ok": False, "reason": f"{type(e).__name__}: {e}"}
             d["manifest"] = out
             open(log, "w", encoding="utf-8").write(json.dumps(d, indent=1, ensure_ascii=False) + "\n")
         except Exception as e:
