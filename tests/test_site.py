@@ -154,7 +154,9 @@ class Issue(unittest.TestCase):
                     '<meta http-equiv="refresh" content="0">', '<base href="/">', '<link rel="x" href="y">',
                     '<style>p{}</style>', '<svg><animate attributeName="href" to="x"/></svg>',
                     '<svg><circle onload="go()"/></svg>', '<div style="background:url(x)">a</div>',
-                    '<div style="width:expr\\65ssion(go())">a</div>', '<math><mi>x</mi></math>'):
+                    '<div style="width:expr\\65ssion(go())">a</div>', '<math><mi>x</mi></math>',
+                    '<p>t<svg viewBox="0 0 10 10"><title><img src=x onerror=go()></title></svg></p>',
+                    '<textarea><img src=x onerror=go()></textarea>'):
             self.assertTrue(check_issue.gate_problems(html.replace(story, bad + story, 1)), bad)
         self.assertTrue(check_issue.gate_problems(html.replace("</main>", "</main>\n<script>go()</script>", 1)))
         ok = '<img src="data:image/png;base64,AAAA" alt=""><a href="https://example.org/x">x</a><div style="margin:4px">y</div>'

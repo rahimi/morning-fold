@@ -93,8 +93,10 @@ URL_ATTRS = {"href", "src", "srcset", "xlink:href", "action", "formaction", "dat
 BOOK_TAGS = set("""section div p span h1 h2 h3 h4 h5 h6 a b i em strong small sub sup br hr ul ol li dl dt dd
     blockquote q cite figure figcaption img picture source table caption thead tbody tfoot tr th td col colgroup time
     abbr mark code pre s u del ins wbr details summary
-    svg g path rect circle ellipse line polyline polygon text tspan title desc defs lineargradient radialgradient
+    svg g path rect circle ellipse line polyline polygon text tspan desc defs lineargradient radialgradient
     stop""".split())
+# raw-text elements: html.parser reads their content as text, a browser may not (an svg title is parsed as markup)
+RAW = {"title", "textarea", "style", "xmp", "noembed", "noframes", "plaintext", "iframe", "noscript"}
 
 
 class Gate(HTMLParser):
@@ -102,13 +104,14 @@ class Gate(HTMLParser):
     and in the book (main) any element off BOOK_TAGS."""
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.scripts, self.bad, self.script, self.book = [], [], None, False
+        self.scripts, self.bad, self.script, self.book, self.raw = [], [], None, False, None
 
     def handle_starttag(self, tag, attrs):
         at = "line %d" % self.getpos()[0]
         if self.book and tag not in BOOK_TAGS:
             self.bad.append("<%s> at %s: not allowed in the pages" % (tag, at))
         self.book = self.book or tag == "main"
+        self.raw = tag if tag in RAW else None
         if tag == "script":
             self.script = (dict(attrs).get("type") or "").strip().lower(), at, []
         for k, v in attrs:
@@ -122,6 +125,7 @@ class Gate(HTMLParser):
                 self.bad.append("style that loads or escapes on <%s> at %s" % (tag, at))
 
     def handle_endtag(self, tag):
+        self.raw = None
         if tag == "main":
             self.book = False
         if tag == "script" and self.script:
@@ -131,6 +135,8 @@ class Gate(HTMLParser):
     def handle_data(self, data):
         if self.script:
             self.script[2].append(data)
+        if self.raw and "<" in data:
+            self.bad.append("markup inside <%s> at line %d" % (self.raw, self.getpos()[0]))
 
 
 @functools.lru_cache()
