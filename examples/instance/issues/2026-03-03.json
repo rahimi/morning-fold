@@ -9,7 +9,7 @@
    "deck": "The insurer moves motor-glass claims from pilot to production, and puts a number on it.",
    "body": ["Halcyon Mutual says its claims assistant settles simple glass claims end to end."],
    "from_memory": "On 27 February the supervisor proposed an inventory of customer-facing AI models (graph fact, sample).",
-   "stat": {"num": "38%", "label": "of glass claims settled without a handler in January (self-reported)"},
+   "stat": {"num": "38%", "label": "of glass claims settled without a handler in January (self-reported)", "fact": "e:ba6ab58b1e7af40a"},
    "my_read": "Watch whether Corvane or Brightwater name a glass-claims figure at Claims & Code; one more insurer would move the claims-savings thesis.",
    "sources": ["https://example.com/policy-desk/halcyon-glass-claims"],
    "origins_note": "Policy Desk plus Halcyon's own release (a primary source counts 2 for its own claim)",

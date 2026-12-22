@@ -72,6 +72,39 @@ class MemoryDate(unittest.TestCase):
             self.assertEqual(checks(lint.lint_issue(issue(from_memory=mem), lang="en"), "memory_date"), [], mem)
 
 
+class Receipt(unittest.TestCase):
+    """Every figure of the stat and the headline stands in the quote of the stat's fact, German or English format."""
+    EDGES = {"e:1": {"quote": "Die Halcyon Mutual zahlte rund 255,8 Mio. Euro, 4.600 Schäden wurden in 12 Prozent der Zeit erledigt"},
+             "e:2": {"quote": "an investment of 1.250 billion", "also": [{"quote": "Volumen von 3 Billionen Euro"}]}}
+
+    def found(self, stat, headline="Halcyon settles"):
+        return [(f["severity"], f["what"].split(" ")[0]) for f in
+                lint.lint_issue(issue(stat=stat, headline=headline), lang="en", edges=self.EDGES) if f["check"] == "receipt"]
+
+    def test_figures_trace_to_the_facts_quote(self):
+        self.assertEqual(self.found({"num": "€256m", "label": "paid in 2025, on 3 March", "fact": "e:1"},
+                                    "Halcyon settles 4,600 claims at 12%"), [])
+        self.assertEqual(self.found({"num": "4.6k", "label": "claims", "fact": ["e:1"]}), [])
+        self.assertEqual(self.found({"num": "€1.25bn", "label": "invested", "fact": "e:2"}), [])
+        self.assertEqual(self.found("€257m paid (e:1 says otherwise)"), [("warning", "the")])          # no fact id
+        self.assertEqual(self.found({"num": "€257m", "label": "paid", "fact": "e:1"}), [("warning", "257m")])
+        self.assertEqual(self.found({"num": "13%", "label": "of the time", "fact": "e:1"}), [("warning", "13%")])
+        self.assertEqual(self.found({"num": "12", "label": "teams", "fact": "e:1"}), [("warning", "12")])   # 12 Prozent
+        self.assertEqual(self.found({"num": "38%", "label": "settled", "fact": "e:9"}),
+                         [("warning", "fact"), ("warning", "38%")])
+        self.assertEqual(self.found({"num": "€3bn", "label": "volume", "fact": "e:2"}), [("error", "3bn:")])
+        self.assertEqual(self.found({"num": "€3tn", "label": "volume", "fact": "e:2"}), [])
+        self.assertEqual(self.found({"num": "", "label": "no figure in 2025"}), [])
+
+    def test_numbers_read_both_formats(self):
+        val = lambda t: sorted({str(v.normalize()) for _, _, rs in lint.numbers(t) for v, _, _ in rs})
+        self.assertEqual(val("1,2 Mrd."), ["1.2E+9"])
+        self.assertEqual(val("1.234,5"), ["1234.5"])
+        self.assertEqual(val("4.600"), ["4.6", "4.6E+3"])
+        self.assertEqual(val("92.8%gross"), ["92.8"])
+        self.assertEqual(val("in 2025, Q3 and on 3 March, 4changes"), [])
+
+
 class Cli(unittest.TestCase):
     def test_example_issues_are_clean_and_items_are_named(self):
         for f in ("2026-03-03.json", "2026-03-04.json"):

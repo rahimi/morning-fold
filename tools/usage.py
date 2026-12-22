@@ -21,7 +21,8 @@ brief.json (graph.py brief), draft.md (the draft as the desk check got it) and m
 before the rival read), gzipped in runs/<date>-<kind>-inputs/. On an issue run it adds "rival": the hashes of that
 My read before the rival read and as published, and whether it changed, and "items": each printed story and In brief
 item joined to the sub-agent and model that produced its candidate, its desk-check fixes and rival objections, and each
-quote the grounding check refused joined to its reporter batch and printed item (RUN.md, "Ids through the run").
+quote the grounding check refused joined to its reporter batch and printed item (RUN.md, "Ids through the run"), and
+"checks": lint.py's findings on issues/<date>.json by item (a stat whose figures no fact's quote holds is logged there).
 
 Tokens: `input` is Claude's input_tokens, which EXCLUDE cache reads and writes (OpenTelemetry's input_tokens include
 them): never add input tokens across harnesses. A count the transcript doesn't give is null, never 0. Prompts are kept
@@ -374,6 +375,13 @@ def joined(log, date, s, since):
     return {"printed": printed, "refusals": refusals}
 
 
+def checks(date):
+    """lint.py's fixed checks of the issue as published (issues/<date>.json): findings by item, counts, errors."""
+    import lint
+    iss = json.load(open(os.path.join(paths.HOME, "issues", date + ".json"), encoding="utf-8"))
+    return lint.report(lint.lint_issue({"date": date, **iss} if isinstance(iss, dict) else {"date": date}))
+
+
 def keep_inputs(run, since):
     """Gzips this run's replay inputs from the work dir into runs/<run>-inputs/ (a file older than the run is
     yesterday's and stays behind). Returns {file: bytes kept}."""
@@ -458,6 +466,7 @@ def main(args):
             if run and run.endswith("-issue"):
                 out["rival"] = soft(rival, run[:10], since)
                 out["items"] = soft(joined, d, run[:10], s, since)
+                out["checks"] = soft(checks, run[:10])
             d["manifest"] = out
             open(log, "w", encoding="utf-8").write(json.dumps(d, indent=1, ensure_ascii=False) + "\n")
         except Exception as e:

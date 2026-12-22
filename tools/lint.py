@@ -14,10 +14,16 @@ Prints {"findings": [{check, item, severity, what, text}], "counts": {check: n}}
   "billion": a Milliarde).
 - memory_date: From the memory gives no date before the issue's day ("On 3 May", "in April", "07/2025", "2025-05-03"):
   a remembered claim is dated and older than the run.
-Reads issues/*.json and the reader's `language` from the instance; writes nothing.
+- receipt: every number in a story's stat and headline stands in the quote of the stat's fact (`stat.fact`: the id of
+  the graph edge, or a list of ids), after reading German and English formats alike ("1,2 Mrd." = "1.2bn", "4.600" =
+  "4,600"), to the stat's own precision ("€256m" holds for "255,8 Mio."); years and dates are not figures. A stat
+  without a fact id, an id the graph doesn't hold and a number no quote holds are warnings, logged by usage.py; a
+  "billion" whose quote says "Billionen" (10^12) is an error.
+Reads the issue, the graph's edges and the reader's `language` from the instance; writes nothing.
 """
 import datetime
 import json
+from decimal import Decimal
 import os
 import re
 import sys
@@ -162,6 +168,89 @@ def items(issue):
     return out
 
 
+SCALE = {"k": 3, "tsd": 3, "tausend": 3, "thousand": 3, "m": 6, "mn": 6, "mio": 6, "million": 6, "millions": 6,
+         "millionen": 6, "bn": 9, "billion": 9, "billions": 9, "mrd": 9, "milliarde": 9, "milliarden": 9, "bio": 12,
+         "billionen": 12, "trillion": 12, "trillions": 12, "tn": 12}
+PCT = {"%", "prozent", "percent", "per cent", "pc"}
+NUM_RX = re.compile(r"(?<![\w.,/])(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)(?:\s?(%)|\s?("
+                    + alt(SCALE.keys() | PCT - {"%"}) + r")(?![^\W\d_])\.?|(?![\w%]|[.,]\d))", re.I)
+
+
+def readings(s):
+    """The values a numeral can be: (Decimal, digits after the separator). "1.234,5" and "1,234.5" are one value;
+    "4.600" and "4,600" are both 4.6 and 4600; "2,5" is 2.5."""
+    seps = re.findall(r"[.,]", s)
+    if not seps:
+        return [(Decimal(s), 0)]
+    if len(set(seps)) == 2:
+        dec = seps[-1]
+        whole, frac = s.rsplit(dec, 1)
+        return [(Decimal(re.sub(r"[.,]", "", whole) + "." + frac), len(frac))]
+    parts = s.split(seps[0])
+    if len(parts) > 2:
+        return [(Decimal("".join(parts)), 0)]
+    out = [(Decimal(parts[0] + "." + parts[1]), len(parts[1]))]
+    return out + [(Decimal(parts[0] + parts[1]), 0)] if len(parts[1]) == 3 else out
+
+
+def numbers(text):
+    """[(numeral as written, kind, [(value, quantum, power)])]: kind "%" or ""; quantum is half a unit of the
+    numeral's last digit, so "4.6m" stands for 4.55m to 4.65m. Years (1900 to 2100, bare) and dates are no figures.
+    "Billion" with a capital is both 10^9 (English) and 10^12 (German); "Billionen" and "Bio." are 10^12."""
+    t = text
+    for rx in DATE_RX:
+        t = rx.sub(lambda m: " " * len(m.group()), t)
+    out = []
+    for m in NUM_RX.finditer(t):
+        num, word = m.group(1), m.group(2) or m.group(3)
+        unit = (word or "").lower()
+        if not unit and re.fullmatch(r"(19|20)\d\d", num):
+            continue
+        pows = [0] if unit in PCT or not unit else [SCALE[unit]] + ([12] if word == "Billion" else [])
+        out.append((m.group(0).strip(), "%" if unit in PCT else "",
+                    [(v * Decimal(10) ** p, Decimal(10) ** (p - d) / 2, p) for v, d in readings(num) for p in pows]))
+    return out
+
+
+def held(n, quoted, swap=False):
+    """Does a quoted numeral hold numeral n? With swap, a German 10^12 is read as 10^9 (the false friend)."""
+    _, kind, rs = n
+    for _, qkind, qrs in quoted:
+        if qkind == kind and any(abs((w / 1000 if swap and p == 12 else w) - v) <= q * Decimal("1.0001")
+                                 for v, q, _ in rs for w, _, p in qrs):
+            return True
+    return False
+
+
+def receipt(texts, quotes):
+    """[(numeral, "ok" | "miss" | "false_friend")] for every figure in texts against the quotes."""
+    quoted = [n for q in quotes for n in numbers(q)]
+    return [(n[0], "ok" if held(n, quoted) else "false_friend" if held(n, quoted, True) else "miss")
+            for t in texts for n in numbers(t)]
+
+
+def receipt_findings(it, edges):
+    stat = it.get("stat")
+    texts = [flat(stat), it.get("headline") if isinstance(it.get("headline"), str) else ""]
+    if not any(numbers(t) for t in texts):
+        return []
+    ids = stat.get("fact") if isinstance(stat, dict) else None
+    ids = [ids] if isinstance(ids, str) else [i for i in ids if isinstance(i, str)] if isinstance(ids, list) else []
+    figs = ", ".join(n[0] for t in texts for n in numbers(t))
+    if not ids:
+        return [("receipt", "warning", "the stat has no fact id (stat.fact): %s untraced" % figs, texts[0][:120])]
+    out = [("receipt", "warning", "fact %s is not in the graph" % i, texts[0][:120]) for i in ids if i not in edges]
+    quotes = [q for i in ids if i in edges for q in [edges[i].get("quote")] + [a.get("quote") for a in edges[i].get("also") or []]
+              if isinstance(q, str)]
+    for num, got in receipt(texts, quotes):
+        if got == "miss":
+            out.append(("receipt", "warning", "%s is in no quote of %s" % (num, ", ".join(ids)), texts[0][:120]))
+        elif got == "false_friend":
+            out.append(("receipt", "error", "%s: the quote says Billion(en), the German 10^12; in English that is a trillion"
+                        % num, texts[0][:120]))
+    return out
+
+
 def finding(check, item, sev, what, text):
     return {"check": check, "item": item, "severity": sev, "what": what, "text": text}
 
@@ -174,8 +263,11 @@ def lint_text(text, date, lang):
     return out
 
 
-def lint_issue(issue, lang=None):
+def lint_issue(issue, lang=None, edges=None):
     lang = lang or paths.cfg("language") or "en"
+    if edges is None and any(isinstance(s, dict) and s.get("stat") for s in issue.get("stories") or []):
+        import graph
+        edges = graph.load()[1]
     ref = datetime.date.fromisoformat(str(issue["date"])[:10])
     out = []
     for iid, it in items(issue):
@@ -183,6 +275,8 @@ def lint_issue(issue, lang=None):
         res = weekday_findings(text, ref) + format_findings(text, lang)
         if isinstance(it.get("from_memory"), str) and it["from_memory"].strip():
             res += memory_findings(it["from_memory"], ref)
+        if "stat" in it:
+            res += receipt_findings(it, edges or {})
         out += [finding(c, iid, s, w, t) for c, s, w, t in res]
     return out
 

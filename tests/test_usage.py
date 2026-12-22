@@ -155,6 +155,18 @@ class Usage(unittest.TestCase):
         self.usage("--transcript", FIXTURE, "--into", log2)
         self.assertNotIn("rival", json.load(open(log2))["manifest"])
 
+    def test_the_issues_fixed_checks_are_logged_by_item(self):
+        issue, log = os.path.join(self.home, "issues", "2030-01-07.json"), self.log()
+        json.dump({"stories": [{"id": "s1", "headline": "Halcyon settles 38% of glass claims",
+                                "stat": {"num": "38%", "label": "of glass claims", "fact": "e:ba6ab58b1e7af40a"}},
+                               {"id": "s2", "headline": "Corvane hires", "stat": {"num": "4.2m", "label": "contracts"}}],
+                   "in_brief": [{"id": "b1", "text": "Corvane reports on Wednesday, 8 January."}]}, open(issue, "w"))
+        self.usage("--transcript", FIXTURE, "--into", log)
+        c = json.load(open(log))["manifest"]["checks"]
+        self.assertEqual([(f["check"], f["item"], f["severity"]) for f in c["findings"]],
+                         [("receipt", "s2", "warning"), ("weekday", "b1", "error")])
+        self.assertEqual((c["counts"], c["errors"]), ({"receipt": 1, "weekday": 1}, 1))
+
     def test_an_agent_started_by_an_agent_nests_under_it(self):
         self.write(self.path, [call("m1", 1, 1)])
         sub = os.path.join(self.d, "session-1", "subagents")
