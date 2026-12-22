@@ -9,20 +9,24 @@ mostly calls, quote refusals (reporter), fixes and objections per printed item (
 tool errors and alarms (run); counts as log(1 + n). Each chart is a one-sided CUSUM in both directions on values
 standardised by a baseline of 20 runs (k = 1 sd, alarm above h = 6 sd; reset after an alarm): about 4% false alarms per
 100 runs at a 20-run baseline, a 2 sd shift caught in about 6 runs (EWMA or 3-sigma limits on 20 runs: 40-46%).
-The baseline is the first 20 runs with the same manifest dimensions (engine version, harness version, the editor's
-prompt hash, the role's served models; the editor's for the run's own features). A change of any of them is reported
-(`changes`) and starts a new baseline; until it has 20 runs the charts go on against the old one, and an alarm names
-the dimensions that changed since (`attributed`), or "input" when none did (the news, or a silent model change).
-A sub-agent's prompt holds its batch, so its hash changes every run and is no dimension.
+The baseline is the first 20 runs on the same served models (the role's; the editor's for the run's own features): a
+model change starts a new baseline, and until it has 20 runs the charts go on against the old one. Engine, harness and
+the editor's prompt change far too often to restart on (an engine release every few days): their changes are
+reported (`changes`) and named on every alarm within the 7 runs after one (`attributed`, with `changed`); such an
+alarm starts a new baseline from that run (the release's runs are the new normal once 20 are in), and an alarm
+with neither is "input" (the news, or a model that changed silently). A sub-agent's prompt holds its batch, so its hash
+changes every run and is no dimension. A count (refusals, fixes, objections, compactions, errors, alarms) is charted
+only when its baseline holds at least 10 events: rarer ones would false-alarm far above 4%. `persisted`: the next run
+still lay beyond k on the same side (the relay sends only those).
 
 week: the dreaming run's evaluation of the 7 days up to --date (its own run log excepted), as one compact block:
-cost per role (tokens and a price-weighted sum: input 1, cache write 1.25, cache read 0.1, output 5) against the 4 weeks
-before, compactions, alarms, articles that addressed the AI (the run logs' `addressed_to_ai`), failed manifests, the
+the issue runs' cost per role (a price-weighted token sum: input 1, cache write 1.25, cache read 0.1, output 5) against
+the issue runs of the 4 weeks before, compactions, alarms, articles that addressed the AI (the run logs' `addressed_to_ai`), failed manifests, the
 drift check (only with reader.md's run_telemetry: full), the reader's labels (data/labels.jsonl, after evals.py labels)
 and the calibration questions asked and answered in 28 days. `letter` lists what the reader should act on (a cost jump
 with its cause, a canary, an article that addressed the AI, a tier suggestion from an evaluation in
 data/tier_suggestion.json, calibration questions nobody answers); `relay` the content-free notes for the engine (a
-failed transcript adapter, drift that starts with an engine release). Both empty: nothing to say. --into puts the block
+failed transcript adapter, drift that starts with an engine release and persisted; a role outside RUN.md's is "other"). Both empty: nothing to say. --into puts the block
 into that run log as "evaluation" (a missing run log is not created).
 
 Reads local files only and sends nothing. Prints JSON.
@@ -40,6 +44,10 @@ import sys
 import paths
 
 K, H, BASELINE = 1.0, 6.0, 20
+WINDOW = 7              # runs after an engine, harness or prompt change whose alarms are attributed to it
+MIN_EVENTS = 10         # a count feature is charted only when its baseline runs hold this many events
+COUNTS = ("refusals", "fixes_per_item", "objections_per_item", "compactions", "tool_errors", "alarms")
+ROLES = ("editor", "reporter", "desk-check", "rival-read", "run")     # RUN.md's roles; any other is "other" outside
 FLOOR = {"tokens_in": 0.05, "tokens_out": 0.05, "refusals": 0.25, "compactions": 0.25, "tool_errors": 0.25,
          "alarms": 0.25}        # the smallest sd a chart assumes (a constant baseline would make any change infinite)
 PRICE = {"input": 1, "cache_write": 1.25, "cache_read": 0.1, "output": 5}      # relative to an input token
@@ -89,13 +97,15 @@ def features(m):
     printed = [p for p in items.get("printed") or [] if isinstance(p, dict)]
     for role, key, name in (("desk-check", "desk_check", "fixes_per_item"), ("rival-read", "rival_read", "objections_per_item")):
         if printed and role in out:
-            out[role][name] = sum(p.get(key) or 0 for p in printed) / len(printed)
+            n = sum(p.get(key) or 0 for p in printed if isinstance(p.get(key), int))
+            out[role].update({name: n / len(printed), "n:" + name: n})
+    count = lambda role, name, n: out[role].update({name: lg(n), "n:" + name: n})
     if isinstance(items.get("refusals"), list) and "reporter" in out:
-        out["reporter"]["refusals"] = lg(len(items["refusals"]))
+        count("reporter", "refusals", len(items["refusals"]))
     f = m.get("failures") or {}
-    out["run"].update(compactions=lg((m.get("compactions") or {}).get("count") or 0),
-                      tool_errors=lg(sum(v for v in (f.get("tool_errors") or {}).values() if isinstance(v, int))),
-                      alarms=lg(len(m.get("alarms") or [])))
+    count("run", "compactions", (m.get("compactions") or {}).get("count") or 0)
+    count("run", "tool_errors", sum(v for v in (f.get("tool_errors") or {}).values() if isinstance(v, int)))
+    count("run", "alarms", len(m.get("alarms") or []))
     return out
 
 
@@ -106,13 +116,19 @@ def value(f, name):
 
 
 def baseline(seg):
-    """{feature: (mean, sd)} of a segment's runs: features most of them have; of the tools, those with a share of 10%+."""
+    """{feature: (mean, sd)} of a segment's runs: features most of them have; of the tools, those with a share of 10%+;
+    of the counts, those with MIN_EVENTS events."""
     stats = {}
-    for name in sorted({k for _, f in seg for k in f}):
+    for name in sorted({k for _, f in seg for k in f if not k.startswith("n:")}):
         xs = [x for _, f in seg if (x := value(f, name)) is not None]
-        if len(xs) * 2 < len(seg) or len(xs) < 2 or name.startswith("tool:") and statistics.fmean(xs) < 0.1:
+        if len(xs) * 2 < len(seg) or len(xs) < 2 or name.startswith("tool:") and statistics.fmean(xs) < 0.1 \
+                or name in COUNTS and sum(f.get("n:" + name) or 0 for _, f in seg) < MIN_EVENTS:
             continue
-        stats[name] = (statistics.fmean(xs), max(statistics.stdev(xs), FLOOR.get(name, 0.05)))
+        mu, sd = statistics.fmean(xs), max(statistics.stdev(xs), FLOOR.get(name, 0.05))
+        if name in COUNTS:        # at least the spread a Poisson count of that mean has (20 runs underestimate it)
+            n = statistics.fmean(f.get("n:" + name) or 0 for _, f in seg)
+            sd = max(sd, mu / math.sqrt(n) if name.endswith("_per_item") else math.sqrt(n) / (1 + n))
+        stats[name] = (mu, sd)
     return stats
 
 
@@ -120,10 +136,10 @@ class Cusum:
     """One-sided CUSUM both ways on standardised values; an alarm resets its side."""
 
     def __init__(self, mean, sd):
-        self.mean, self.sd, self.hi, self.lo = mean, sd, 0.0, 0.0
+        self.mean, self.sd, self.hi, self.lo, self.z = mean, sd, 0.0, 0.0, 0.0
 
     def step(self, x):
-        z = (x - self.mean) / self.sd
+        z = self.z = (x - self.mean) / self.sd
         self.hi, self.lo = max(0.0, self.hi + z - K), max(0.0, self.lo - z - K)
         for side, s in (("up", self.hi), ("down", self.lo)):
             if s > H:
@@ -141,26 +157,42 @@ def check(runs, since=None):
                 streams[(kind, role)].append((date, dims(m, role), f))
     alarms, changes, warming, charts = [], [], [], 0
     for (kind, role), rows in sorted(streams.items()):
-        ref, key, seg, cs = None, None, [], {}
-        for date, d, f in rows:
-            if d != key:
-                if key is not None:
-                    changes.append({"date": date, "kind": kind, "role": role,
-                                    "dims": {k: [key[k], d[k]] for k in d if key[k] != d[k]}})
-                key, seg, cs = d, [], {}       # a new baseline starts; the old one charts until it is complete
+        ref, model, prev, seg, cs, recent, waiting = None, None, None, [], {}, {}, {}
+        for i, (date, d, f) in enumerate(rows):
+            if prev is not None and prev != d:
+                diff = {k: [prev[k], d[k]] for k in d if prev[k] != d[k]}
+                changes.append({"date": date, "kind": kind, "role": role, "dims": diff})
+                recent.update({k: (v, i) for k, v in diff.items() if k != "model"})
+            prev = d
+            if d["model"] != model or not seg:
+                model, seg, cs = d["model"], [], {}       # a new baseline; the old one charts until it is complete
             seg.append((date, f))
             if ref:
-                why = {k: [ref["dims"][k], d[k]] for k in d if ref["dims"][k] != d[k]}
+                why = {k: v for k, (v, at) in recent.items() if i - at < WINDOW}
+                if ref["model"] != d["model"]:
+                    why["model"] = [ref["model"], d["model"]]
+                restart = False
                 for name, (mu, sd) in ref["stats"].items():
                     x = value(f, name)
-                    hit = x is not None and cs.setdefault(name, Cusum(mu, sd)).step(x)
+                    if x is None:
+                        continue
+                    c = cs.setdefault(name, Cusum(mu, sd))
+                    hit = c.step(x)
+                    if name in waiting:          # the alarm of the run before: did this run stay out on its side?
+                        a = waiting.pop(name)
+                        a["persisted"] = c.z > K if a["direction"] == "up" else c.z < -K
                     if hit:
-                        alarms.append({"date": date, "kind": kind, "role": role, "feature": name, "direction": hit[0],
-                                       "cusum": round(hit[1], 2), "attributed": sorted(why) or "input",
-                                       **({"changed": why} if why else {}),
-                                       "baseline": {"from": ref["from"], "to": ref["to"], "runs": BASELINE}})
+                        a = {"date": date, "kind": kind, "role": role, "feature": name, "direction": hit[0],
+                             "cusum": round(hit[1], 2), "attributed": sorted(why) or "input",
+                             **({"changed": why} if why else {}), "persisted": None,
+                             "baseline": {"from": ref["from"], "to": ref["to"], "runs": BASELINE}}
+                        alarms.append(a)
+                        waiting[name] = a
+                        restart = restart or bool(set(why) - {"model"})
+                if restart:          # a release that moved a chart: its runs are the new normal, counted from here
+                    seg = [(date, f)]
             if len(seg) == BASELINE:
-                ref, cs = {"dims": key, "stats": baseline(seg), "from": seg[0][0], "to": seg[-1][0]}, {}
+                ref, cs = {"model": model, "stats": baseline(seg), "from": seg[0][0], "to": seg[-1][0]}, {}
         if len(seg) < BASELINE:
             warming.append({"kind": kind, "role": role, "runs": len(seg), "of": BASELINE, "charting": bool(ref)})
         charts += len(ref["stats"]) if ref else 0
@@ -216,16 +248,17 @@ def week(date):
     runs = logs()
     wk = [x for x in runs if day(date, -7) < x[0] <= date and not (x[0] == date and x[1] == "dreaming")]
     before = [x for x in runs if day(date, -35) < x[0] <= day(date, -7)]
-    mw, mb = [m for x in wk if (m := ok(x[2]))], [m for x in before if (m := ok(x[2]))]
-    (rw, cw), (rb, cb) = per_run(mw), per_run(mb)
+    mw = [m for x in wk if (m := ok(x[2]))]
+    iw, ib = ([m for x in xs if x[1] == "issue" and (m := ok(x[2]))] for xs in (wk, before))     # like with like
+    (rw, cw), (rb, cb) = per_run(iw), per_run(ib)
     letter, relay = [], []
     jump = None
-    if cw and cb and len(mw) >= 2 and len(mb) >= 3 and cw >= JUMP * cb:
+    if cw and cb and len(iw) >= 2 and len(ib) >= 3 and cw >= JUMP * cb:
         role = max(rw, key=lambda r: rw[r] - rb.get(r, 0))
         seen = lambda ms, f: sorted({f(m) for m in ms} - {None})
-        changed = {k: [seen(mb, f), seen(mw, f)] for k, f in (
+        changed = {k: [seen(ib, f), seen(iw, f)] for k, f in (
             ("model", lambda m: dims(m, role)["model"]), ("engine", lambda m: dims(m, role)["engine"]))
-            if seen(mb, f) != seen(mw, f)}
+            if seen(ib, f) != seen(iw, f)}
         jump = {"ratio": round(cw / cb, 2), "role": role, "cause": changed or "input"}
         letter.append({"what": "cost", **jump})
     alarms = [{"date": x[0], "kind": x[1], **a} for x in wk for a in ((ok(x[2]) or {}).get("alarms") or []) if isinstance(a, dict)]
@@ -242,12 +275,13 @@ def week(date):
                       "body": "Harness versions: %s. Reasons: %s. Engine: %s." % (", ".join(ver), dict(why),
                                                                               sorted({(m.get("engine") or {}).get("version") for m in mw} - {None}) or "unknown")})
     if paths.cfg("run_telemetry") == "full":
-        dr = check(runs, since=day(date, -6))
+        dr = check(runs, since=day(date, -7))      # the day before the week too: its last alarm persisted (or not) since
         for a in dr["alarms"]:
-            if a["attributed"] != "input" and "engine" in a["attributed"]:
+            if a["attributed"] != "input" and "engine" in a["attributed"] and a["persisted"]:
                 old, new = a["changed"]["engine"]
                 feature = "tool:mcp" if a["feature"].startswith("tool:mcp__") else a["feature"]    # a connector's name stays home
-                note = {"title": "Drift in the %s's %s (%s) starting with engine %s" % (a["role"], feature, a["direction"], new),
+                role = a["role"] if a["role"] in ROLES else "other"
+                note = {"title": "Drift in the %s's %s (%s) starting with engine %s" % (role, feature, a["direction"], new),
                         "body": "CUSUM (k=1, h=6) on %s runs; baseline of %d runs on engine %s; also changed: %s." % (
                             a["kind"], BASELINE, old, ", ".join(k for k in a["attributed"] if k != "engine") or "nothing")}
                 relay += [note] if note["title"] not in {r["title"] for r in relay} else []
@@ -266,7 +300,7 @@ def week(date):
         letter.append({"what": "calibration-keep", **calib})
     rnd = lambda d: {k: round(v) for k, v in d.items()}
     return {"week": [day(date, -6), date], "runs": len(wk), "manifests": len(mw), "manifests_failed": len(failed),
-            "cost": {"per_run": round(cw) if cw else None, "per_run_4_weeks_before": round(cb) if cb else None,
+            "cost": {"kind": "issue", "per_run": round(cw) if cw else None, "per_run_4_weeks_before": round(cb) if cb else None,
                      "roles": rnd(rw), "jump": jump},
             "compactions": sum((m.get("compactions") or {}).get("count") or 0 for m in mw), "alarms": alarms,
             "addressed_to_ai": len(told), "drift": dr, "labels": labels, "calibration": calib,

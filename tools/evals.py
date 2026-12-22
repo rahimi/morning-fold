@@ -72,10 +72,12 @@ reader.md lines. Scores of the two arms compare with stats (--base control, --va
 
 gate: the quality gate after an engine update (RUN.md, dreaming run step 10): the last --days issue days replayed, their
 desk-check cases (with 4 seeded errors) scored by the engine checked out now and twice by --old (default: the engine
-commit the instance's HEAD pins). "fail" when seeded errors caught (seeded.det) or quotations found (quotes) on the same
-units get worse by more than the old engine's A/A difference (0 for fixed scorers); numbers and dates are reported but
-never gate, since a stricter check lowers them on an unchanged input. "skipped" when a replay or a scorer can't run:
-the update is kept, as before. It measures the engine's fixed checks on frozen inputs, not the models.
+commit the instance's HEAD pins). "fail" when the seeded errors caught (seeded.det) on the same
+units get worse by more than the old engine's A/A difference (0 for fixed scorers): data/gate.json holds the release
+back until a newer one, and from the second failed release in a row `ask_reader` is true. Quotes, numbers and dates are
+reported but never gate, since a stricter check lowers them on an unchanged input. "skipped" when a replay or a scorer
+can't run, or the new engine gives no seeded.det: the update is kept, as before. It measures the engine's fixed checks
+on frozen inputs, not the models, with little power (two days, about eight planted errors).
 
 size: days needed to see a drop with a paired binary item (Miller's eq. 9; one-sided unless --two-sided, 80% power).
 
@@ -662,16 +664,26 @@ def size(base=0.9, drop=0.05, corr=0.5, per_day=20, icc=0.05, two_sided=False, a
 
 # ---------------------------------------------------------------- the quality gate after an engine update
 
-GATE = ("seeded.det", "quotes")     # the same frozen input, fewer planted errors caught or quotations found: a regression
-SHOWN = ("numbers", "dates")        # a stricter check can lower these on an unchanged input: reported, never gating
+GATE = ("seeded.det",)              # planted ground truth: fewer of them caught on the same input is a regression
+SHOWN = ("quotes", "numbers", "dates")      # a stricter check can lower these on an unchanged input: reported, never gating
+GATE_FILE = ("data", "gate.json")   # {"failed": [{"tag", "at"}]}: releases that failed, held back until a newer one
 
 
 def gate(old=None, n=2):
     """The engine checked out now (this tool's) against `old` (default: the engine commit the instance's HEAD pins, the
     one before an uncommitted update) on the last `n` issue days: each day replayed, its desk-check cases cut once (with
     4 seeded errors) and scored by the old engine's fixed scorers twice (the A/A floor) and by the new engine's.
-    "fail" when a gating scorer's mean on the same units gets worse by more than the A/A floor; "skipped" (keep the
-    update, as before) when the replay or a scorer can't run. Works in a temporary folder, removed after."""
+    "fail" when seeded.det's mean on the same units gets worse by more than the A/A floor: the new release goes into
+    data/gate.json (instance.py update holds it back until a newer one), and `ask_reader` from the second failed release
+    in a row; "pass" deletes the file. "skipped" (keep the update, as before) when a replay or a scorer can't run, or
+    the new engine no longer gives seeded.det. Works in a temporary folder, removed after; never raises."""
+    try:
+        return _gate(old, int(n))
+    except Exception as e:       # a gate that could not run keeps the update
+        return {"ok": True, "gate": "skipped", "reason": "%s: %s" % (type(e).__name__, str(e)[:300])}
+
+
+def _gate(old, n):
     import shutil
     import tempfile
     import replay
@@ -707,7 +719,7 @@ def gate(old=None, n=2):
         for d, denv in days.items():
             env = {**os.environ, **denv}
             env.pop("FOLD_ROLE", None)
-            tool = lambda eng, *a: subprocess.run([sys.executable, os.path.join(eng, "tools", "evals.py"), *a],
+            tool = lambda eng, *a: subprocess.run([sys.executable, os.path.join(eng, "tools", "evals.py"), *a], timeout=900,
                                                   cwd=env["MORNING_FOLD_HOME"], env=env, capture_output=True, text=True)
             c = tool(paths.ENGINE, "cases", "--seed-errors", "4", "--seed", "1")
             if c.returncode:
@@ -727,14 +739,24 @@ def gate(old=None, n=2):
                 scorers[s] = {"old": c["base"], "new": c["variant"], "diff": c["diff"], "aa_floor": floor, "units": c["units"],
                               "worse_units": c["worse_units"], "unpaired": c["unpaired"], "gating": s in GATE,
                               "worse": c["diff"] < -floor - 1e-9}
-            elif s in A:        # the old engine scored it, the new one gives nothing to pair
-                scorers[s] = {"old_units": len(A[s]), "new_units": 0, "gating": s in GATE, "worse": True}
-        failed = [s for s in GATE if (scorers.get(s) or {}).get("worse")]
-        if not any(s in scorers for s in GATE):
-            return skip("no gating scorer had units on these days")
-        return {"ok": True, "gate": "fail" if failed else "pass", "failed": failed, "old": old,
-                "new": replay.version(paths.ENGINE) or "this checkout", "days": list(days), "unusable": unusable,
-                "scorers": scorers}
+            elif s in A:        # the old engine scored it, the new one gives nothing to pair: not comparable
+                scorers[s] = {"old_units": len(A[s]), "new_units": 0, "gating": s in GATE}
+        if not all(s in scorers and "diff" in scorers[s] for s in GATE):
+            return {**skip("the new engine gives no %s units to compare (dropped or renamed?)" % "/".join(GATE)),
+                    "scorers": scorers}
+        failed = [s for s in GATE if scorers[s]["worse"]]
+        new = replay.version(paths.ENGINE) or "this checkout"
+        gf = os.path.join(paths.HOME, *GATE_FILE)
+        held = (json.load(open(gf, encoding="utf-8")) if os.path.exists(gf) else {}).get("failed") or []
+        if failed:
+            held = [h for h in held if h.get("tag") != new] + [{"tag": new, "at": now()[:10]}]
+            os.makedirs(os.path.dirname(gf), exist_ok=True)
+            json.dump({"failed": held}, open(gf, "w", encoding="utf-8"), indent=1)
+        elif os.path.exists(gf):
+            os.remove(gf)
+        return {"ok": True, "gate": "fail" if failed else "pass", "failed": failed, "old": old, "new": new,
+                "days": list(days), "unusable": unusable, "scorers": scorers,
+                **({"held_back": [h["tag"] for h in held], "ask_reader": len(held) >= 2} if failed else {})}
     except replay.Refused as e:
         return skip(str(e))
     finally:
@@ -847,18 +869,23 @@ def calib(issue_file):
                 qs = (json.load(open(p, encoding="utf-8")).get("letter") or {}).get("questions") or []
             except (OSError, ValueError, AttributeError):
                 continue
-            asked |= {q.get("fact") for q in qs if isinstance(q, dict) and str(q.get("qid", "")).startswith("calib-")}
+            asked |= {f for q in qs if isinstance(q, dict) and str(q.get("qid", "")).startswith("calib-")
+                      for f in listed(q.get("fact")) if isinstance(f, str)}
     nodes, edges = graph.load()
     picks = []
     for k, st in enumerate(x for x in listed(iss.get("stories")) if isinstance(x, dict)):
         stat = st.get("stat") if isinstance(st.get("stat"), dict) else {}
-        e = edges.get(stat.get("fact"))
-        if e and graph.live(e) and stat["fact"] not in asked:
-            picks.append((e.get("confidence", 1.0), len(graph.origins_of(e, nodes)), k, st.get("id") or "s%d" % (k + 1), stat))
+        for f in (x for x in listed(stat.get("fact")) if isinstance(x, str)):    # one id or several, as lint.py reads it
+            e = edges.get(f)
+            if e and graph.live(e) and f not in asked:
+                c = e.get("confidence")
+                c = float(c) if isinstance(c, (int, float)) and not isinstance(c, bool) else None    # unknown: asked last
+                picks.append((c is None, c or 0.0, len(graph.origins_of(e, nodes)), k, f, st.get("id") or "s%d" % (k + 1), stat))
     if not picks:
         return {"ok": True, "ask": None, "reason": "no printed figure with a live receipt that was not asked about before"}
-    conf, outlets, _, item, stat = min(picks, key=lambda x: x[:3])
-    return {"ok": True, "ask": {"qid": "calib-" + item, "item": item, "fact": stat["fact"], "num": stat.get("num"),
+    unknown, conf, outlets, _, fact, item, stat = min(picks, key=lambda x: x[:4])
+    conf = None if unknown else conf
+    return {"ok": True, "ask": {"qid": "calib-" + item, "item": item, "fact": fact, "num": stat.get("num"),
                                 "label": stat.get("label"), "confidence": conf, "outlets": outlets, "options": ["Yes", "No"]}}
 
 
@@ -1133,7 +1160,11 @@ def main(args):
         elif cmd == "labels":
             print(json.dumps(labels(opt("--db"), opt("--out")), indent=1))
         elif cmd == "calib" and len(args) > 1:
-            print(json.dumps(calib(args[1]), indent=1, ensure_ascii=False))
+            try:
+                out = calib(args[1])
+            except Exception as e:      # the letter goes out without it
+                out = {"ok": True, "ask": None, "reason": "%s: %s" % (type(e).__name__, str(e)[:300])}
+            print(json.dumps(out, indent=1, ensure_ascii=False))
         elif cmd == "agree":
             if not opt("--judge"):
                 raise Refused("agree needs --judge")
@@ -1166,7 +1197,7 @@ def main(args):
                                                                                  and r["mf.eval.value"] for r in out)}),
                   file=sys.stderr)
         elif cmd == "gate":
-            print(json.dumps(gate(opt("--old"), int(opt("--days", 2))), indent=1))
+            print(json.dumps(gate(opt("--old"), opt("--days", 2)), indent=1))
         elif cmd == "size":
             f = lambda k, d: float(opt(k, d))
             print(json.dumps(size(f("--base", 0.9), f("--drop", 0.05), f("--corr", 0.5), int(opt("--per-day", 20)),

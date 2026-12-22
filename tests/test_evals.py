@@ -239,22 +239,27 @@ class Day(unittest.TestCase):
 class Gate(unittest.TestCase):
     """The quality gate after an engine update: the same frozen day scored by the old and the new engine."""
     setUp, git, commit = Day.setUp, Day.git, Day.commit
+    QUOTES = ("graph.py", "def ground(quote, text):\n", "def ground(quote, text):\n    return None  # broken\n")
+    WEEKDAYS = ("lint.py", "def weekday_findings(text, ref):\n", "def weekday_findings(text, ref):\n    return []  # broken\n")
+    RENAMED = ("evals.py", '"seeded.det", int(bool(caught', '"seeded.detected", int(bool(caught')
 
-    def engine_copy(self, break_quotes):
-        """This engine's files in a git repo of their own: commit "good", then (optionally) a commit whose quote check
-        finds nothing. Returns (folder, good commit)."""
+    def engine_copy(self, *edits, tag="v9.1.0"):
+        """This engine's files in a git repo of their own: commit "good", then a release `tag` with `edits` made.
+        Returns (folder, good commit)."""
         import shutil
-        eng = os.path.join(self.up, "engine-copy")
+        eng = os.path.join(self.up, "engine-" + tag)
         shutil.copytree(ENGINE, eng, ignore=shutil.ignore_patterns(".git", "__pycache__", "*.onnx*"))
         g = lambda *a: subprocess.run(["git", "-C", eng, "-c", "user.name=t", "-c", "user.email=t@example.com", *a],
                                       capture_output=True, text=True, check=True).stdout.strip()
         g("init", "-q"), g("add", "-A"), g("commit", "-qm", "good")
         good = g("rev-parse", "HEAD")
-        if break_quotes:
-            p = os.path.join(eng, "tools", "graph.py")
+        for f, old, new in edits:
+            p = os.path.join(eng, "tools", f)
             src = open(p).read()
-            open(p, "w").write(src.replace("def ground(quote, text):\n", "def ground(quote, text):\n    return None  # broken\n", 1))
-            g("commit", "-qam", "a quote check that finds nothing")
+            self.assertIn(old, src)
+            with open(p, "w") as fh:
+                fh.write(src.replace(old, new, 1))
+        g("commit", "-q", "--allow-empty", "-am", "the release"), g("tag", tag)
         return eng, good
 
     def gate(self, eng, *a):
@@ -264,30 +269,58 @@ class Gate(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return json.loads(r.stdout)
 
+    def held(self):
+        p = os.path.join(self.home, "data", "gate.json")
+        return [h["tag"] for h in json.load(open(p))["failed"]] if os.path.exists(p) else None
+
     def test_the_same_engine_passes_with_a_zero_floor(self):
-        eng, good = self.engine_copy(False)
+        eng, good = self.engine_copy()
         r = self.gate(eng, "--old", good)
         self.assertEqual(r["gate"], "pass", r)
-        self.assertEqual((r["days"], r["failed"]), ([DAY], []))
+        self.assertEqual((r["days"], r["failed"], r["new"]), ([DAY], [], "v9.1.0"))
         q, s = r["scorers"]["quotes"], r["scorers"]["seeded.det"]
-        self.assertEqual((q["diff"], q["aa_floor"], q["gating"], s["gating"], r["scorers"]["numbers"]["gating"]),
-                         (0, 0, True, True, False))
+        self.assertEqual((s["diff"], s["aa_floor"], s["gating"], q["gating"], r["scorers"]["numbers"]["gating"]),
+                         (0, 0, True, False, False))
         self.assertEqual(s["units"], 4)
         self.assertEqual(self.git("status", "--porcelain"), "")        # the instance is untouched
 
-    def test_a_new_engine_that_finds_fewer_quotes_fails(self):
-        eng, good = self.engine_copy(True)
+    def test_fewer_quotations_are_reported_but_never_gate(self):
+        eng, good = self.engine_copy(self.QUOTES)
+        r = self.gate(eng, "--old", good)
+        self.assertEqual((r["gate"], r["scorers"]["quotes"]["old"], r["scorers"]["quotes"]["new"]), ("pass", 1, 0), r)
+
+    def test_fewer_planted_errors_caught_fails_holds_the_release_back_and_asks_the_reader_at_the_second(self):
+        eng, good = self.engine_copy(self.WEEKDAYS)
         r = self.gate(eng, "--old", good)
         self.assertEqual(r["gate"], "fail", r)
-        self.assertEqual(r["failed"], ["quotes"])
-        self.assertEqual((r["scorers"]["quotes"]["old"], r["scorers"]["quotes"]["new"]), (1, 0))
+        self.assertEqual((r["failed"], r["held_back"], r["ask_reader"]), (["seeded.det"], ["v9.1.0"], False))
+        self.assertLess(r["scorers"]["seeded.det"]["new"], r["scorers"]["seeded.det"]["old"])
+        self.assertEqual(self.held(), ["v9.1.0"])
+        sys.path.insert(0, os.path.join(ENGINE, "tools"))
+        import paths
+        import instance
+        old_home, paths.HOME = paths.HOME, self.home
+        self.addCleanup(setattr, paths, "HOME", old_home)
+        self.assertEqual(instance.held_back(), {"v9.1.0"})          # update takes a newer release, never this one
+        eng2, good2 = self.engine_copy(self.WEEKDAYS, tag="v9.2.0")
+        r = self.gate(eng2, "--old", good2)
+        self.assertEqual((r["held_back"], r["ask_reader"]), (["v9.1.0", "v9.2.0"], True))
+        eng3, good3 = self.engine_copy(tag="v9.3.0")
+        self.assertEqual(self.gate(eng3, "--old", good3)["gate"], "pass")
+        self.assertIsNone(self.held())                              # a release that passes ends the hold
+        self.assertEqual(instance.held_back(), set())
 
-    def test_what_cannot_run_is_skipped_and_keeps_the_update(self):
-        eng, _ = self.engine_copy(False)
+    def test_what_cannot_run_or_compare_is_skipped_and_keeps_the_update(self):
+        eng, good = self.engine_copy(self.RENAMED)
+        r = self.gate(eng, "--old", good)
+        self.assertEqual((r["gate"], "no seeded.det units" in r["reason"]), ("skipped", True), r)
+        self.assertIsNone(self.held())
         r = self.gate(eng, "--old", "0" * 40)
         self.assertEqual((r["gate"], "not in the engine's history" in r["reason"]), ("skipped", True), r)
         r = self.gate(eng)        # the test instance pins no engine submodule
         self.assertEqual((r["gate"], "pins no engine commit" in r["reason"]), ("skipped", True), r)
+        r = self.gate(eng, "--old", good, "--days", "x")              # never a traceback
+        self.assertEqual(r["gate"], "skipped", r)
 
 
 class Calibration(unittest.TestCase):
@@ -332,6 +365,20 @@ class Calibration(unittest.TestCase):
         self.put("2030-01-04", {"letter": {"questions": [{"qid": "calib-s3", "fact": "e:sure"}]}})
         r = self.calib()
         self.assertEqual((r["ask"], "no printed figure" in r["reason"]), (None, True))      # e:gone is invalidated
+
+    def test_several_fact_ids_an_unknown_confidence_and_a_broken_issue_never_crash(self):
+        with open(os.path.join(self.home, "graph", "edges.jsonl"), "a") as f:
+            f.write(json.dumps({"id": "e:unknown", "src": "company:a", "rel": "REPORTED", "dst": "company:b",
+                                "confidence": None, "quote": "q", "source": "article:a"}) + "\n")
+        self.issue = self.put(DAY, {"stories": [{**STORY, "stat": {"num": "40", "fact": ["e:unknown", "e:sure"]}},
+                                                {**STORY, "id": "s2", "stat": {"num": "1", "fact": ["e:unknown"]}}]})
+        self.put("2030-01-03", {"letter": {"questions": [{"qid": "calib-s1", "fact": ["e:sure", 7]}]}})
+        r = self.calib()
+        self.assertEqual((r["ask"]["item"], r["ask"]["fact"], r["ask"]["confidence"]), ("s1", "e:unknown", None))  # unknown: last
+        with open(self.issue, "w") as f:
+            f.write("{not json")
+        r = self.calib()
+        self.assertEqual((r["ask"], r["reason"].split(":")[0]), (None, "JSONDecodeError"))
 
     def test_off_asks_nothing(self):
         self.assertEqual(self.calib("calibration: off"), {"ok": True, "ask": None, "reason": "calibration is off"})

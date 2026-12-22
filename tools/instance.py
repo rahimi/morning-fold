@@ -36,7 +36,8 @@
       checkout with needs_migration: make those changes in the instance, then run update --verify, which
       self-tests and on a failure returns to the previous commit (undo your changes then: git checkout -- <files>).
       It never commits: on success, commit the engine pointer and the changes as "Engine <current> → <target>".
-      A release whose pointer commit the instance reverted (git revert --no-edit) is never taken again.
+      A release whose pointer commit the instance reverted (git revert --no-edit) is never taken again, nor one
+      the quality gate failed (data/gate.json, evals.py gate) until a newer release exists.
 
   python3 engine/tools/instance.py feedback <file|->
       Sends one engine problem to the maintainer's relay (reader.md's feedback_relay): the first line is the
@@ -556,6 +557,14 @@ def self_test(prev, res):
     report({**res, "ok": True})
 
 
+def held_back():
+    """Releases the quality gate failed (data/gate.json, evals.py gate): not taken again; a newer release is."""
+    try:
+        return {h["tag"] for h in json.load(open(os.path.join(paths.HOME, "data", "gate.json"), encoding="utf-8"))["failed"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+
+
 def cmd_update(args):
     if paths.REPLAY:      # a replay copy's engine is a throwaway copy, never updated
         report({"update": False, "reason": "replay: the engine is not updated in a replay copy"}, 1)
@@ -578,7 +587,7 @@ def cmd_update(args):
         report({**res, "reason": "engine_updates is off"})
     reverted = re.findall(r'(?m)^Revert "Engine \S+ → (v\S+)"', git("-C", paths.HOME, "log", "--format=%s") or "")
     tags = [t for t in git("tag", "--list", "v*").split() if version(t) and (channel == "rc" or version(t)[3])
-            and t not in reverted]
+            and t not in reverted and t not in held_back()]
     target = res["target"] = max(tags, key=version, default=None)
     cur = version(res["current"])
     if not target or (cur and version(target) <= cur) or git("rev-parse", target + "^{commit}") == head:
