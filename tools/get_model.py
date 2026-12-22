@@ -41,7 +41,25 @@ def have(dest, name):
     return [os.path.join(dest, f) for f in parts]
 
 
-def download(url, dst):
+def download(url, dst, tries=3, wait=20):
+    """url -> dst. A 429 (Hugging Face throttles anonymous downloads), a 5xx or a dropped connection is tried again,
+    up to `tries` times, waiting Retry-After (at most a minute) or 20 s, then 40 s."""
+    import time
+    import requests
+    for i in range(tries):
+        try:
+            return fetch(url, dst)
+        except (requests.ConnectionError, requests.Timeout, requests.HTTPError) as e:
+            code = getattr(getattr(e, "response", None), "status_code", None)
+            if i == tries - 1 or code is not None and code != 429 and code < 500:
+                raise
+            after = getattr(e, "response", None) is not None and e.response.headers.get("Retry-After", "")
+            pause = min(60, int(after)) if after and after.isdigit() else wait * (i + 1)
+            print(f"  {code or type(e).__name__}, trying again in {pause} s", file=sys.stderr)
+            time.sleep(pause)
+
+
+def fetch(url, dst):
     import requests
     with requests.get(url, stream=True, timeout=60) as r:
         r.raise_for_status()
