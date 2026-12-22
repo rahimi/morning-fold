@@ -2,6 +2,15 @@
 
 What each engine release changes in a reader's paper, newest first. Instances take the latest release tag (`reader.md`'s `engine_updates`); the dreaming run installs it and tells the reader the first section below. "Instance changes" lists what an instance must change by hand or by the run before the release works; most releases have none.
 
+## 0.5.1
+
+### What changes in your paper
+- **German papers get a new voice.** The German audio edition is now spoken by `juergen`, a voice of Kyutai's Pocket TTS, which a blind listening test preferred to the earlier voice and which a speech recognizer understood better. Years are spoken as words for it ("zweitausendsechsundzwanzig"). To go back, set `audio_voice: martin` in `reader.md`. English papers keep their voice and sound exactly as before.
+- For a German paper the audio extra now also installs Pocket TTS and torch (CPU only, about 0.9 GB); the next session does it by itself, and fetches the new voice's model (about 225 MB) in the background as before. English papers never get torch.
+
+### Instance changes
+- None.
+
 ## 0.5.0
 
 ### What changes in your paper

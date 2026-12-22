@@ -143,6 +143,6 @@ MIT, see [LICENSE](LICENSE).
 
 The embedding model is downloaded on setup, not stored here: `python3 tools/get_model.py` fetches [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) (MIT; int8 ONNX conversion by [Xenova](https://huggingface.co/Xenova/multilingual-e5-small), which declares no separate licence) at a pinned revision and verifies its checksums.
 
-The audio edition is an optional extra (`requirements-audio.txt`, installed only when a paper has audio on). It pulls in phonemizer and the espeak-ng library, both GPL-3.0-or-later; `speak.py` imports phonemizer directly when it speaks a script. The engine contains none of their code. Anyone who redistributes an environment image with the extra installed is bound by the GPL for those parts. The voice models are Apache-2.0 (`model/TTS.json`).
+The audio edition is an optional extra (`requirements-audio.txt`, installed only when a paper has audio on). It pulls in phonemizer and the espeak-ng library, both GPL-3.0-or-later; `speak.py` imports phonemizer directly when it speaks a script. The engine contains none of their code. Anyone who redistributes an environment image with the extra installed is bound by the GPL for those parts. A German paper also gets Pocket TTS and torch. The Kokoro voice models are Apache-2.0; the German Pocket TTS model is CC BY 4.0, credited in `AUDIO.md` (`model/TTS.json`).
 
 The logo is Bodoni Moda (SIL Open Font License 1.1), set and outlined.

@@ -14,26 +14,31 @@
       list is left untouched (a warning, exit 0).
   python3 tools/speak.py sample [--lang en|de] [--voice V] --out DIR
       A 20-second sample per voice offered for the language (or the one given), for the reader to choose.
-  python3 tools/speak.py models [--download en|de]
-      Status of the pinned voice models (model/TTS.json); --download fetches one language's files into
-      $MORNING_FOLD_TTS_CACHE (default ~/.cache/morning-fold/tts/) and verifies every sha256.
+  python3 tools/speak.py models [--download en|de [--voice V]]
+      Status of the pinned voice models (model/TTS.json); --download fetches the files of the model that speaks the
+      voice (default: audio_voice, else the language's default) into $MORNING_FOLD_TTS_CACHE (default
+      ~/.cache/morning-fold/tts/) and verifies every sha256.
   python3 tools/speak.py install
       Installs the audio extra with this Python's pip: the pins in requirements-audio.txt and what they need from
       requirements.txt (numpy, onnxruntime, av); kokoro-onnx without its dependency and Python-version checks,
-      since its Requires-Python excludes 3.14, where it runs. Exit 0 when the extra is there afterwards, else 3.
+      since its Requires-Python excludes 3.14, where it runs. For a German paper also Pocket TTS and torch, CPU
+      only (on Linux from the PyTorch CPU index). Exit 0 when the extra is there afterwards, else 3.
 
 --lang defaults to reader.md's language (its base: en-GB is en), --max-minutes to audio_max_minutes (the Sunday
 week-ahead passes 2), --voice to audio_voice (else the language's default in TTS.json),
---threads to half the CPUs. Hints in a script: [text](de) German rules, [text](en) English sounds (also
-inside a German script), [text](/ipa/) exactly these phonemes. data/pronunciation.json {"term": "hint"}
-adds hints to unhinted text, longest term first, whole words only.
+--threads to half the CPUs. Each voice's model names its backend in model/TTS.json: kokoro (phonemes through
+espeak) or pocket (plain text; German juergen). Hints in a script: [text](de) German rules, [text](en) English
+sounds (also inside a German script), [text](/ipa/) exactly these phonemes. data/pronunciation.json
+{"term": "hint"} adds hints to unhinted text, longest term first, whole words only. Pocket takes no phonemes: it
+reads every hint as its plain text, skips the list, and gets the digits left in (years) as German words.
 
 Needs the audio extra: speak.py install (only `check` and `models` without --download run without it). Exit codes: 0 done; 1 the script has problems (printed as JSON), a wrong call, or synthesis failed;
 3 the audio extra is not installed (nothing downloaded, nothing spoken).
 Licence: the engine is MIT and contains none of the following, but the audio extra installs phonemizer and
 the espeak-ng library (both GPL-3.0-or-later) on this machine, and this tool calls them. Anyone who
-redistributes an environment image with the extra installed is bound by the GPL for those parts. The voice
-models are Apache-2.0 (model/TTS.json).
+redistributes an environment image with the extra installed is bound by the GPL for those parts. The Kokoro voice
+models are Apache-2.0; the German Pocket TTS model and its voice juergen are CC BY 4.0, which asks for the credit
+in model/TTS.json ("credit") wherever the model or its files are passed on (AUDIO.md, "Voices and licences").
 """
 import hashlib
 import importlib.util

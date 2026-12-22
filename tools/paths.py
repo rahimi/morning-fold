@@ -98,7 +98,7 @@ DEFAULTS = {
     "audio_max_minutes": 8,          # speak.py refuses a longer script (150 words a minute in English, 130 in German)
     "audio_keep_days": 14,           # audio older than this is deleted from the artifact
     "audio_timeout_minutes": 10,     # synthesis that takes longer is abandoned; the text edition never waits for it
-    "tts_engine": "kokoro",          # the speech backend in tools/speak.py
+    "tts_engine": "kokoro",          # no longer read (0.5.1): each voice's model names its backend in model/TTS.json
     "telemetry": "on",               # on | off: the page records one coarse reading doc per edition (opened, pages seen, audio)
     "theses_board": "moved",         # moved | full: the back page lists the theses that moved, the rest in one line
     "name_search_day": "Mon",        # weekly web search for every watched name ("" to skip)

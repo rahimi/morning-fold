@@ -61,7 +61,9 @@ refuses both. English: the page's words (story, in brief, week ahead) and "our r
 
 - **Numbers and dates spelled out** in the script's language, the way a newsreader says them: "two point three
   billion", "zwei Komma drei Milliarden", "the third of March", "am dritten März", "thirty-eight percent". No
-  digits except years ("2026" may stay; `check` refuses any other digit).
+  digits except years ("2026" may stay; `check` refuses any other digit). The German voice `juergen` would garble
+  digits, so `speak.py` says the years left in as words for it ("zweitausendsechsundzwanzig"); write them as
+  digits all the same.
 - No sources list, no URLs, no quotation marks: say "said", "according to", "told the trade weekly".
 - Abbreviations a listener cannot see: say them in full the first time ("the Northmark Insurance Authority",
   later "the authority"), or as letters only when that is how people say them.
@@ -85,6 +87,10 @@ At most `audio_max_minutes` (default 8) of speech: 150 words a minute in English
 | `[Claims and Code](en)` | say it with English sounds (in a German script, too: the German voice keeps them English) |
 | `[Corvane](/kˈɔːɹveɪn/)` | exactly these phonemes (IPA as espeak writes it, stress marks included) |
 
+Hints steer the Kokoro voices (English, German `martin`), which speak phonemes. The German default `juergen` reads
+plain text: it says every hinted term as written, ignores the hint and the list, and needs neither. Write the
+hints anyway: they cost nothing, fill the list and keep `martin` one setting away.
+
 **The pronunciation list** `data/pronunciation.json` is the paper's memory for names: `{"term": "hint"}`, hint
 `de`, `en` or `/ipa/`. `speak.py` adds the hint to every unhinted occurrence, longest term first, whole words
 only. It fills itself: after each episode, `speak.py remember` adds the script's hints (up to four words, not a single lower-case word);
@@ -106,11 +112,28 @@ python3 engine/tools/speak.py remember .work/audio-script.md            # the hi
 German: most are German names the English voice would say with English sounds. `synth` checks first, then speaks one sentence at a time (a short pause between sentences, a longer one between
 sections) and writes AAC in an MP4 that the page can play. It prints seconds, words, sentences, the hints and list
 entries applied, model, voice and the time it took. The voice: reader.md `audio_voice`, else the language's
-default (`af_heart` for English, `martin` for German); `speak.py sample` renders 20 seconds per voice for the
-reader to choose.
+default (`af_heart` for English, `juergen` for German; `audio_voice: martin` brings back the earlier German
+voice); `speak.py sample` renders 20 seconds per voice for the reader to choose.
 
 The voice models are pinned by sha256 in `model/TTS.json` and downloaded on first use into
 `$MORNING_FOLD_TTS_CACHE` (default `~/.cache/morning-fold/tts/`): `speak.py models` shows their state. The audio
 needs the optional extra `requirements-audio.txt` (`speak.py install`; in the cloud the paper's SessionStart hook
 installs it). It installs phonemizer and espeak-ng, which are GPL-3.0-or-later; the engine itself contains none of
-their code (`speak.py --help`).
+their code (`speak.py --help`). A German paper's extra also has Pocket TTS and torch, CPU only (about 0.9 GB).
+
+### Voices and licences
+
+| voice | language | backend | model | licence |
+|---|---|---|---|---|
+| `af_heart`, `af_bella`, `am_michael` | English | Kokoro (ONNX, phonemes from espeak-ng) | Kokoro-82M v1.0 | Apache-2.0 |
+| `juergen` (default) | German | Pocket TTS (torch, plain text) | Kyutai Pocket TTS, German, without voice cloning | CC BY 4.0 |
+| `martin` | German | Kokoro (ONNX, phonemes from espeak-ng) | Kokoro-82M German fine-tune | Apache-2.0 |
+
+Each model's backend, files and revision are in `model/TTS.json`. CC BY 4.0 asks for this credit wherever the
+model or its files are passed on (an environment image with the cache, a copy of the files):
+
+> Pocket TTS by Kyutai (https://huggingface.co/kyutai/pocket-tts-without-voice-cloning), licensed under CC BY 4.0
+> (https://creativecommons.org/licenses/by-4.0/); used unmodified.
+
+Kyutai's model card also sets terms of use: among others, no voice impersonation and no generated speech
+presented as a genuine recording of real people or events.

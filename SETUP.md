@@ -95,9 +95,8 @@ Use `engine/examples/instance/` (a fictional reader) as the **format** reference
 | `engine_feedback` | engine problems a run finds: `off` tells the reader only; `relay` sends them to the maintainer's relay (no login; generic, leak-checked text); `issue` files them on the engine's GitHub; `pr` also opens a pull request for small fixes (`issue` and `pr` need `gh` logged in; without it, use `relay`). Issues and pull requests are public: two gates check every text, but can't make it risk-free | off |
 | `feedback_relay` | the relay's URL (`relay/` in the engine) | the maintainer's |
 | `engine_updates` | engine releases the dreaming run installs: `auto` the newest release (major ones too), `rc` also release candidates, `off` none (`instance.py update`, see "Later: engine updates") | auto |
-| `audio`, `audio_voice` | the spoken edition (`on` or `off`, `engine/AUDIO.md`; English and German only); the voice, `""` = the language's default (`af_heart`, `martin`) | on, "" |
+| `audio`, `audio_voice` | the spoken edition (`on` or `off`, `engine/AUDIO.md`; English and German only); the voice, `""` = the language's default (`af_heart`; German `juergen`, `audio_voice: martin` for the earlier German voice) | on, "" |
 | `audio_max_minutes`, `audio_keep_days`, `audio_timeout_minutes` | longest script; days an episode stays on the page; minutes after which synthesis is abandoned | 8, 14, 10 |
-| `tts_engine` | the speech backend in `speak.py` | kokoro |
 | `telemetry` | `on`: the page keeps one coarse reading record per edition (step 9); any other value: none | on |
 | `theses_board` | `moved`: the back page lists the theses that moved and one "Unchanged" line; `full`: every open thesis | moved |
 | `name_search_day`, `name_search_window_days` | the weekday the issue run searches the web for every watched name (`""` skips it); how many days back | Mon, 14 |
@@ -116,9 +115,9 @@ Show the user the default design before anything is published, and adapt it with
 
 ### 3b. The voice
 Only with `audio: on` (round 2).
-1. Install the audio extra: `python3 engine/tools/speak.py install`. Tell the user it installs phonemizer and the espeak-ng library, which are GPL-3.0-or-later, on this machine; the engine contains none of their code.
-2. `python3 engine/tools/speak.py models --download <language>` fetches the voice model (about 120 MB for English, 330 MB for German) into `~/.cache/morning-fold/tts/` and verifies its checksums. It is never committed to the instance.
-3. `python3 engine/tools/speak.py sample --out .work/voices` renders 20 seconds per voice offered for the paper's language (English three, German one). Play them (`afplay` on macOS, `xdg-open` on Linux), or send the files in a remote session. Write the user's pick as `audio_voice`; the default needs no entry.
+1. Install the audio extra: `python3 engine/tools/speak.py install`. Tell the user it installs phonemizer and the espeak-ng library, which are GPL-3.0-or-later, on this machine; the engine contains none of their code. For a German paper it also installs Pocket TTS and torch (CPU only, about 0.9 GB more).
+2. `python3 engine/tools/speak.py models --download <language>` fetches the voice's model (about 120 MB for English, 225 MB for German `juergen`, 330 MB for `martin`) into `~/.cache/morning-fold/tts/` and verifies its checksums. It is never committed to the instance.
+3. `python3 engine/tools/speak.py sample --out .work/voices` renders 20 seconds per voice offered for the paper's language (English three, German two). Play them (`afplay` on macOS, `xdg-open` on Linux), or send the files in a remote session. Write the user's pick as `audio_voice`; the default needs no entry.
 4. Write `data/pronunciation.json` as `{}`. It needs no input from the user: every run hints the names the voice would say wrong and adds them to the list itself (`engine/AUDIO.md`, "Pronunciation"). Optional: when the user names a hard name now, add it with a hint (`de`, `en` or `/ipa/`), write a sentence with it to `.work/names.md`, run `python3 engine/tools/speak.py synth .work/names.md --out .work/names.mp4` and play it.
 
 ## 4. Find and test sources
