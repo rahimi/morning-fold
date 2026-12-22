@@ -146,6 +146,47 @@ class Script(unittest.TestCase):
         self.assertIn("GPL-3.0-or-later", run("speak.py", "--help").stderr)
 
 
+class Backends(unittest.TestCase):
+    """Each voice's model names its backend: Kokoro (phonemes) for English and German martin, Pocket (plain text) for
+    German juergen, the German default."""
+    def test_voice_picks_the_model(self):
+        pick = lambda lang, voice=None: (lambda n, m: (n, m["backend"]))(*speak.voice_model(lang, voice))
+        self.assertEqual(pick("de"), ("pocket-german.safetensors", "pocket"))
+        self.assertEqual(pick("de", "martin"), ("kokoro-martin.onnx", "kokoro"))
+        self.assertEqual(pick("en"), ("kokoro-v1.0.int8.onnx", "kokoro"))
+        self.assertEqual(pick("en", "bf_emma"), ("kokoro-v1.0.int8.onnx", "kokoro"))     # unlisted: Kokoro checks its file
+        self.assertEqual(speak.backends("en"), {"kokoro"})
+        self.assertEqual(speak.backends("de"), {"kokoro", "pocket"})
+        self.assertEqual(speak.backends("fr"), {"kokoro"})
+
+    def test_pocket_reads_hints_as_plain_words_and_years_as_words(self):
+        s = "Die [UniCorp](en) und [Corvane](/kˈɔːɹveɪn/) melden seit 2026 [Claims and Code](en)."
+        self.assertEqual(speak.pocket_text(s, "de"), "Die UniCorp und Corvane melden seit zweitausendsechsundzwanzig Claims and Code.")
+        self.assertEqual(speak.pocket_text("Since 2026 at [Corvane](de).", "en"), "Since 2026 at Corvane.")   # no German numbers
+
+    def synth(self, voice):
+        got = {}
+        fake = lambda backend: lambda *a: got.update(backend=backend) or (lambda s: got.setdefault("said", []).append(s))
+        with mock.patch.object(speak, "model_files", return_value={}), \
+                mock.patch.object(speak, "kokoro", fake("kokoro")), mock.patch.object(speak, "pocket", fake("pocket")):
+            speak.synthesize([["Ein Satz.", "Noch einer."]], "de", voice, 1)
+        return got
+
+    def test_synthesize_dispatches_by_the_voice(self):
+        self.assertEqual(self.synth("juergen"), {"backend": "pocket", "said": ["Ein Satz.", "Noch einer."]})
+        self.assertEqual(self.synth("martin")["backend"], "kokoro")
+
+    def test_the_pronunciation_list_is_for_kokoro_only(self):
+        table = {"Corvane": "/kˈɔːɹveɪn/"}
+        for voice, want, applied in (("juergen", "Die Corvane meldet.", 0), ("martin", "Die [Corvane](/kˈɔːɹveɪn/) meldet.", 1)):
+            seen = []
+            with mock.patch.object(speak.paths, "load_json", return_value=table), \
+                    mock.patch.object(speak, "synthesize", lambda pars, *a, **k: seen.append(pars) or (__import__("numpy").zeros(24000), 24000)), \
+                    mock.patch.object(speak, "mux"):
+                res = speak.speak("Die Corvane meldet.", "de", voice, 1, os.path.join(tempfile.gettempdir(), "x.mp4"))
+            self.assertEqual((seen[0], res["pronunciations_applied"]), ([[want]], applied), voice)
+
+
 class Numbers(unittest.TestCase):
     """The German number speller the Pocket voice gets: it garbles digits, and years stay digits in a script."""
     def test_years(self):
@@ -181,10 +222,12 @@ class Models(unittest.TestCase):
 
     def test_one_sentence_per_language(self):
         home = tmp_home(self)
-        for lang, text in (("en", "Halcyon Mutual settles glass claims."), ("de", "Die Rückenwind Versicherung meldet fünf Abschlüsse.")):
-            md, out = os.path.join(home, f"s-{lang}.md"), os.path.join(home, f"s-{lang}.mp4")
+        for lang, voice, text in (("en", "af_heart", "Halcyon Mutual settles glass claims."),
+                                  ("de", "martin", "Die Rückenwind Versicherung meldet fünf Abschlüsse."),
+                                  ("de", "juergen", "Die Rückenwind Versicherung meldet seit 2026 fünf [Claims](en).")):
+            md, out = os.path.join(home, f"s-{voice}.md"), os.path.join(home, f"s-{voice}.mp4")
             open(md, "w", encoding="utf-8").write(text)
-            r = run("speak.py", "synth", md, "--lang", lang, "--out", out, home=home)
+            r = run("speak.py", "synth", md, "--lang", lang, "--voice", voice, "--out", out, home=home)
             self.assertEqual(r.returncode, 0, r.stderr[-800:])
             import json
             self.assertGreater(json.loads(r.stdout)["seconds"], 0)
