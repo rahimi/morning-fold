@@ -83,14 +83,18 @@ class Duplicates(unittest.TestCase):
         add_nodes(home, [{"id": "company:brindlecove-consulting", "type": "Company", "name": "Brindlecove Consulting"},
                          {"id": "company:quillmark-partners-limited", "type": "Company", "name": "Quillmark Partners Limited"},
                          {"id": "company:hollin", "type": "Company", "name": "Hollin"},
-                         {"id": "issue:x1", "type": "Issue", "name": "The Example Fold, Monday, 2 March 2026"}])
+                         {"id": "issue:x1", "type": "Issue", "name": "The Example Fold, Monday, 2 March 2026"},
+                         {"id": "event:northmark-investor-day-2027", "type": "Event", "name": "Northmark Investor Day 2027"}])
         res = upsert(self, home, {"nodes": [{"type": "Company", "name": "Brindlecove Consulting GmbH & Co. KG"},
                                             {"type": "Company", "name": "Quillmark Partners Ltd"},
                                             {"type": "Company", "name": "Hollin Digital"},
-                                            {"type": "Issue", "name": "The Example Fold, Tuesday, 3 March 2026"}]})
+                                            {"type": "Issue", "name": "The Example Fold, Tuesday, 3 March 2026"},
+                                            {"type": "Event", "name": "Northmark Investors Day 2027",
+                                             "props": {"date": "2027-03-02", "short": "Northmark investor day"}}]})
         pairs = {(d["new"], d["maybe_same_as"]) for d in res["possible_duplicates"]}
         self.assertEqual(pairs, {("company:brindlecove-consulting-gmbh-co-kg", "company:brindlecove-consulting"),
-                                 ("company:quillmark-partners-ltd", "company:quillmark-partners-limited")})
+                                 ("company:quillmark-partners-ltd", "company:quillmark-partners-limited"),
+                                 ("event:northmark-investors-day-2027", "event:northmark-investor-day-2027")})
         self.assertNotIn("meaning_similarity", json.dumps(res))
         audit = run_json("graph.py", "audit", home=home)
         self.assertIn({"company:hollin", "company:hollin-digital"},

@@ -506,10 +506,10 @@ def upsert(data):
         cur["updated"] = ts
     save(nodes, edges)
     embedded = sync_vecs(nodes, edges)
-    # duplicate check for freshly created entities: strict name similarity against every entity of the same type.
+    # duplicate check for freshly created entities, events and topics: strict name similarity against every entity of the same type.
     # No embedding: on names, e5 similarity rates distinct people and firms alike (a replay of four weeks of upserts:
     # the cosine condition removed no name match, and the gate's other hits were issues and podcast episodes).
-    for nid in [c for c in created if c in nodes and nodes[c]["type"] in ACTOR_TYPES]:
+    for nid in [c for c in created if c in nodes and nodes[c]["type"] in ACTOR_TYPES + ("Event", "Topic")]:
         for other, o in nodes.items():
             if other != nid and o["type"] == nodes[nid]["type"] and not (other in created and other < nid):
                 ns = name_sim(nodes[nid], o, strict=True)
