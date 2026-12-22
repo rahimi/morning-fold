@@ -197,6 +197,9 @@ def sha(text):
 
 
 def engine():
+    if paths.REPLAY and isinstance(paths.REPLAY.get("engine"), dict):     # a replay's engine/ is a copy without .git
+        e = paths.REPLAY["engine"]
+        return {"version": e.get("version"), "sha": e.get("commit")}
     git = lambda *a: subprocess.run(["git", "-C", paths.ENGINE, *a], capture_output=True, text=True,
                                     timeout=10).stdout.strip() or None
     try:

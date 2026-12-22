@@ -201,6 +201,10 @@ class Replay(unittest.TestCase):
         log = os.path.join(out, "runs", f"{DAY}-issue.json")
         json.dump({"kind": "issue", "start": "2099-01-01T00:00:00Z"}, open(log, "w"))     # the real clock's start
         run("usage.py", "--transcript", fixture, "--into", log, home=out, env=env)
+        stamp = json.load(open(os.path.join(out, "replay.json")))["engine"]
+        self.assertEqual(json.load(open(log))["manifest"]["engine"], {"version": stamp["version"], "sha": stamp["commit"]})
+        chk = json.loads(run("instance.py", "check", home=out, env=env).stdout)
+        self.assertTrue(any(w.startswith(f"replay: {DAY} active") for w in chk.get("warnings", [])), chk)
         self.assertEqual([x["item"] for x in json.load(open(log))["manifest"]["items"]["refusals"]], [item(READ)])
 
     def test_the_replay_variable_sets_the_clock(self):

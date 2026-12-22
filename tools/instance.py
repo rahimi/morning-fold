@@ -240,6 +240,9 @@ def cmd_hook(args):
 def cmd_check(args):
     problems, warnings = [], []
     home = paths.HOME
+    if paths.REPLAY:
+        warnings.append(f"replay: {paths.REPLAY['date']} active (a replay copy: no network, frozen clock); "
+                        "if this is not a replay, delete replay.json")
     if paths.REPLAY_IGNORED:
         warnings.append(paths.REPLAY_IGNORED + ": remove it (unset the variable, delete replay.json) unless this is a replay copy")
     r = paths.reader()
