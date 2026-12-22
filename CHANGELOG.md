@@ -2,6 +2,17 @@
 
 What each engine release changes in a reader's paper, newest first. Instances take the latest release tag (`reader.md`'s `engine_updates`); the dreaming run installs it and tells the reader the first section below. "Instance changes" lists what an instance must change by hand or by the run before the release works; most releases have none.
 
+## 0.5.2
+
+### What changes in your paper
+- **A page can no longer carry code it was not built with.** Before an issue or the week ahead is published, the check now refuses any script that is not the template's own, any on-click-style handler, any link that runs code instead of opening a page, and, on the issue's pages, anything but text, links, tables, images and drawings. Markup copied by mistake from a fetched article can therefore never act in your browser in your name, for example by sending a reply you did not write. Your pages look the same.
+- **When someone moves, the paper notices.** When it records a new top role (chief executive, managing director, head of), it lists the open role that may have ended with it: the company's previous chief executive, or the same person's job at an unrelated company. The overnight upkeep goes through these and closes the old role when a source says so, so "From the memory" stops naming people by jobs they have left. Nothing is closed automatically; a real dual role stays, with a note.
+- **Duplicate companies are caught by name.** "Acme Consulting GmbH & Co. KG" and "Acme Consulting", or "Ltd" and "Limited", are flagged as one company when the second is recorded. The flag no longer depends on a meaning comparison that rated different people and firms alike, and editions and podcast episodes with similar titles no longer show up as duplicates.
+- The README names the licence of the PDF reader the paper uses (PyMuPDF, AGPL-3.0); nothing changes in how your paper runs.
+
+### Instance changes
+- None.
+
 ## 0.5.1
 
 ### What changes in your paper
