@@ -6,7 +6,8 @@
 
 PATH: --transcript, else $CLAUDE_TRANSCRIPT_PATH, else the newest *.jsonl in
 ~/.claude/projects/<HOME with "/" and "." as "-">/. Sub-agents are read from <PATH without .jsonl>/subagents/.
-Prints the run manifest (models per role, harness and engine version, tokens, compactions, failures, prompt hashes).
+Prints the run manifest (models per role, harness and engine version, tokens, compactions, failures, prompt hashes,
+and per sub-agent the ids of the learned rules its prompt carried, found by their names).
 --into merges it into that run log as "manifest" (a missing run log is not created) and, with reader.md's
 `run_telemetry: full` (default base), writes the trace to traces/<date>-<kind>.jsonl: one OpenTelemetry TracesData (OTLP/JSON) per line, one line per run (a re-run replaces
 its line), one span per agent: the editor's session is the root, each sub-agent a child of whoever started it.
@@ -158,6 +159,12 @@ def read_agent(path, seen):
     return a
 
 
+def rules_in(prompt, rules):
+    """The ids of the learned rules a prompt carries: each pasted with its name as graph.py brief gives it."""
+    flat = " ".join((prompt or "").split()).lower()
+    return sorted(i for i, name in rules.items() if name and " ".join(name.split()).lower() in flat)
+
+
 def sha(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest() if text else None
 
@@ -180,7 +187,14 @@ def compactions(s):
 
 
 def manifest(s, eng):
+    try:
+        import graph
+        rules = {i: n.get("name") for i, n in graph.load()[0].items() if n.get("type") == "Rule"}
+    except Exception:      # no readable graph: which rules went out is unknown, not none
+        rules = None
     roles, total, tool_errors = {}, {}, collections.Counter()
+    for a in s["agents"][1:]:
+        a["rules"] = rules_in(a["prompt"], rules) if rules is not None else None
     for a in s["agents"]:
         r = roles.setdefault(a["role"], {"agents": 0, "requested": set(), "served": set(), "tokens": {},
                                          "peak_context_tokens": 0, "prompt_sha256": []})
@@ -200,6 +214,7 @@ def manifest(s, eng):
             "tokens": {**{k: total.get(k) for k in TOKENS}, "input_excludes_cache": True,
                        "messages": sum(a["calls"] for a in s["agents"])},
             "roles": roles, "subagents": len(s["agents"]) - 1, "compactions": compactions(s),
+            "rules": {a["description"] or a["id"]: a["rules"] for a in s["agents"][1:]},
             "failures": {"tool_errors": dict(tool_errors),
                          "unfinished_agents": [a["description"] or a["id"] for a in s["agents"] if a.get("unfinished")]}}
 
@@ -235,7 +250,8 @@ def trace(s, eng, run):
                  "mf.usage.input_includes_cache": False,
                  "mf.usage.cache_read_tokens": u.get("cache_read"), "mf.usage.cache_write_tokens": u.get("cache_write"),
                  "mf.usage.reasoning_tokens": u.get("reasoning"),
-                 "mf.tools": json.dumps(dict(sorted(a["tools"].items()))), "mf.prompt.sha256": sha(a["prompt"])}
+                 "mf.tools": json.dumps(dict(sorted(a["tools"].items()))), "mf.prompt.sha256": sha(a["prompt"]),
+                 "mf.rules": ",".join(a["rules"]) if a.get("rules") is not None else None}
         span = {"traceId": tid, "spanId": sid(a["id"]),
                 "name": f"mf.run {run}" if a["parent"] is None else f"invoke_agent {a['name']}", "kind": 1,
                 "startTimeUnixNano": nanos(a["start"]), "endTimeUnixNano": nanos(a["end"]), "attributes": otlp(attrs)}

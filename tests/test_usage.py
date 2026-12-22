@@ -71,6 +71,8 @@ class Usage(unittest.TestCase):
         self.assertNotIn("Pellwick", json.dumps(m))      # the prompt's hash, never its text
         self.assertEqual(m["compactions"], {"count": 1, "source": "transcript", "pre_tokens": [150000]})
         self.assertEqual(m["failures"], {"tool_errors": {"Bash": 1}, "unfinished_agents": ["desk-check: draft"]})
+        # which learned rules each sub-agent got, by the rule's name in its prompt (line breaks and case aside)
+        self.assertEqual(m["rules"], {"reporter: batch A": ["rule:vendor-claims-need-a-customer"], "desk-check: draft": []})
         self.assertEqual((m["start"], m["end"]), ("2030-01-07T05:00:00.000Z", "2030-01-07T05:20:00.000Z"))
 
     def test_base_telemetry_keeps_the_manifest_only(self):
@@ -106,6 +108,7 @@ class Usage(unittest.TestCase):
         self.assertEqual((r["mf.schema"], r["mf.harness.version"], len(r["mf.prompt.sha256"])), ("1", "2.1.999", 64))
         d = attrs(next(s for s in subs if attrs(s)["mf.role"] == "desk-check"))
         self.assertNotIn("mf.usage.cache_read_tokens", d)      # unknown: left out, not 0
+        self.assertEqual((r["mf.rules"], d["mf.rules"]), ("rule:vendor-claims-need-a-customer", ""))
         self.assertEqual(int(root["endTimeUnixNano"]) - int(root["startTimeUnixNano"]), 20 * 60 * 10 ** 9)
         self.assertNotIn("Pellwick", open(tf).read())
 
@@ -139,6 +142,11 @@ class Usage(unittest.TestCase):
         by_role = {attrs(s)["mf.role"]: s for s in spans(os.path.join(self.home, "traces", "2030-01-08-issue.jsonl"))}
         self.assertEqual(by_role["researcher"]["parentSpanId"], by_role["agent"]["spanId"])
         self.assertEqual(by_role["agent"]["parentSpanId"], by_role["editor"]["spanId"])
+
+    def test_without_a_graph_the_rules_are_unknown(self):
+        open(os.path.join(self.home, "graph", "nodes.jsonl"), "w").write("{broken\n")
+        m = self.usage("--transcript", FIXTURE)
+        self.assertEqual((m["ok"], m["rules"]), (True, {"reporter: batch A": None, "desk-check: draft": None}))
 
     def test_a_malformed_line_is_skipped(self):
         self.write(self.path, ['{"type": "assistant", "mess', "[1, 2]", call("msg_1", 4, 4)])
