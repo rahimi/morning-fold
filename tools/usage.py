@@ -9,7 +9,7 @@ newest *.jsonl there (manifest.transcript_source: arg, session_id or newest). Su
 <PATH without .jsonl>/subagents/. With --into, only what happened from the run's start on counts (the run log's
 `start`, else the time .work/session_start.json was written): a session that ran earlier tasks too gets
 "session_started_before_run": true, and work-dir files older than the start are not this run's.
-Prints the run manifest (models per role, harness and engine version, tokens, compactions, failures, prompt hashes,
+Prints the run manifest (models per role, harness and engine version, tokens, tool calls, compactions, failures, prompt hashes,
 and per sub-agent the ids of the learned rules its prompt carried: delivered means the rule's name, as graph.py brief
 gives it, is in the prompt verbatim (case and whitespace aside); a paraphrased rule is not counted).
 --into merges it into that run log as "manifest" (a missing run log is not created) and, with reader.md's
@@ -238,7 +238,7 @@ def manifest(s, eng, since=None):
         a["rules"] = rules_in(a["prompt"], rules) if rules is not None else None
     for a in s["agents"]:
         r = roles.setdefault(a["role"], {"agents": 0, "requested": set(), "served": set(), "tokens": {},
-                                         "peak_context_tokens": 0, "prompt_sha256": []})
+                                         "peak_context_tokens": 0, "prompt_sha256": [], "tools": collections.Counter()})
         r["agents"] += 1
         r["requested"].update([a["requested"]] if a["requested"] else [])
         r["served"] |= a["served"]
@@ -246,9 +246,10 @@ def manifest(s, eng, since=None):
         add(total, a["usage"])
         r["peak_context_tokens"] = max(r["peak_context_tokens"], a["peak"])
         r["prompt_sha256"] += [sha(a["prompt"])] if a["prompt"] else []
+        r["tools"].update(a["tools"])
         tool_errors.update(a["errors"])
     for r in roles.values():
-        r["requested"], r["served"] = sorted(r["requested"]), sorted(r["served"])
+        r["requested"], r["served"], r["tools"] = sorted(r["requested"]), sorted(r["served"]), dict(sorted(r["tools"].items()))
     main = s["agents"][0]
     return {"ok": True, "schema": SCHEMA, "harness": {k: s["harness"][k] for k in ("name", "version")}, "engine": eng,
             "start": main["start"], "end": main["end"],

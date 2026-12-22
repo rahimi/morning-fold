@@ -67,6 +67,8 @@ class Usage(unittest.TestCase):
         # the desk check's transcript gives no cache or reasoning counts: unknown, not 0
         self.assertEqual(desk["tokens"], {"input": 50, "output": 30, "cache_read": None, "cache_write": None,
                                           "reasoning": None})
+        self.assertEqual({r: v["tools"] for r, v in m["roles"].items()},       # tool calls per role, for drift.py
+                         {"editor": {"Agent": 2, "Bash": 1}, "desk-check": {}, "reporter": {"Bash": 2, "Read": 1}})
         self.assertEqual(len(rep["prompt_sha256"][0]), 64)
         self.assertNotIn("Pellwick", json.dumps(m))      # the prompt's hash, never its text
         self.assertEqual(m["compactions"], {"count": 1, "source": "transcript", "pre_tokens": [150000]})
