@@ -937,8 +937,8 @@ def is_podcast(o, nodes):
 COPY_WORDS, COPY_RUNS = 25, 3   # 3 runs of 25 words in a row two outlets' texts share: one copied the other, or both a wire
 _shingled, _chrome = {}, {}
 QUOTED_RX = re.compile(r'"[^"\n]{0,1500}"|„[^“”"\n]{0,1500}[“”"]|“[^”\n]{0,1500}”|«[^»\n]{0,1500}»|»[^«\n]{0,1500}«')
-ABOUT_RX = re.compile(r"^\W*(?:über|about|pressekontakt|press contact|media contact|medienkontakt|kontakt|contact)\b[^\n]{0,60}$",
-                      re.I | re.M)
+ABOUT_RX = re.compile(r"^\W*(?:Über|About|ÜBER|ABOUT|Pressekontakt|Press contact|Press Contact|Media contact|Media Contact|"
+                      r"Medienkontakt|Kontakt|Contact|PRESSEKONTAKT|CONTACT)\b[^\n]{0,60}$", re.M)
 host_of = lambda url: re.sub(r"^https?://(www\.)?([^/]+).*", r"\2", url or "").lower()
 
 
@@ -955,14 +955,17 @@ def chrome(host, nodes, sample=12):
 
 def copy_text(nodes, s):
     """The source's text as copy evidence: its quotations (two outlets quoting one statement are two reports), its
-    host's repeated lines and a release's closing blocks ("About X", "Über X", press contact: the same in every release
-    of a firm) left out."""
+    host's repeated lines and a release's closing blocks left out: from the first line in the text's second half that
+    starts with "About", "Über", "Pressekontakt" or "Contact" (the same in every release of a firm; a heading higher up,
+    "Über die Umfrage" or a menu's "Über uns", cuts nothing)."""
     t = source_text(nodes, s) if s.startswith("http") or s in nodes else None
     if not t:
         return ""
     url = s if s.startswith("http") else (nodes.get(s, {}).get("props") or {}).get("url")
     junk = chrome(host_of(url), nodes) if url else set()
-    t = ABOUT_RX.split(t[:100000], 1)[0]
+    t = t[:100000]
+    cut = next((m.start() for m in ABOUT_RX.finditer(t) if m.start() >= 0.5 * len(t)), None)   # a closing block only
+    t = t[:cut] if cut is not None else t
     return QUOTED_RX.sub(" ", "\n".join(x for x in t.splitlines() if x.strip() not in junk))
 
 

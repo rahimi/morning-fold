@@ -132,20 +132,26 @@ def dates(text, ref, ahead=31):
 
 
 def weekday_findings(text, ref):
-    """A date with its year: the weekday must be its own (error). Without a year: a weekday that fits the date in the
-    issue's year, the one before or the one after is right; one that fits none is a warning."""
+    """A date with its year: the weekday must be its own (error). Without a year the date is read in the year (the
+    issue's, the one before or after) that puts it nearest the issue; within 90 days of the issue that reading decides
+    (error). Further away, a weekday that fits another of those years is a warning naming that year, else an error."""
     out = []
     for rx in WEEKDAY_RX:
         for m in rx.finditer(text):
             wd = m.group("wd").lower().rstrip(".")
             want, day, mon, y = DAYS.get(wd, DE_SHORT.get(wd)), int(m.group("d")), month(m.group("m")), m.group("y")
-            ds = [nearest(day, mon, y, ref)] if y else [nearest(day, mon, str(ref.year + k), ref) for k in (-1, 0, 1)]
-            ds = [d for d in ds if d]
-            if ds and want is not None and all(d.weekday() != want for d in ds):
-                d = nearest(day, mon, y, ref) or ds[0]
-                out.append(("weekday", "error" if y else "warning", "%s is a %s, not a %s%s" % (
-                    d.isoformat(), d.strftime("%A"), m.group("wd"), "" if y else " (nor in the year before or after)"),
-                    m.group(0)))
+            ds = [d for d in ([nearest(day, mon, y, ref)] if y else
+                              [nearest(day, mon, str(ref.year + k), ref) for k in (-1, 0, 1)]) if d]
+            if not ds or want is None:
+                continue
+            d = min(ds, key=lambda x: abs((x - ref).days))
+            if d.weekday() == want:
+                continue
+            fits = [x for x in ds if x.weekday() == want]
+            far = not y and abs((d - ref).days) > 90
+            out.append(("weekday", "warning" if far and fits else "error", "%s is a %s, not a %s%s" % (
+                d.isoformat(), d.strftime("%A"), m.group("wd"), " (it fits %d)" % fits[0].year if far and fits else ""),
+                m.group(0)))
     return out
 
 
@@ -294,13 +300,17 @@ OWNERSHIP = [re.compile(p, re.I) for p in (
     r"\bunser(?:e|en|er)? (?:Eigentümer|Gesellschafter|Investoren|Aktionäre|Exit)\b")]
 
 
-ATTRIBUTED = re.compile(r"^\W*[A-ZÄÖÜ][^:.!?]{0,40}:\s|\b(?:says|said|sagt|sagte|so)\s+"
-                        r"(?:the\s+|der\s+|die\s+|das\s+|its\s+|ihr\s+|sein\s+)?[\w-]+|\b(?:according to|laut)\b")
+LABELS = ("honestly frankly my our the this that here mein meine unser unsere der die das ein eine ehrlich fazit kurz "
+          "note bottom update why what lesson ps also so und and but aber in im summary takeaway").split()
+ATTRIBUTED = re.compile(r"^\W*(?!(?i:%s)\b)[A-ZÄÖÜ][^\s:.!?]*(?:\s+[^\s:.!?]+){0,3}\s*:\s" % "|".join(LABELS)
+                        + r"|\b(?:says|said|sagt|sagte|so)\s+(?:the\s+|der\s+|die\s+|das\s+|its\s+|ihr\s+|sein\s+)?[\w-]+"
+                        + r"|\b(?:according to|laut)\b")
 
 
 def voice_findings(text, private):
     """First-person experience and ownership claims in the reader's own voice, quotations and reported speech
-    ("Müller: Ich habe ...", "..., says the CEO") aside."""
+    ("Müller: Ich habe ...", "Halcyon's chief: ...", "..., says the CEO") aside; the reader's own labels ("Honestly:",
+    "My take:", "Fazit:") are no attribution."""
     t, out = unquoted(text), []
     t = re.sub(r"[^\n.!?]+[.!?]?", lambda m: " " * len(m.group()) if ATTRIBUTED.search(m.group().strip()) else m.group(), t)
     for rx in EXPERIENCE:

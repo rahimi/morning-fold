@@ -24,17 +24,29 @@ class Weekday(unittest.TestCase):
     def test_wrong_weekdays_are_errors_right_ones_pass(self):
         wrong = ["Corvane said on Monday, 4 March 2026 that", "am Donnerstag, 4. März 2026", "Termin: Mi., 5.3.2026",
                  "Montag, den 1. Dezember 2026", "on Monday, 4 March (2026)"]
-        undated = ["the hearing on Tuesday 5 Mar", "results on Monday, March 6", "on Sunday, 2 January"]
+        undated = ["the hearing on Tuesday 5 Mar", "results on Monday, March 6", "on Sunday, 2 January",   # near: errors
+                   "on Friday, 2 May"]
         right = ["Corvane said on Wednesday, 4 March 2026 that", "the hearing on Thursday 5 Mar",
                  "results on Friday, March 6", "am Mittwoch, 4. März 2026", "Termin: Do., 5.3.2026",
                  "on Friday, 2 January", "on Monday 12 analysts said", "Friday, 14.5% up", "Dienstag, den 1. Dezember 2026",
-                 "on Wednesday, 4 March (2026)", "on Sunday 31 May", "on Friday, 2 May"]      # last year's or next year's
-        for t in wrong:
+                 "on Wednesday, 4 March (2026)", "on Sunday 31 May", "on Thursday, 2 October"]     # 2 October: last year's
+        for t in wrong + undated:
             self.assertEqual(checks(lint.lint_issue(issue(body=[t]), lang="en"), "weekday"), [("s1", "error")], t)
-        for t in undated:
-            self.assertEqual(checks(lint.lint_issue(issue(body=[t]), lang="en"), "weekday"), [("s1", "warning")], t)
         for t in right:
             self.assertEqual(checks(lint.lint_issue(issue(body=[t]), lang="en"), "weekday"), [], t)
+        far = lint.lint_issue(issue(body=["on Friday, 2 October"]), lang="en")         # nearest 2025 is a Thursday
+        self.assertEqual([(f["severity"], f["what"][-14:]) for f in far], [("warning", "(it fits 2026)")])
+
+    def test_the_issue_week_decides(self):
+        late = dict(issue(), date="2026-12-22")
+        for t in ["Mon 22 Dec", "Montag, 22. Dezember", "Mo., 22.12.", "Wednesday, 24 Dec", "Sat, Dec 27",
+                  "Sonnabend, 27. Dezember", "Am Fr., 19.12."]:
+            late["stories"][0]["body"] = [t]
+            self.assertEqual(checks(lint.lint_issue(late, lang="en"), "weekday"), [("s1", "error")], t)
+        late["stories"][0]["body"] = ["Tue 22 Dec, Sun 27 Dec"]
+        self.assertEqual(checks(lint.lint_issue(late, lang="en"), "weekday"), [])
+        late["stories"][0]["body"] = ["Sunday 31 May"]          # nearest is 2027 (a Monday): 2026 fits, a warning, never silence
+        self.assertEqual(checks(lint.lint_issue(late, lang="en"), "weekday"), [("s1", "warning")])
 
     def test_plain_text_is_checked_by_line(self):
         f = lint.lint_text("Cover\nWednesday, 4 March 2026\nTuesday, 4 March 2026\n**From the memory** Corvane said so."
@@ -148,6 +160,8 @@ class Voice(unittest.TestCase):
                 'Its chief said "I have seen this before".', "Ich glaube, das ist falsch.", "Insurers rarely publish it.",
                 "Halcyon's chief: I've seen this twice.", "I've seen this twice, says the CEO.", "Müller: Ich habe das oft erlebt.",
                 "I've seen it before, according to Solberg.", "When I was reading the filing, one line stood out."]
+        for t in ["Honestly: I have seen this twice.", "My take: I have seen this twice.", "Fazit: Ich habe das oft erlebt."]:
+            self.assertEqual(len(lint.voice_findings(t, [])), 1, t)        # the reader's own labels, no attribution
         for t in fire:
             self.assertEqual(len(lint.voice_findings(t, [])), 1, t)
         for t in calm:

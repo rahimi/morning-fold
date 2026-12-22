@@ -260,14 +260,19 @@ class CopyChains(unittest.TestCase):
              "business customers with motor, property and liability cover through agents, brokers and its own online shop")
     MENU = ("Subscribe to our newsletter for the latest news on insurance technology claims automation and the people "
             "who run it every weekday morning straight to your inbox free of charge and cancel at any time you like")
-    TEXTS = {"alpha": "Policy Desk.\n" + WIRE + ". More on Monday.",
+    SURVEY = ("Fewer than half of the insurers asked in the survey said they could settle a glass claim without a "
+              "handler today while nearly all of them expect to do so within three years according to the published "
+              "results of the study which covered motor property and liability lines across the region")
+    TEXTS = {"lam": "Über uns\nÜber die Umfrage\nKundenumfrage 2026: " + SURVEY + ". Methode: online.",
+             "mu": "Mu Daily " + " ".join("mu%d" % i for i in range(150)) + "\nüber die Studie schreibt Mu:\n" + SURVEY,
+             "alpha": "Policy Desk.\n" + WIRE + ". More on Monday.",
              "beta": "Claims Weekly (wire).\n" + WIRE + ". The insurer gave no figures.",
              "gamma": "Corvane will hand glass and storm claims to Tallyfern this year, it said, to save on handling.",
              "delta": "Delta reports: " + " ".join(WIRE.split()[:25]) + " and then something else entirely here.",
              "eps": 'Corvane picks Tallyfern. "' + SAID + '," its chief said.',
              "zeta": 'The chief put it plainly: „' + SAID + '“ Analysts were unsure.',
-             "eta": "Corvane signs with Tallyfern for claims.\n" + ABOUT,
-             "theta": "Corvane hires a claims chief from a rival.\n" + ABOUT,
+             "eta": "Corvane signs with Tallyfern for claims. " + " ".join("eta%d" % i for i in range(150)) + "\n" + ABOUT,
+             "theta": "Corvane hires a claims chief. " + " ".join("theta%d" % i for i in range(150)) + "\n" + ABOUT,
              "iota": "Iota Review: Corvane and Tallyfern agree a claims deal.\n" + MENU,
              "kappa": "Kappa Post on the Corvane deal.\n" + MENU}
 
@@ -296,8 +301,8 @@ class CopyChains(unittest.TestCase):
         article("blog", "web", "https://blog.example.org/corvane", "A blog copied it.\n" + self.WIRE, 12)
         add_nodes(home, nodes, edges)
         d = run_json("graph.py", "dossier", "Tallyfern", "--no-passages", home=home)
-        self.assertEqual(d["copy_chains"], [["source:alpha", "source:beta"]])
+        self.assertEqual(d["copy_chains"], [["source:alpha", "source:beta"], ["source:lam", "source:mu"]])
         mine = lambda xs: [x for x in xs if x.split(":")[-1] in self.TEXTS]       # the example's own facts aside
-        self.assertEqual(mine(d["independent_origins"]), ["source:" + o for o in sorted(self.TEXTS) if o != "beta"])
+        self.assertEqual(mine(d["independent_origins"]), ["source:" + o for o in sorted(self.TEXTS) if o not in ("beta", "mu")])
         p = [c for c in run_json("graph.py", "patterns", home=home)["candidates"] if c["id"] == "company:tallyfern"][0]
-        self.assertEqual((mine(p["origins"]), p["copies"]), (mine(d["independent_origins"]), [["source:alpha", "source:beta"]]))
+        self.assertEqual((mine(p["origins"]), p["copies"]), (mine(d["independent_origins"]), d["copy_chains"]))
