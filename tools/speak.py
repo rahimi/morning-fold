@@ -377,9 +377,48 @@ def kokoro(name, files, lang, voice, threads):
     return say
 
 
+UNITS = "null eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf dreizehn vierzehn fünfzehn sechzehn siebzehn achtzehn neunzehn".split()
+TENS = "_ _ zwanzig dreißig vierzig fünfzig sechzig siebzig achtzig neunzig".split()
+
+
+def zahl(n, year=False):
+    """A whole number in German words, as one word below a million: 21 einundzwanzig, 1001 tausendeins, 2026
+    zweitausendsechsundzwanzig; year=True says 1100-1999 in hundreds (1999 neunzehnhundertneunundneunzig). Millions
+    and billions as separate words; from a trillion on, digit by digit."""
+    lead = lambda k: zahl(k)[:-1] if zahl(k).endswith("eins") else zahl(k)       # ein- before hundert, tausend, und
+    if n < 20:
+        return UNITS[n]
+    if n < 100:
+        return (lead(n % 10) + "und" if n % 10 else "") + TENS[n // 10]
+    if year and 1100 <= n < 2000:
+        return zahl(n // 100) + "hundert" + (zahl(n % 100) if n % 100 else "")
+    for size, one, many in ((10 ** 9, "eine Milliarde", "Milliarden"), (10 ** 6, "eine Million", "Millionen")):
+        if size <= n < 1000 * size:
+            q, r = divmod(n, size)
+            return " ".join([one if q == 1 else f"{lead(q)} {many}"] + ([zahl(r)] if r else []))
+    if n < 10 ** 6:
+        for size, word in ((1000, "tausend"), (100, "hundert")):
+            if n >= size:
+                q, r = divmod(n, size)
+                return ("" if q == 1 else lead(q)) + word + (zahl(r) if r else "")
+    return " ".join(UNITS[int(d)] for d in str(n))
+
+
+def zahlen(text):
+    """The digits left in German text, as words: four digits as a year, 1.000-style thousands as one number, 2,5 as
+    zwei Komma fünf; a word glued to the digits ("3D") keeps a space from them."""
+    def word(m):
+        d, dec = m.group(1).replace(".", ""), m.group(2)
+        w = zahl(int(d), year=len(m.group(1)) == 4) + (" Komma " + " ".join(UNITS[int(c)] for c in dec) if dec else "")
+        before, after = text[m.start() - 1:m.start()], text[m.end():m.end() + 1]
+        return (" " if before.isalpha() else "") + w + (" " if after.isalpha() else "")
+    return re.sub(r"(\d{1,3}(?:\.\d{3})+(?![\d.]\d)|\d+)(?:,(\d+))?", word, text)
+
+
 def pocket_text(sentence, lang):
-    """What Pocket TTS reads: plain text, every hint replaced by its words (it takes no phonemes)."""
-    return spoken(sentence)
+    """What Pocket TTS reads: plain text, every hint replaced by its words (it takes no phonemes), and in German the
+    digits left in (years) as words, which it would garble."""
+    return zahlen(spoken(sentence)) if lang == "de" else spoken(sentence)
 
 
 def pocket(name, files, lang, voice, threads):

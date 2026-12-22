@@ -146,6 +146,30 @@ class Script(unittest.TestCase):
         self.assertIn("GPL-3.0-or-later", run("speak.py", "--help").stderr)
 
 
+class Numbers(unittest.TestCase):
+    """The German number speller the Pocket voice gets: it garbles digits, and years stay digits in a script."""
+    def test_years(self):
+        for n, w in ((2026, "zweitausendsechsundzwanzig"), (1999, "neunzehnhundertneunundneunzig"), (2000, "zweitausend"),
+                     (2001, "zweitausendeins"), (2099, "zweitausendneunundneunzig"), (1900, "neunzehnhundert"),
+                     (1100, "elfhundert"), (1066, "tausendsechsundsechzig"), (1000, "tausend"), (1010, "tausendzehn")):
+            self.assertEqual(speak.zahl(n, year=True), w, n)
+
+    def test_any_integer(self):
+        for n, w in ((0, "null"), (1, "eins"), (11, "elf"), (17, "siebzehn"), (21, "einundzwanzig"), (30, "dreißig"),
+                     (100, "hundert"), (101, "hunderteins"), (121, "hunderteinundzwanzig"), (1500, "tausendfünfhundert"),
+                     (21000, "einundzwanzigtausend"), (101000, "hunderteintausend"),
+                     (999999, "neunhundertneunundneunzigtausendneunhundertneunundneunzig"), (1000000, "eine Million"),
+                     (2500000, "zwei Millionen fünfhunderttausend"), (1000000000, "eine Milliarde"),
+                     (3000000005, "drei Milliarden fünf"), (10 ** 12 + 5, "eins" + " null" * 11 + " fünf")):
+            self.assertEqual(speak.zahl(n), w, n)
+
+    def test_digits_in_text(self):
+        self.assertEqual(speak.zahlen("Seit 1999, ab 2027."), "Seit neunzehnhundertneunundneunzig, ab zweitausendsiebenundzwanzig.")
+        self.assertEqual(speak.zahlen("3D-Druck bei Nord 7 Re"), "drei D-Druck bei Nord sieben Re")
+        self.assertEqual(speak.zahlen("1.500 Kunden, 2,5 Prozent, 12,05"), "tausendfünfhundert Kunden, zwei Komma fünf Prozent, zwölf Komma null fünf")
+        self.assertEqual(speak.zahlen("Ohne Ziffern."), "Ohne Ziffern.")
+
+
 @unittest.skipUnless(MODELS, "FOLD_TEST_MODELS=1 runs the voice models")
 class Models(unittest.TestCase):
     def test_rueck_has_y(self):
