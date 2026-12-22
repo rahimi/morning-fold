@@ -23,6 +23,26 @@ def tmp_home(test):
     return home
 
 
+def copy_engine(dest, only=(), src=ENGINE):
+    """The engine's tracked files, as the working tree has them, into dest (only the top folders `only`, when given):
+    never an untracked .work/, data/, venv or model, never a dangling link. Without git: a copy without those."""
+    top = subprocess.run(["git", "-C", src, "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
+    r = subprocess.run(["git", "-C", src, "ls-files", "-z"], capture_output=True) \
+        if top and os.path.realpath(top) == os.path.realpath(src) else None
+    if r and r.returncode == 0 and r.stdout:
+        for f in r.stdout.decode().split("\0"):
+            p = os.path.join(src, f)
+            if f and (not only or f.split("/")[0] in only) and os.path.isfile(p):     # a deleted file or a dangling link: no
+                os.makedirs(os.path.dirname(os.path.join(dest, f)), exist_ok=True)
+                shutil.copy2(p, os.path.join(dest, f))
+        return dest
+    skip = shutil.ignore_patterns(".git", ".work", "data", ".venv", "venv", "__pycache__", "*.onnx*")
+    for d in only or [None]:
+        shutil.copytree(os.path.join(src, d) if d else src, os.path.join(dest, d) if d else dest, ignore=skip,
+                        ignore_dangling_symlinks=True, dirs_exist_ok=True)
+    return dest
+
+
 def run(tool, *args, home=EXAMPLE, env=None, check=False):
     """Runs tools/<tool> with the instance as HOME (read-only use of the example, or a tmp_home); returns the result."""
     up = os.path.dirname(home)

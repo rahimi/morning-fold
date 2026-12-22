@@ -136,15 +136,20 @@ def prepare(date, kind, out, inputs=None):
 
 def copy_engine(dest):
     """The engine running this tool, copied into the replay as its own engine/: its committed HEAD when it is a git
-    checkout (returns the commit), else its files without .git. Never a link: nothing in a replay reaches the engine."""
+    checkout of its own (returns the commit), else its files without .git, the work dir, data/, virtual environments,
+    caches and dangling links (an unpacked engine inside the instance is no checkout: git there is the instance's).
+    Never a link: nothing in a replay reaches the engine."""
     import shutil
     if os.path.isdir(dest) and not os.listdir(dest):
         os.rmdir(dest)
-    r = subprocess.run(["git", "-C", paths.ENGINE, "archive", "HEAD"], capture_output=True)
-    if r.returncode == 0 and r.stdout:
+    top = subprocess.run(["git", "-C", paths.ENGINE, "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
+    own = top and os.path.realpath(top) == os.path.realpath(paths.ENGINE)
+    r = subprocess.run(["git", "-C", paths.ENGINE, "archive", "HEAD"], capture_output=True) if own else None
+    if r and r.returncode == 0 and r.stdout:
         untar(r.stdout, dest)
         return subprocess.run(["git", "-C", paths.ENGINE, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-    shutil.copytree(paths.ENGINE, dest, ignore=shutil.ignore_patterns(".git"))
+    shutil.copytree(paths.ENGINE, dest, ignore_dangling_symlinks=True,
+                    ignore=shutil.ignore_patterns(".git", ".work", "data", ".venv", "venv", "__pycache__"))
     return None
 
 

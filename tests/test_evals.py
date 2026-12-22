@@ -9,7 +9,7 @@ import subprocess
 import sys
 import unittest
 
-from common import ENGINE, run, tmp_home
+from common import ENGINE, copy_engine, run, tmp_home
 
 sys.path.insert(0, os.path.join(ENGINE, "tools"))
 import evals  # noqa: E402
@@ -246,9 +246,8 @@ class Gate(unittest.TestCase):
     def engine_copy(self, *edits, tag="v9.1.0"):
         """This engine's files in a git repo of their own: commit "good", then a release `tag` with `edits` made.
         Returns (folder, good commit)."""
-        import shutil
         eng = os.path.join(self.up, "engine-" + tag)
-        shutil.copytree(ENGINE, eng, ignore=shutil.ignore_patterns(".git", "__pycache__", "*.onnx*"))
+        copy_engine(eng)
         g = lambda *a: subprocess.run(["git", "-C", eng, "-c", "user.name=t", "-c", "user.email=t@example.com", *a],
                                       capture_output=True, text=True, check=True).stdout.strip()
         g("init", "-q"), g("add", "-A"), g("commit", "-qm", "good")

@@ -6,7 +6,7 @@ import subprocess
 import sys
 import unittest
 
-from common import ENGINE, run, tmp_home
+from common import ENGINE, copy_engine, run, tmp_home
 
 
 def check(home):
@@ -125,10 +125,9 @@ class Check(unittest.TestCase):
 
 class Update(unittest.TestCase):
     def test_a_release_the_quality_gate_failed_is_held_back_until_the_reader_accepts_it(self):
-        import shutil
         home = tmp_home(self)
         eng = os.path.join(os.path.dirname(home), "engine")
-        shutil.copytree(ENGINE, eng, ignore=shutil.ignore_patterns(".git", "__pycache__", "*.onnx*"))
+        copy_engine(eng)
         g = lambda *a: subprocess.run(["git", "-C", eng, "-c", "user.name=t", "-c", "user.email=t@example.com", *a],
                                       capture_output=True, text=True, check=True).stdout.strip()
         g("init", "-q"), g("add", "-A")

@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from common import run, tmp_home
+from common import copy_engine, run, tmp_home
 
 DAY = "2030-01-07"
 READ = "https://example.com/policy-desk/corvane-renewal"         # read on the day: an Article and an archived text
@@ -214,3 +214,44 @@ class Replay(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EngineCopies(unittest.TestCase):
+    """An engine copy takes committed or tracked content only: never the work dir, data/ or a dangling link in them."""
+
+    def fake(self, git):
+        d = tempfile.mkdtemp(prefix="fold-fake-engine-")
+        self.addCleanup(__import__("shutil").rmtree, d, True)
+        eng = os.path.join(d, "engine")
+        for f, text in (("tools/x.py", "x = 1\n"), (".work/notes.txt", "scratch\n"), ("data/cache.json", "{}\n")):
+            os.makedirs(os.path.dirname(os.path.join(eng, f)), exist_ok=True)
+            open(os.path.join(eng, f), "w").write(text)
+        os.symlink(os.path.join(d, "gone"), os.path.join(eng, ".work", "voice-data"))        # dangling
+        os.symlink(os.path.join(d, "gone"), os.path.join(eng, "tools", "stale-link"))
+        if git:
+            g = lambda *a: subprocess.run(["git", "-C", eng, "-c", "user.name=t", "-c", "user.email=t@example.com", *a],
+                                          capture_output=True, check=True)
+            g("init", "-q"), g("add", "tools/x.py"), g("commit", "-qm", "c")
+        return d, eng
+
+    def listing(self, root):
+        return sorted(os.path.relpath(os.path.join(p, f), root) for p, _, fs in os.walk(root) for f in fs)
+
+    def test_the_test_helper_copies_tracked_files_only(self):
+        for git in (True, False):
+            d, eng = self.fake(git)
+            out = copy_engine(os.path.join(d, "copy"), src=eng)
+            self.assertEqual(self.listing(out), ["tools/x.py"], git)
+
+    def test_a_replay_copies_the_engine_without_its_work_dir_data_or_dangling_links(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+        import paths
+        import replay
+        for git in (True, False):
+            d, eng = self.fake(git)
+            old, paths.ENGINE = paths.ENGINE, eng
+            try:
+                sha = replay.copy_engine(os.path.join(d, "copy"))
+            finally:
+                paths.ENGINE = old
+            self.assertEqual((self.listing(os.path.join(d, "copy")), bool(sha)), (["tools/x.py"], git))

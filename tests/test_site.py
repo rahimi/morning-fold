@@ -7,7 +7,7 @@ import subprocess
 import sys
 import unittest
 
-from common import ENGINE, FIXTURES, run, tmp_home
+from common import ENGINE, FIXTURES, copy_engine, run, tmp_home
 
 sys.path.insert(0, os.path.join(ENGINE, "tools"))
 import check_issue  # noqa: E402
@@ -58,8 +58,7 @@ class Issue(unittest.TestCase):
 
     def test_a_broken_engine_template_fails_loudly(self):
         eng = os.path.join(tmp_home(self) + "-engine")
-        for d in ("tools", "site", "model"):
-            shutil.copytree(os.path.join(ENGINE, d), os.path.join(eng, d), ignore=shutil.ignore_patterns("*.onnx*", "__pycache__"))
+        copy_engine(eng, ("tools", "site", "model"))
         tpl = os.path.join(eng, "site", "issue_template.html")
         open(tpl, "w", encoding="utf-8").write(open(tpl, encoding="utf-8").read().replace("<!-- AUDIO:start -->", "<!-- AUDIO:strat -->"))
         r = subprocess.run([sys.executable, os.path.join(eng, "tools", "site.py"), "template", "issue"], capture_output=True,
