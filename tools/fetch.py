@@ -8,7 +8,8 @@ Needs network access in the task's cloud environment ("Full", or "Custom" with t
       drops items already in the graph, folds near-copies of the same story across sites into one item,
       scores every item for relevance to this reader (embeddings against the beats, open theses and known
       entities, plus a boost when a known entity is named) and prints the top items plus per-source status.
-      The full ranked list is in <work>/items.json. Dated items more than a day in the future (events, deadlines) are
+      The full ranked list is in <work>/items.json; each item has an `id` (the first 12 characters of its URL's
+      archive key), which the run's batches, candidates and refusals use. Dated items more than a day in the future (events, deadlines) are
       not news: they are listed under `upcoming`, not ranked. Episodes of the reader's own shows (podcast group heard)
       are ranked among themselves under `heard`, never in `top`. --no-baseline: a source read for the first time
       keeps its undated links as today's news instead of setting them aside as backlog (first issue only).
@@ -381,7 +382,8 @@ def profile(nodes, edges):
 
 
 def rank(items, nodes, edges):
-    import numpy as np
+    for i in items:     # the item's id through the run: reporter batches, candidates and refusals name it
+        i["id"] = graph.item_id(i["url"])
     if not items:
         return items
     qs, names = profile(nodes, edges)
@@ -527,7 +529,7 @@ def cmd_sources(args):
     heard = rank([i for i in items if i.get("group") == "heard"], nodes, edges)
     ranked = rank([i for i in items if i.get("group") != "heard"], nodes, edges)
     json.dump(ranked + heard, open(os.path.join(outdir, "items.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    ep = lambda i: {k: i[k] for k in ("score", "show", "group", "title", "url", "published", "duration_s", "named") if i.get(k)} \
+    ep = lambda i: {k: i[k] for k in ("id", "score", "show", "group", "title", "url", "published", "duration_s", "named") if i.get(k)} \
         | {"publisher_transcript": bool(i.get("transcripts"))}
     status = [{"id": r["id"], "ok": r["ok"], "mode": r.get("mode"), "browser": r.get("browser"),
                "new": len(r.get("new_items", [])), "error": r.get("error"),
@@ -538,7 +540,7 @@ def cmd_sources(args):
          "new_items": len(items), "after_folding_copies": len(ranked),
          "upcoming": [{k: i.get(k) for k in ("published", "title", "url", "source")} for i in sorted(upcoming, key=lambda i: i["published"])][:40],
          "undated_backlog_dropped": sum(r.get("undated_backlog_dropped") or 0 for r in results),
-         "top": [{k: i[k] for k in ("score", "title", "url", "source", "published", "named", "copies") if i.get(k)} for i in ranked[:top]],
+         "top": [{k: i[k] for k in ("id", "score", "title", "url", "source", "published", "named", "copies") if i.get(k)} for i in ranked[:top]],
          "podcasts": [ep(i) for i in ranked if i.get("kind") == "podcast"], "heard": [ep(i) for i in heard],
          "full_list": os.path.join(outdir, "items.json"),
          **({"unseeded_sources": unseeded, "hint": "run graph.py seed to add them"} if unseeded else {}),
@@ -970,7 +972,7 @@ def cmd_rank(args):
     ranked = rank([i for i in items if i.get("group") != "heard"], nodes, edges)     # heard episodes: never in `top`
     qs, names = profile(nodes, edges)
     out({"items": len(items), "after_folding_copies": len(ranked), "profile_queries": len(qs), "boost_names": len(names),
-         "top": [{k: i[k] for k in ("score", "title", "url", "source", "published", "named", "copies") if i.get(k)} for i in ranked[:top]]})
+         "top": [{k: i[k] for k in ("id", "score", "title", "url", "source", "published", "named", "copies") if i.get(k)} for i in ranked[:top]]})
 
 
 def cmd_podcast_find(args):

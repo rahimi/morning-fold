@@ -19,7 +19,9 @@ its line), one span per agent: the editor's session is the root, each sub-agent 
 --into also keeps the run's replay inputs, written to the work dir during this run: items.json (fetch.py sources),
 brief.json (graph.py brief), draft.md (the draft as the desk check got it) and my_read_before.txt (the lead's My read
 before the rival read), gzipped in runs/<date>-<kind>-inputs/. On an issue run it adds "rival": the hashes of that
-My read before the rival read and as published, and whether it changed.
+My read before the rival read and as published, and whether it changed, and "items": each printed story and In brief
+item joined to the sub-agent and model that produced its candidate, its desk-check fixes and rival objections, and each
+quote the grounding check refused joined to its reporter batch and printed item (RUN.md, "Ids through the run").
 
 Tokens: `input` is Claude's input_tokens, which EXCLUDE cache reads and writes (OpenTelemetry's input_tokens include
 them): never add input tokens across harnesses. A count the transcript doesn't give is null, never 0. Prompts are kept
@@ -334,6 +336,41 @@ def rival(date, since):
             "changed": before != after if before and after else None}
 
 
+def joined(log, date, s, since):
+    """Each printed story and In brief item (issues/<date>.json, `id` and `from`) with the sub-agent and model behind it
+    and the desk-check fixes and rival objections the run log records for it; each refused quote (<work>/refusals.jsonl)
+    with the reporter batch that read its item and the printed item built on it. A link the records don't give is null."""
+    lst = lambda v: v if isinstance(v, list) else [v] if isinstance(v, dict) else []
+    agents = s["agents"] if s and s.get("ok") else []
+    def who(desc):
+        hit = [a for a in agents if (a["description"] or a["role"]) == desc] if desc else []
+        if len(hit) != 1:       # nobody or several by that description: unknown, never a guess
+            return None, None
+        return hit[0]["id"], ",".join(sorted(hit[0]["served"])) or hit[0]["requested"]
+    iss = json.load(open(os.path.join(paths.HOME, "issues", date + ".json"), encoding="utf-8"))
+    cands = {c.get("id"): c for c in lst(log.get("candidates")) if isinstance(c, dict) and c.get("id")}
+    printed = []
+    for it in [x for x in lst(iss.get("stories")) + lst(iss.get("in_brief")) if isinstance(x, dict)]:
+        f = it.get("from") if isinstance(it.get("from"), dict) else {}
+        aid, model = who(f.get("agent"))
+        printed.append({"id": it.get("id"), "candidate": f.get("candidate"), "agent": f.get("agent"), "agent_id": aid,
+                        "model": model, **{k: sum(1 for r in lst(log.get(k)) if isinstance(r, dict) and r.get("item") == it.get("id"))
+                                           if it.get("id") else None for k in ("desk_check", "rival_read")}})
+    batch = {i: b.get("agent") for b in lst(log.get("reporters")) if isinstance(b, dict)
+             for i in lst(b.get("items")) if isinstance(i, str)}
+    built = {i: p["id"] for p in printed for i in lst((cands.get(p["candidate"]) or {}).get("items")) if isinstance(i, str)}
+    rp, refusals = os.path.join(paths.WORK, "refusals.jsonl"), []
+    for line in open(rp, encoding="utf-8").read().splitlines() if fresh(rp, since) else []:
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(r, dict) and (since is None or (epoch(r.get("at")) or 0) >= since):
+            refusals.append({"item": r.get("item"), "source": r.get("source"), "agent": batch.get(r.get("item")),
+                             "printed": built.get(r.get("item"))})
+    return {"printed": printed, "refusals": refusals}
+
+
 def keep_inputs(run, since):
     """Gzips this run's replay inputs from the work dir into runs/<run>-inputs/ (a file older than the run is
     yesterday's and stays behind). Returns {file: bytes kept}."""
@@ -416,6 +453,7 @@ def main(args):
                 out["inputs"] = soft(keep_inputs, run, since)
             if run and run.endswith("-issue"):
                 out["rival"] = soft(rival, run[:10], since)
+                out["items"] = soft(joined, d, run[:10], s, since)
             d["manifest"] = out
             open(log, "w", encoding="utf-8").write(json.dumps(d, indent=1, ensure_ascii=False) + "\n")
         except Exception as e:

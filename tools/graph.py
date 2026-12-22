@@ -399,6 +399,26 @@ def archive_path(url):
     return os.path.join(ARCHIVE, hx[:2], hx + ".txt.gz")
 
 
+def item_id(url):
+    """An item's id through the run (items.json, reporter batches, candidates, refusals): the first 12 characters of its
+    archive key, so the same URL has the same id on every day and in every replay."""
+    return hashlib.sha1(url.encode()).hexdigest()[:12]
+
+
+def log_refusal(nodes, e):
+    """A quote the grounding check refused, appended to <work>/refusals.jsonl with the item it concerns (null when the
+    source has no URL): the run's record joins it to the reporter batch and the story; it never fails a write."""
+    try:
+        url = e["source"] if str(e["source"]).startswith("http") else \
+            nodes.get(resolve(nodes, e["source"]) or e["source"], {}).get("props", {}).get("url")
+        with open(os.path.join(paths.work_dir(), "refusals.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": now(), "source": e["source"], "item": item_id(url) if url else None,
+                                "src": e.get("src"), "rel": e.get("rel"), "dst": e.get("dst"), "quote": e["quote"]},
+                               ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
 # ---------------------------------------------------------------- commands
 def cmd_upsert(args):
     """Read {"nodes":[...], "edges":[...]} from a file or stdin. Nodes merge by id (or by type+name);
@@ -466,6 +486,7 @@ def upsert(data):
             if txt is not None:
                 grounded = ground(e["quote"], txt)
                 if not grounded:
+                    log_refusal(nodes, e)
                     problems.append({"edge": e, "error": "quote not found in the source text: copy it character for character from the article, or drop the fact"})
                     continue
             else:

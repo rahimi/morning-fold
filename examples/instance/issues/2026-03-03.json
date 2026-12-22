@@ -4,7 +4,7 @@
  "kind": "issue",
  "note": "FICTIONAL example of the issue record the run writes next to each published edition.",
  "stories": [
-  {"kicker": "Insurance · Claims AI", "headline": "Halcyon Mutual puts its claims bot on the payroll",
+  {"id": "s1", "from": {"candidate": "c1", "agent": "reporter: batch 1"}, "kicker": "Insurance · Claims AI", "headline": "Halcyon Mutual puts its claims bot on the payroll",
    "short": "Halcyon's claims bot goes live",
    "deck": "The insurer moves motor-glass claims from pilot to production, and puts a number on it.",
    "body": ["Halcyon Mutual says its claims assistant settles simple glass claims end to end."],
@@ -16,7 +16,7 @@
    "score": 10, "scores": {"impact": 3, "novelty": 3, "origins": 2, "depth": 2}}
  ],
  "in_brief": [
-  {"kicker": "Insurtech · Deals", "headline": "Tallyfern signs a second insurer", "short": "Tallyfern signs a second insurer", "text": "Sample brief.", "sources": ["https://example.com/sample"]}
+  {"id": "b1", "from": {"candidate": "c2", "agent": "editor"}, "kicker": "Insurtech · Deals", "headline": "Tallyfern signs a second insurer", "short": "Tallyfern signs a second insurer", "text": "Sample brief.", "sources": ["https://example.com/sample"]}
  ],
  "theses": [{"name": "Two large insurers report AI claims savings this year", "p": 0.35, "move": "→"}],
  "heard": [],
