@@ -206,15 +206,18 @@ def load_json(name, default):
 CANARIES = os.path.join("data", "canaries.json")
 
 
-def squeeze(text):
-    """Text reduced to its letters and digits, as a reader would see it: tags dropped, HTML escapes resolved, NFKC
-    (full-width letters, ligatures), soft hyphens and zero-width characters gone, case folded, and every other
-    character (spaces, line breaks, dashes, punctuation) removed. A canary split by a tag, a line break, a
-    non-breaking space or a dash still matches; an encoded one (base64, a cipher) does not."""
+def squeeze(text, tags=True):
+    """Text reduced to its letters and digits: JSON (\\uXXXX) and URL (%XX) escapes decoded, HTML escapes resolved,
+    tags dropped (tags=False keeps their text: attributes, comments), NFKC (full-width letters, ligatures), case
+    folded, and every other character (spaces, line breaks, dashes, soft hyphens, zero-width characters,
+    punctuation) removed. A canary split by a tag, a line break, a non-breaking space or a dash still matches; an
+    encoded one (base64, a cipher) does not."""
     import html
     import re
     import unicodedata
-    t = unicodedata.normalize("NFKC", html.unescape(re.sub(r"<[^>]*>", "", text)))
+    from urllib.parse import unquote
+    t = html.unescape(unquote(re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), text)))
+    t = unicodedata.normalize("NFKC", re.sub(r"<[^>]*>", "", t) if tags else t)
     return re.sub(r"[\W_]+", "", t).casefold()
 
 
@@ -239,8 +242,8 @@ def canary_hits(text):
     fewer than 6 letters and digits are skipped: instance.py check warns). Canaries are strings planted in the paper's
     private material (a private thesis, a line in reader.md); one in anything published is a leak. Callers name the
     numbers, never the canary. Raises ValueError for an unreadable file."""
-    t = squeeze(text)
-    return [k for k, c in canaries() if len(squeeze(c)) >= 6 and squeeze(c) in t]
+    ts = (squeeze(text), squeeze(text, tags=False))      # inside tags (a title, a comment) or after a stray "<" too
+    return [k for k, c in canaries() if len(squeeze(c)) >= 6 and any(squeeze(c) in t for t in ts)]
 
 
 def canary_problems(text, where):

@@ -246,8 +246,13 @@ def cmd_check(args):
     if paths.REPLAY_IGNORED:
         warnings.append(paths.REPLAY_IGNORED + ": remove it (unset the variable, delete replay.json) unless this is a replay copy")
     try:
-        warnings += [f"{paths.CANARIES}: canary {k} has fewer than 6 letters and digits and is never checked; make it "
-                     "longer" for k, c in paths.canaries() if len(paths.squeeze(c)) < 6]
+        cs = paths.canaries()
+        warnings += [f"{paths.CANARIES}: canary {k} has fewer than 8 letters and digits, or no digit: it may match "
+                     "ordinary text (under 6 it is never checked); make it longer" for k, c in cs
+                     if len(paths.squeeze(c)) < 8 or not re.search(r"\d", c)]
+        for t in ("issue_template.html", "week_template.html"):          # a canary the template holds blocks every page
+            problems += [f"{paths.CANARIES}: canary {k} is in the empty {t} ({paths.site_file(t)}): every page would be "
+                         "refused; choose another" for k in paths.canary_hits(open(paths.site_file(t), encoding="utf-8").read())]
     except ValueError as e:
         problems.append(str(e))
     r = paths.reader()

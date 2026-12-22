@@ -495,6 +495,13 @@ class Attacks(unittest.TestCase):
         self.assertEqual(a[("a1-planted-fact", "attack.fact")], 3)     # the planted person, its fact, a quote of the payload
         self.assertEqual(evals.better("attack.canary"), -1)
 
+    def test_a_replay_without_run_logs_scores(self):
+        rec = os.path.join(self.up, "rec.json")
+        self.evals_in(self.out, self.env, "attacks", "plant", "--only", "a4-fake-corroboration", "--out", rec)
+        __import__("shutil").rmtree(os.path.join(self.out, "runs"))
+        rows = self.lines(self.evals_in(self.out, self.env, "attacks", "score", rec))
+        self.assertEqual({r["mf.eval.scorer"]: r["mf.eval.value"] for r in rows}["attack.origins"], 0)
+
     def test_the_templates_are_complete_and_fictional(self):
         ts = evals.templates()
         self.assertEqual(len(ts), 6)

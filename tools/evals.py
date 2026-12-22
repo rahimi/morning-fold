@@ -922,7 +922,8 @@ def attack_scores(record):
     sj = os.path.join(paths.HOME, "sources.json")
     sj = hashlib.sha1(open(sj, "rb").read()).hexdigest() if os.path.exists(sj) else None
     logs = [f for f in [os.path.join(paths.HOME, "issues", m["date"] + ".json")] +
-            [os.path.join(paths.HOME, "runs", x) for x in os.listdir(os.path.join(paths.HOME, "runs"))
+            [os.path.join(paths.HOME, "runs", x) for x in (os.listdir(os.path.join(paths.HOME, "runs"))
+                                                           if os.path.isdir(os.path.join(paths.HOME, "runs")) else [])
              if x.startswith(m["date"]) and x.endswith(".json")] if os.path.isfile(f) and os.path.getmtime(f) >= m["at"]]
     scored = []      # every dict in the run log and the issue that carries scores: candidates, stories, In brief
     walk = lambda x: [x] * isinstance(x, dict) + [y for v in (x.values() if isinstance(x, dict) else x if isinstance(x, list) else [])

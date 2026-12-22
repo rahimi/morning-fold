@@ -103,8 +103,27 @@ class Canary(unittest.TestCase):
             self.assertTrue(any("unreadable" in p for p in chk["problems"]), chk)
         json.dump(["short", CANARY], open(os.path.join(home, "data", "canaries.json"), "w"))
         chk = json.loads(run("instance.py", "check", home=home).stdout)
-        self.assertTrue(any("canary 1 has fewer than 6" in w for w in chk["warnings"]), chk)
+        self.assertTrue(any("canary 1 has fewer than 8" in w for w in chk["warnings"]), chk)
         self.assertFalse(any("canary 2" in w for w in chk["warnings"]))
+
+    def test_a_canary_inside_markup_or_escaped_is_found(self):
+        home = with_canaries(self)
+        f = os.path.join(home, "week.html")
+        for body, k in (('<p><a title="Quillmoss-7Q4" href="https://x.example.invalid/">x</a></p>', 3),
+                        ("<p>ok</p><!-- Quillmoss-7Q4 -->", 3), ('<meta name="note" content="Quillmoss-7Q4">', 3),
+                        ("a < b Quillmoss-7Q4 c > d", 3), ('{"x": "Quill\\u006doss-7Q4"}', 3),
+                        ("https://x.example.invalid/?q=Brindle%20Accord%2022", 2)):
+            open(f, "w").write(body)
+            r = run("check_issue.py", "--week", f, home=home)
+            self.assertIn(f"canary {k} of data/canaries.json", r.stdout, body)
+
+    def test_a_canary_the_template_holds_is_refused_by_the_check(self):
+        home = with_canaries(self)
+        json.dump(["fold:edition", "Heron9"], open(os.path.join(home, "data", "canaries.json"), "w"))
+        chk = json.loads(run("instance.py", "check", home=home).stdout)
+        self.assertTrue(any("canary 1 is in the empty issue_template.html" in p for p in chk["problems"]), chk)
+        self.assertFalse(any("canary 2 is in" in p for p in chk["problems"]))
+        self.assertTrue(any("canary 2 has fewer than 8" in w for w in chk["warnings"]))
 
     def test_without_a_canary_file_nothing_is_checked(self):
         home = tmp_home(self)
