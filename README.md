@@ -44,7 +44,7 @@ A personal newspaper that Claude writes overnight for one reader. Every morning 
 
 A widget on your iPhone or iPad Home Screen shows today's edition: the headlines, In brief, the dates due in the next three weeks and, when the edition has audio, the Listen row. On Sundays it shows the week ahead: its dates and the forecasts. One tap opens the edition at that page. It fills itself after each edition, with no tap.
 
-How you get it: while `reader.md`'s `widget` setting is `ask` (the default), the letter asks once a week: Yes, No or Later. After a Yes (or with `widget: on`) the next edition creates it and tells you how to put it on your Home Screen; `widget: off` means none. It needs iOS 26.4 or later and the newest Claude app, signed in to the same account. It comes with 0.5.0, now a release candidate (see [Updates](#updates-and-release-candidates)).
+How you get it: while `reader.md`'s `widget` setting is `ask` (the default), the letter asks once a week: Yes, No or Later. After a Yes (or with `widget: on`) the next edition creates it and tells you how to put it on your Home Screen; `widget: off` means none. It needs iOS 26.4 or later and the newest Claude app, signed in to the same account. It comes with 0.5.0.
 
 <p align="center">
   <img src="docs/img/widget-small.png" alt="The widget, small: Friday's first story, Halcyon's claims bot goes live" width="162">
@@ -121,7 +121,7 @@ Nothing goes to the engine's maintainer unless you turn it on: `engine_feedback`
 
 Your paper runs the engine's latest release tag, never `main`. The Saturday run installs a new release, tests it with the new tools and returns to the previous one if that fails; then it tells you what changed ([`CHANGELOG.md`](CHANGELOG.md)). The `engine_updates` setting: `auto` (the default), `rc` to take release candidates too, `off` for none. To roll back, revert the commit that moved the engine; the update then skips that release ([`SETUP.md`](SETUP.md), "Later: engine updates").
 
-Latest release: 0.4.0 (the audio edition, one-tap answers, reactions, the theses board that shows what moved). 0.5.0, with the widget, is a release candidate.
+Latest release: 0.5.0 (the iPhone and iPad widget, the mf look). Before it, 0.4.0: the audio edition, one-tap answers, reactions, the theses board that shows what moved.
 
 ## Contributing
 
