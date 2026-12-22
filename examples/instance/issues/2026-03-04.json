@@ -10,7 +10,7 @@
    "body": ["Corvane Insurance Group hired Tallyfern's head of delivery, Tomas Ferreira, to run claims operations."],
    "my_read": "An insurer hiring from its vendor usually means the vendor's product is staying.",
    "sources": ["https://example.com/policy-desk/corvane-claims-chief"],
-   "score": {"impact": 2, "novelty": 3, "origins": 2, "depth": 1, "total": 8}}
+   "score": 8, "scores": {"impact": 2, "novelty": 3, "origins": 2, "depth": 1}}
  ],
  "in_brief": [],
  "theses": [

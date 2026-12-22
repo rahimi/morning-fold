@@ -13,6 +13,7 @@ __pycache__/
 /archive/
 /issues/
 /runs/
+/traces/
 /index/
 /backfill/
 /data/
@@ -25,6 +26,7 @@ examples/instance/graph/vectors.npz
 examples/instance/graph/.lock
 /.work/
 examples/instance/.work/
+examples/instance/traces/
 
 # Relay deployment: keys and wrangler state never belong in this public repository.
 *.pem
