@@ -140,6 +140,8 @@ DEFAULTS = {
     "name_search_window_days": 14,   # ... over this many days
     "widget": "ask",                 # ask | on | off: the Home Screen widget (site/widget/); ask = the letter asks once a week
     "widget_url": "",                # the reader's widget artifact; the run creates it when widget is on and this is empty
+    "voice_blocks": [],              # issue JSON keys written in the reader's own voice (a post under their name): lint.py voice
+    "voice_private": [],             # names the reader's own post never mentions (employer, holdings): lint.py voice
 }
 
 _cache = {}

@@ -4,7 +4,7 @@ import os
 import sys
 import unittest
 
-from common import ENGINE, EXAMPLE, run
+from common import ENGINE, EXAMPLE, run, tmp_home
 
 sys.path.insert(0, os.path.join(ENGINE, "tools"))
 import lint  # noqa: E402
@@ -103,6 +103,37 @@ class Receipt(unittest.TestCase):
         self.assertEqual(val("4.600"), ["4.6", "4.6E+3"])
         self.assertEqual(val("92.8%gross"), ["92.8"])
         self.assertEqual(val("in 2025, Q3 and on 3 March, 4changes"), [])
+
+
+class Voice(unittest.TestCase):
+    """Text in the reader's own voice: invented experience and ownership claims are warnings, quotations aside."""
+
+    def test_experience_and_ownership_claims_fire_argument_does_not(self):
+        fire = ["I seldom meet a team with a plan.", "In my experience this always fails.", "I've seen this twice.",
+                "In my projects the budget is missing.", "When I was at a carrier we tried.", "My team built one.",
+                "Ich habe das oft erlebt.", "Ich sehe immer wieder dasselbe.", "In meinen Projekten fehlt der Owner.",
+                "As a shareholder I welcome it.", "Meine Aktien steigen.", "Our investors want a dividend."]
+        calm = ["I see three reasons this matters.", "I think the plan is missing.", "Who maintains the system?",
+                'Its chief said "I have seen this before".', "Ich glaube, das ist falsch.", "Insurers rarely publish it."]
+        for t in fire:
+            self.assertEqual(len(lint.voice_findings(t, [])), 1, t)
+        for t in calm:
+            self.assertEqual(lint.voice_findings(t, []), [], t)
+        self.assertEqual(len(lint.voice_findings("Tallyfern's owners may sell; tallyfern is a vendor.", ["Tallyfern"])), 2)
+        self.assertEqual(lint.voice_findings("Tallyferns and Corvane", ["Tallyfern"]), [])
+
+    def test_only_the_blocks_reader_md_names_and_its_private_names(self):
+        home = tmp_home(self)
+        iss = {"date": "2026-03-06", "stories": [{"id": "s1", "body": "I seldom meet this."}],
+               "point_of_view": {"headline": "Who runs the bot?", "text": ["I seldom meet a budget.", "Halcyon will sell."]}}
+        f = os.path.join(home, "issues", "2026-03-06.json")
+        json.dump(iss, open(f, "w"))
+        voice = lambda: [(x["item"], x["what"][:5]) for x in json.loads(run("lint.py", f, home=home, check=True).stdout)["findings"]]
+        self.assertEqual(voice(), [])                                      # no voice_blocks: nothing is the reader's voice
+        p = os.path.join(home, "reader.md")
+        text = open(p).read()
+        open(p, "w").write(text.replace("\n---\n", '\nvoice_blocks: ["point_of_view"]\nvoice_private: ["Halcyon"]\n---\n', 1))
+        self.assertEqual(voice(), [("point_of_view", "first"), ("point_of_view", "names")])
 
 
 class Cli(unittest.TestCase):

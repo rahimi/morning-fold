@@ -19,7 +19,13 @@ Prints {"findings": [{check, item, severity, what, text}], "counts": {check: n}}
   "4,600"), to the stat's own precision ("€256m" holds for "255,8 Mio."); years and dates are not figures. A stat
   without a fact id, an id the graph doesn't hold and a number no quote holds are warnings, logged by usage.py; a
   "billion" whose quote says "Billionen" (10^12) is an error.
-Reads the issue, the graph's edges and the reader's `language` from the instance; writes nothing.
+- voice: in the issue's blocks written in the reader's own voice (reader.md `voice_blocks`, e.g. ["point_of_view"]: a
+  post the reader may publish under their name), invented first-person experience ("I've seen", "I seldom meet", "in my
+  projects", "ich habe ... erlebt") and claims about the reader's employer or holdings: first-person ones ("my shares",
+  "our shareholders", "mein Arbeitgeber") and any name in reader.md `voice_private` (the employer, the holdings). A
+  lexical check: it misses paraphrase and hints. Warnings: the run rewrites the sentence as a slot for the reader
+  ("[your example: ...]") or cuts it.
+Reads the issue, the graph's edges and reader.md from the instance; writes nothing.
 """
 import datetime
 import json
@@ -251,6 +257,44 @@ def receipt_findings(it, edges):
     return out
 
 
+EXPERIENCE = [re.compile(p, re.I) for p in (
+    r"\bI(?:'ve| have| had)?\s+(?:(?:\w+ly|often|never|always|seldom|once|also|just|first)\s+)?(?:seen|met|worked|built|led|"
+    r"watched|experienced|heard|talked|spoken|sat|been|noticed|learned|learnt|saw|ran|managed|advised|lived|remember|recall)\b",
+    r"\bI\s+(?:\w+ly|often|never|always|seldom|still|keep)\s+(?:see|meet|hear|notice|find)\b",
+    r"\bI\s+(?:see|meet|hear|notice|find)\b[^.!?]{0,40}\b(?:most often|often|every (?:day|week|month|time)|again and again|"
+    r"all the time|regularly|in (?:every|most) )",
+    r"\b(?:in|at|with|from|on) my (?:team|teams|projects?|work|experience|career|clients?|company|firm|department|practice|days)\b",
+    r"\bmy (?:team|teams|clients?|colleagues|customers)\b", r"\b(?:when|while|since|after) I (?:was|worked|joined|started|led|ran)\b",
+    r"\b(?:last|this) (?:week|month|year),? I\b", r"\bwe at\b", r"\bin our (?:team|projects?|company|firm|practice)\b",
+    r"\bich (?:habe|hab|hatte)\b[^.!?]{0,60}\b(?:erlebt|gesehen|getroffen|gearbeitet|beobachtet|geführt|aufgebaut|begleitet|"
+    r"mitbekommen|gelernt)\b",
+    r"\bich (?:erlebe|treffe|beobachte|sehe (?:oft|immer wieder|häufig|selten|regelmäßig|ständig|jeden))\b",
+    r"\b(?:in|aus|bei|mit) mein(?:em|en|er)? (?:Team|Projekt|Projekten|Erfahrung|Arbeit|Alltag|Kunden|Firma|Unternehmen|"
+    r"Abteilung|Laufbahn)\b", r"\bmeiner Erfahrung nach\b", r"\bbei uns im (?:Team|Haus|Unternehmen)\b",
+    r"\bals ich (?:noch )?(?:bei|in|im|für)\b")]
+OWNERSHIP = [re.compile(p, re.I) for p in (
+    r"\bmy (?:employer|shares|stake|equity|options|company|firm|own firm|investment)\b",
+    r"\bour (?:shareholders?|owners?|investors?|stake|parent|exit)\b", r"\bas an? (?:employee|shareholder|investor|owner)\b",
+    r"\bmein(?:e|en|em|er)? (?:Arbeitgeber|Aktien|Anteile|Anteilen|Beteiligung|Firma|Unternehmen|Investment)\b",
+    r"\bunser(?:e|en|er)? (?:Eigentümer|Gesellschafter|Investoren|Aktionäre|Exit)\b")]
+
+
+def voice_findings(text, private):
+    """First-person experience and ownership claims in the reader's own voice, quotations aside."""
+    t, out = unquoted(text), []
+    for rx in EXPERIENCE:
+        out += [("voice", "warning", "first-person experience the sources can't back: make it a slot for the reader "
+                 "(\"[your example: ...]\") or cut it", t[max(0, m.start() - 40):m.end() + 40].strip()) for m in rx.finditer(t)]
+    for rx in OWNERSHIP:
+        out += [("voice", "warning", "a claim about the reader's employer or holdings: the reader's own post never makes "
+                 "one", t[max(0, m.start() - 40):m.end() + 40].strip()) for m in rx.finditer(t)]
+    for name in private:
+        out += [("voice", "warning", "names %s, which reader.md's voice_private keeps out of the reader's own post" % name,
+                 t[max(0, m.start() - 40):m.end() + 40].strip())
+                for m in re.finditer(r"(?<!\w)%s(?!\w)" % re.escape(name), t, re.I)]
+    return out
+
+
 def finding(check, item, sev, what, text):
     return {"check": check, "item": item, "severity": sev, "what": what, "text": text}
 
@@ -278,6 +322,10 @@ def lint_issue(issue, lang=None, edges=None):
         if "stat" in it:
             res += receipt_findings(it, edges or {})
         out += [finding(c, iid, s, w, t) for c, s, w, t in res]
+    private = [n for n in paths.cfg("voice_private") or [] if isinstance(n, str) and n.strip()]
+    for key in paths.cfg("voice_blocks") or []:
+        if isinstance(key, str) and issue.get(key):
+            out += [finding(c, key, s, w, t) for c, s, w, t in voice_findings(flat(issue[key]), private)]
     return out
 
 
