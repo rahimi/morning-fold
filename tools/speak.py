@@ -72,10 +72,10 @@ SAMPLE = {
     "en": "Good morning. This is your Morning Fold for Tuesday, the third of March. Halcyon Mutual says its claims "
           "assistant now settles simple glass claims without a handler, and the Northmark Insurance Authority wants "
           "every insurer to list the models that touch a customer. Here is what that means for you.",
-    "de": "Guten Morgen. Hier ist Ihre [Morning Fold](en) für Dienstag, den dritten März. [Halcyon Mutual](en) meldet, "
+    "de": "Guten Morgen. Hier ist deine [Morning Fold](en) für Dienstag, den dritten März. [Halcyon Mutual](en) meldet, "
           "dass ihr Schadenassistent einfache Glasschäden jetzt ohne Sachbearbeiter reguliert. Und die Aufsicht in "
-          "[Northmark](en) will von jedem Versicherer wissen, welche Modelle Kunden berühren. Unsere Einschätzung "
-          "folgt im ersten Thema.",
+          "[Northmark](en) will von jedem Versicherer wissen, welche Modelle Kunden berühren. Was das für dich heißt, "
+          "hörst du gleich.",
 }
 
 
@@ -241,10 +241,11 @@ def foreign_words(pars, lang):
     return sorted({w for w in words if any(c.isalpha() and not c.isascii() for c in w)})
 
 
-def check(md, lang, max_minutes, table=None, vocab=False):
+def check(md, lang, max_minutes, table=None, vocab=False, voice=None):
     """Problems that stop synthesis, warnings that don't, plus counts. The pronunciation list is applied first, so a
     listed name with digits in it is no problem: text inside hints is never checked for digits. vocab: the voice's
-    phonemes (default: kokoro_vocab(); None skips the IPA warning)."""
+    phonemes (default: kokoro_vocab(); None skips the IPA warning). voice: whose sentence limit applies (default: the
+    language's voice)."""
     hints = [m for p in paragraphs(md) for m in HINT.finditer(p)]
     pars, applied = prepared(md, table or {})
     talk = [spoken(p) for p in pars]
@@ -282,6 +283,11 @@ def check(md, lang, max_minutes, table=None, vocab=False):
     odd = foreign_words(pars, lang)
     if odd:
         warnings.append(f"unhinted words the {lang} voice may say wrong: {', '.join(odd)}; hint them, e.g. [{odd[0]}](de)")
+    most = SPEC["languages"].get(lang) and voice_model(lang, voice)[1].get("max_sentence_words")
+    long = [x for p in talk for x in sentences(p, lang) if most and len(re.findall(r"\w+", x)) > most]
+    if long:
+        warnings.append(f"{len(long)} sentence(s) over {most} words, where this voice may skip words; split them: "
+                        + "; ".join(repr(" ".join(x.split()[:6]) + " ...") for x in long[:3]))
     return {"words": words, "max_words": limit, "paragraphs": len(pars),
             "sentences": sum(len(sentences(p, lang)) for p in pars), "hints_applied": len(hints),
             "pronunciations_applied": applied, "problems": problems, "warnings": warnings}
@@ -442,10 +448,27 @@ def zahlen(text):
     return re.sub(r"(\d{1,3}(?:\.\d{3})+(?![\d.]\d)|\d+)(?:,(\d+))?", word, text)
 
 
+BUCHSTABE = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "A Be Tse De E Ef Ge Ha I Jot Ka El Em En O Pe Ku Er Es Te U Vau We Ix "
+                                                   "Ypsilon Zett".split()))
+
+
+def buchstaben(text):
+    """German acronyms said as letters, written as the letters' names for Pocket, which reads KI as "Kie" and TKMB
+    as a word: two capitals (KI, IT, EU) and capitals with no vowel (TKMB, HRB, BvW). One with vowels is left as a
+    word (DAX, DORA, NATO)."""
+    def say(m):
+        w = m.group(0)
+        up = w.upper()
+        if len(re.sub(r"[a-z]", "", w)) < 2 or not (len(w) == 2 and w.isupper() or not re.search("[AEIOU]", up)):
+            return w
+        return "-".join(BUCHSTABE[c] for c in up)
+    return re.sub(r"(?<![\w-])[A-Z][A-Za-z]{1,3}(?![\w])", say, text)
+
+
 def pocket_text(sentence, lang):
     """What Pocket TTS reads: plain text, every hint replaced by its words (it takes no phonemes), and in German the
     digits left in (years) as words, which it would garble."""
-    return zahlen(spoken(sentence)) if lang == "de" else spoken(sentence)
+    return buchstaben(zahlen(spoken(sentence))) if lang == "de" else spoken(sentence)
 
 
 def pocket(name, files, lang, voice, threads):
@@ -464,15 +487,46 @@ def pocket(name, files, lang, voice, threads):
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
         json.dump(cfg, f)                  # JSON is YAML
     try:
-        m = TTSModel.load_model(config=f.name)
+        m = TTSModel.load_model(config=f.name, temp=spec.get("temp"))
     finally:
         os.remove(f.name)
     torch.set_num_threads(threads)         # pocket_tts sets 1 on import
     state = m.get_state_for_audio_prompt(Path(files[f"{voice}.safetensors"]))
     def say(s):
         t = pocket_text(s, lang)
-        return (m.generate_audio(state, t).numpy().reshape(-1), m.sample_rate) if any(c.isalpha() for c in t) else None
+        if not any(c.isalpha() for c in t):
+            return None
+        return trimmed(m.generate_audio(state, t).numpy().reshape(-1), m.sample_rate), m.sample_rate
     return say
+
+
+def trimmed(a, sr, floor=0.01, keep=0.06):
+    """Pocket ends each sentence with its own silence; cut it to `keep` seconds so the pauses are ours alone."""
+    loud = abs(a) > floor
+    if not loud.any():
+        return a
+    return a[:min(len(a), len(a) - int(loud[::-1].argmax()) + int(sr * keep))]
+
+
+def tempo(samples, sr, factor):
+    """Faster speech at the same pitch (ffmpeg's atempo through PyAV, which the audio edition has anyway)."""
+    import av
+    import numpy as np
+    g = av.filter.Graph()
+    src, t, sink = g.add_abuffer(sample_rate=sr, format="flt", layout="mono"), g.add("atempo", str(factor)), g.add("abuffersink")
+    src.link_to(t)
+    t.link_to(sink)
+    g.configure()
+    fr = av.AudioFrame.from_ndarray(samples.reshape(1, -1).astype(np.float32), format="flt", layout="mono")
+    fr.sample_rate, fr.pts = sr, 0
+    g.push(fr)
+    g.push(None)
+    out = []
+    while True:
+        try:
+            out.append(g.pull().to_ndarray().reshape(-1))
+        except (EOFError, BlockingIOError, av.error.EOFError):
+            return np.concatenate(out) if out else samples[:0]
 
 
 def synthesize(pars, lang, voice, threads, deadline=None):
@@ -484,15 +538,17 @@ def synthesize(pars, lang, voice, threads, deadline=None):
     import numpy as np
     say = {"kokoro": kokoro, "pocket": pocket}[spec["backend"]](name, files, lang, voice, threads)
     out, sr = [], 24000
+    sp, sec = spec.get("pauses", (SENTENCE_PAUSE, SECTION_PAUSE))
     for par in pars:
         for i, s in enumerate(par):
             got = say(s)
             if got:
                 a, sr = got
-                out += [a.astype(np.float32), np.zeros(int(sr * (SECTION_PAUSE if i == len(par) - 1 else SENTENCE_PAUSE)), np.float32)]
+                out += [a.astype(np.float32), np.zeros(int(sr * (sec if i == len(par) - 1 else sp)), np.float32)]
             if deadline and time.time() > deadline:
                 raise SystemExit(f"synthesis passed audio_timeout_minutes ({paths.cfg('audio_timeout_minutes')}); no audio")
-    return (np.concatenate(out) if out else np.zeros(0, np.float32)), sr
+    samples = np.concatenate(out) if out else np.zeros(0, np.float32)
+    return (tempo(samples, sr, spec["tempo"]) if spec.get("tempo", 1) != 1 and len(samples) else samples), sr
 
 
 def mux(samples, sr, out):
@@ -517,7 +573,7 @@ def speak(md, lang, voice, threads, out, deadline=None, max_minutes=None):
     """check, then synthesize and mux; the JSON synth prints."""
     t0 = time.time()
     table = paths.load_json(os.path.join("data", "pronunciation.json"), {})
-    res = check(md, lang, max_minutes or paths.cfg("audio_max_minutes"), table)
+    res = check(md, lang, max_minutes or paths.cfg("audio_max_minutes"), table, voice=voice)
     if res["problems"]:
         print(json.dumps({**res, "ok": False}, ensure_ascii=False, indent=1))
         sys.exit(1)
@@ -573,7 +629,7 @@ def main(args):
         if len(args) < 2:
             sys.exit(__doc__)
         res = check(open(args[1], encoding="utf-8").read(), lang, mins,
-                    paths.load_json(os.path.join("data", "pronunciation.json"), {}))
+                    paths.load_json(os.path.join("data", "pronunciation.json"), {}), voice=voice)
         print(json.dumps({**res, "ok": not res["problems"]}, ensure_ascii=False, indent=1))
         sys.exit(1 if res["problems"] else 0)
     need = (opt("--download") or lang, opt("--voice"))

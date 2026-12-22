@@ -146,6 +146,16 @@ class Script(unittest.TestCase):
         self.assertIn("GPL-3.0-or-later", run("speak.py", "--help").stderr)
 
 
+    def test_check_warns_about_long_sentences_for_juergen_only(self):
+        long = "Die Corvane Insurance Group will ihre Schadenabteilung im kommenden Jahr neu ordnen und dafür zwei kleine Anbieter aus dem Norden übernehmen."
+        md = "# Kurz\n\nEin kurzer Satz. " + long
+        warn = lambda v: [w for w in speak.check(md, "de", 8, vocab=None, voice=v)["warnings"] if "words" in w and "skip" in w]
+        self.assertEqual(len(warn("juergen")), 1)
+        self.assertIn("1 sentence(s) over 18 words", warn("juergen")[0])
+        self.assertEqual(warn("martin"), [])
+        self.assertEqual(warn(None), warn("juergen"))      # the language's default voice
+
+
 class Backends(unittest.TestCase):
     """Each voice's model names its backend: Kokoro (phonemes) for English and German martin, Pocket (plain text) for
     German juergen, the German default."""
@@ -210,7 +220,31 @@ class Backends(unittest.TestCase):
             self.assertEqual((seen[0], res["pronunciations_applied"]), ([[want]], applied), voice)
 
 
+class Delivery(unittest.TestCase):
+    def test_trim_keeps_the_speech_and_a_short_tail(self):
+        import numpy as np
+        a = np.concatenate([np.full(2400, 0.5, np.float32), np.zeros(24000, np.float32)])
+        self.assertEqual(len(speak.trimmed(a, 24000)), 2400 + 1440)
+        self.assertEqual(len(speak.trimmed(np.zeros(100, np.float32), 24000)), 100)      # silence stays as it is
+        short = np.full(100, 0.5, np.float32)
+        self.assertEqual(len(speak.trimmed(short, 24000)), 100)                          # never longer than it was
+
+    @unittest.skipUnless(MODELS or speak.importlib.util.find_spec("av"), "needs PyAV")
+    def test_tempo_shortens_at_the_same_rate(self):
+        import numpy as np
+        sr = 24000
+        x = np.sin(np.arange(sr * 2) * 2 * np.pi * 220 / sr).astype(np.float32) * 0.5
+        y = speak.tempo(x, sr, 1.1)
+        self.assertAlmostEqual(len(y) / len(x), 1 / 1.1, delta=0.02)
+
+
 class Numbers(unittest.TestCase):
+    def test_german_acronyms_said_as_letters_become_letter_names(self):
+        self.assertEqual(speak.buchstaben("Die KI von TKMB, BvW und der HRB, ein IT-Projekt der EU"),
+                         "Die Ka-I von Te-Ka-Em-Be, Be-Vau-We und der Ha-Er-Be, ein I-Te-Projekt der E-U")
+        for w in ("DAX", "DORA", "NATO", "OPAL", "NORDA", "Er", "Am", "a1B"):
+            self.assertEqual(speak.buchstaben(w), w)
+
     """The German number speller the Pocket voice gets: it garbles digits, and years stay digits in a script."""
     def test_years(self):
         for n, w in ((2026, "zweitausendsechsundzwanzig"), (1999, "neunzehnhundertneunundneunzig"), (2000, "zweitausend"),

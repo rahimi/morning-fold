@@ -25,7 +25,7 @@ Write it in reader.md's `language`, from the issue record (`issues/<date>.json`;
 would write for German ears, not an English script put into German.
 
 Markdown, kept simple: a `#` heading starts a section (and is spoken, so make it a short spoken line, a longer
-pause follows), paragraphs are separated by a blank line, nothing else. No lists, links, tables or emphasis.
+pause follows; the paragraph after it never repeats it), paragraphs are separated by a blank line, nothing else. No lists, links, tables or emphasis.
 
 ### Weekday issue, in this order
 
@@ -53,8 +53,11 @@ made) and `examples/audio/script-week-en.md`.
 
 ### Register
 
-German: the story is a *Thema* (heading "Thema: ..."), the short items are *Kurzmeldungen*, Sunday is the
-*Wochenvorschau*, the read is *Unsere Einschätzung*. Never *Geschichte* and never *Meine Lesart*; `speak.py check`
+German: spoken like a radio host talking to one listener, not a newspaper read aloud. The listener is *du*
+(unless reader.md's Voice asks for *Sie*). A story's heading is its spoken headline ("Corvane holt den Lieferchef"),
+with no "Thema:" in front; the short items are *Kurzmeldungen*, Sunday is the *Wochenvorschau*. No fixed label
+before the memory line or the read: lead into them as a host would ("Neu ist die Nähe nicht.", "Was heißt das
+für dich?"), different each time. Never *Geschichte* and never *Meine Lesart*; `speak.py check`
 refuses both. English: the page's words (story, in brief, week ahead) and "our read" for the read.
 
 ### For the ear
@@ -67,7 +70,12 @@ refuses both. English: the page's words (story, in brief, week ahead) and "our r
 - No sources list, no URLs, no quotation marks: say "said", "according to", "told the trade weekly".
 - Abbreviations a listener cannot see: say them in full the first time ("the Northmark Insurance Authority",
   later "the authority"), or as letters only when that is how people say them.
-- Short sentences; one idea each. Each sentence is spoken on its own, so a sentence must make sense alone.
+- Short sentences; one idea each. Each sentence is spoken on its own, so a sentence must make sense alone. A
+  question where it fits ("Der Preis? Nennt niemand.") keeps the ear awake. For `juergen` keep every sentence at
+  18 words or fewer: on longer ones the voice can skip words, and `check` warns about each.
+- `juergen` takes no hints (it reads plain text, so a hint only helps the other voices). It is given acronyms
+  said as letters as the letters' names ("KI" as "Ka-I", "HRB" as "Ha-Er-Be"): two capitals, or capitals
+  with no vowel. One said as a word stays a word (DAX, DORA).
 - Every term the voice of the script's language would say wrong gets a hint (below), by your own judgement:
   names, places, companies, acronyms said in another language, foreign words. English terms in a German script
   get `(en)`. A term already in the pronunciation list needs none.
@@ -110,7 +118,7 @@ python3 engine/tools/speak.py remember .work/audio-script.md            # the hi
 
 `check` also warns (it never refuses) about unhinted words with letters outside ASCII in a script that is not
 German: most are German names the English voice would say with English sounds. `synth` checks first, then speaks one sentence at a time (a short pause between sentences, a longer one between
-sections) and writes AAC in an MP4 that the page can play. It prints seconds, words, sentences, the hints and list
+sections; for `juergen` a livelier delivery and a tenth faster at the same pitch, set in `model/TTS.json`) and writes AAC in an MP4 that the page can play. It prints seconds, words, sentences, the hints and list
 entries applied, model, voice and the time it took. The voice: reader.md `audio_voice`, else the language's
 default (`af_heart` for English, `juergen` for German; `audio_voice: martin` brings back the earlier German
 voice); `speak.py sample` renders 20 seconds per voice for the reader to choose.

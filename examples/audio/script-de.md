@@ -1,14 +1,14 @@
 # Guten Morgen
 
-Hier ist Ihre [Morning Fold](en) für Mittwoch, den vierten März. Heute ein Thema, und auf der Thesentafel bewegt sich nichts.
+Hier ist deine [Morning Fold](en) für Mittwoch, den vierten März. Heute ein Thema, und auf der Thesentafel bewegt sich nichts.
 
-# Thema: Corvane holt den Lieferchef seines Dienstleisters
+# Corvane holt den Lieferchef seines Dienstleisters
 
-Die [Corvane Insurance Group](en) hat Tomas Ferreira eingestellt, bisher Leiter der Umsetzung bei [Tallyfern](en). Er übernimmt die Schadenabteilung. Zwei Fachblätter haben berichtet, Corvane hat es bestätigt.
+Die [Corvane Insurance Group](en) hat Tomas Ferreira eingestellt. Bisher hat er bei [Tallyfern](en) die Umsetzung geleitet. Jetzt übernimmt er die Schadenabteilung. Zwei Fachblätter haben berichtet, Corvane hat es bestätigt.
 
-Die Zeitung verfolgt die beiden seit Januar, als Corvane [Tallyfern](en) zum ersten Mal als Plattform für die Schadenbearbeitung nannte.
+Neu ist die Nähe nicht. Bereits im Januar nannte Corvane [Tallyfern](en) zum ersten Mal als Plattform für die Schadenbearbeitung.
 
-Unsere Einschätzung: Wer beim eigenen Dienstleister einkauft, wechselt ihn selten bald danach. Achten Sie darauf, ob Corvane am Freitag eine Zahl zur Schadenbearbeitung nennt.
+Was heißt das? Wer beim eigenen Dienstleister einkauft, wechselt ihn selten bald danach. Achte am Freitag darauf, ob Corvane eine Zahl zur Schadenbearbeitung nennt.
 
 # Kurzmeldungen
 
