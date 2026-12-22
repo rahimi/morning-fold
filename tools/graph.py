@@ -930,11 +930,40 @@ def is_podcast(o, nodes):
     return (nodes.get(o, {}).get("props") or {}).get("kind") == "podcast"
 
 
+COPY_WORDS = 25      # words in a row two outlets' texts share: one copied the other, or both a wire or release
+_shingled = {}
+
+
+def copy_chains(es, nodes):
+    """Outlets behind the facts es whose archived texts share COPY_WORDS words in a row (a wire story or a press
+    release reprinted): [[outlet, ...]] per chain, each counts as one origin. Verbatim copies only: a rewrite in other
+    words is not seen."""
+    by = collections.defaultdict(set)
+    for e in es:
+        for s in [e.get("source")] + [a.get("source") for a in e.get("also") or []]:
+            if origin(s, nodes) and not is_podcast(origin(s, nodes), nodes):
+                by[origin(s, nodes)].add(s)
+    for s in set().union(*by.values()) - _shingled.keys():
+        t = source_text(nodes, s) if s.startswith("http") or s in nodes else None
+        _shingled[s] = shingles(t[:100000], COPY_WORDS) if t else set()
+    outs, root = sorted(by), {}
+    find = lambda o: o if root.get(o, o) == o else find(root[o])
+    for i, a in enumerate(outs):
+        for b in outs[i + 1:]:
+            if find(a) != find(b) and any(_shingled[x] & _shingled[y] for x in by[a] for y in by[b]):
+                root[find(b)] = find(a)
+    chains = collections.defaultdict(list)
+    for o in outs:
+        chains[find(o)].append(o)
+    return [c for c in chains.values() if len(c) > 1]
+
+
 def outlets_of(es, nodes):
-    """(counted outlets, podcasts) behind a set of facts."""
+    """(counted outlets, podcasts, copy chains) behind a set of facts: outlets in one copy chain count once."""
     allo = set().union(*(origins_of(e, nodes) for e in es)) if es else set()
     pods = {o for o in allo if is_podcast(o, nodes)}
-    return allo - pods, pods
+    chains = copy_chains(es, nodes)
+    return allo - pods - {o for c in chains for o in c[1:]}, pods, chains
 
 
 def resolve_loose(nodes, ref):
@@ -984,7 +1013,7 @@ def cmd_dossier(args):
         if v.get("quote"): v["quote"] = v["quote"][:200]
         for k in ("src", "dst", "rel", "grounded", "created"): v.pop(k, None)
         return v
-    ents, srcs_used, all_origins = [], set(), set()
+    ents, srcs_used, used = [], set(), []
     for i in ids:
         mine = [e for e in edges.values() if i in (e["src"], e["dst"]) and e["rel"] not in PAPER_RELS]
         cur = [e for e in mine if live(e)]
@@ -1007,7 +1036,7 @@ def cmd_dossier(args):
                      if len(v) > (2 if r == "CO_CEO_OF" else 1) and r != "OWNS"]
         key = lambda e: published(e, nodes) or e.get("observed") or ""
         for e in cur:
-            srcs_used.add(e.get("source")); all_origins |= origins_of(e, nodes)
+            srcs_used.add(e.get("source")); used.append(e)
         n = nodes[i]
         ents.append({"id": i, "name": n.get("name"), "type": n["type"], "text": (n.get("text") or "")[:400],
                      "recent_facts": [fact(e) for e in sorted(recent, key=key, reverse=True)[:40]],
@@ -1033,10 +1062,12 @@ def cmd_dossier(args):
             stories.append({"id": s["id"], "date": (s.get("created") or "")[:10], "headline": s.get("name")})
     signals = [brief(nodes[e["src"] if e["dst"] in idset else e["dst"]]) for e in edges.values()
                if idset & {e["src"], e["dst"]} and "Signal" in (nodes.get(e["src"], {}).get("type"), nodes.get(e["dst"], {}).get("type"))]
+    orig, pods, chains = outlets_of(used, nodes)
     res = {"entities": ents, "missing": missing, "theses": list(theses.values()),
            "printed_before": sorted({s["id"]: s for s in stories}.values(), key=lambda s: s["date"], reverse=True),
-           "signals": signals, "independent_origins": sorted(o for o in all_origins if not is_podcast(o, nodes)),
-                 "podcasts": sorted(o for o in all_origins if is_podcast(o, nodes))}
+           "signals": signals, "independent_origins": sorted(orig), "podcasts": sorted(pods),
+           **({"copy_chains": chains, "copy_chains_hint": "these outlets printed the same text (25 words or more in a "
+               "row): one origin, listed once under independent_origins"} if chains else {})}
     if use_pass:
         try:
             import io, contextlib, passages
@@ -1080,8 +1111,10 @@ def cmd_patterns(args):
             if e.get("source"): thesis_of[e["source"]].add(nodes[e["dst"]]["name"][:80])
     cands = []
     for x, es in per.items():
-        orig, pods = outlets_of(es, nodes)
-        if len(es) < mn or len(orig) < 2:
+        if len(es) < mn or len(set().union(*(origins_of(e, nodes) for e in es))) < 2:
+            continue
+        orig, pods, chains = outlets_of(es, nodes)
+        if len(orig) < 2:
             continue
         if x in printed and not show_all:
             continue
@@ -1089,6 +1122,7 @@ def cmd_patterns(args):
                                      if y != x and nodes.get(y, {}).get("type") in ENTITY_TYPES)
         ths = set(thesis_of.get(x, set())).union(*(thesis_of.get(e.get("source"), set()) for e in es))
         cands.append({"id": x, "name": nodes[x]["name"], "type": nodes[x]["type"], "facts": len(es), "origins": sorted(orig), "podcasts": sorted(pods),
+                      **({"copies": chains} if chains else {}),
                       "rels": dict(collections.Counter(e["rel"] for e in es).most_common(5)),
                       "with": [n for n, _ in others.most_common(6)], "theses": sorted(ths),
                       "printed_recently": x in printed,

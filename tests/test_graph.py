@@ -1,5 +1,6 @@
 """graph.py: the watch list, the name-search record, the questions ledger and reactions in brief."""
 import datetime
+import hashlib
 import json
 import os
 import subprocess
@@ -236,3 +237,39 @@ class WriteRules(unittest.TestCase):
                                  ("figure or results as a Topic", "topic:corvane-q3-2026-results"),
                                  ("relation outside the vocabulary", "e:plans"), ("self-edge", "e:self"),
                                  ("relation outside the vocabulary", published)]))
+
+
+class CopyChains(unittest.TestCase):
+    """Two outlets whose texts share 25 words in a row printed one text (a wire story, a release): one origin. A shorter
+    shared run, or the same news in other words, stays two."""
+    WIRE = ("Corvane Insurance Group said on Monday that it will move its claims handling for glass and storm damage to "
+            "Tallyfern's platform by the end of the year, a step the insurer expects to cut handling costs by a fifth")
+
+    def test_verbatim_copies_count_once(self):
+        import gzip
+        home = tmp_home(self)
+        today = datetime.date.today().isoformat()
+        texts = self.TEXTS = {"alpha": "Policy Desk. " + self.WIRE + ". More on Monday.",
+                 "beta": "Claims Weekly (wire). " + self.WIRE + ". The insurer gave no figures.",
+                 "gamma": "Corvane will hand glass and storm claims to Tallyfern this year, it said, to save on handling.",
+                 "delta": "Delta reports: " + " ".join(self.WIRE.split()[:20]) + " and then something else entirely here."}
+        nodes, edges = [], []
+        for k, (o, t) in enumerate(texts.items()):
+            url = f"https://example.com/{o}/corvane"
+            nodes += [{"id": f"source:{o}", "type": "Source", "name": o.title()},
+                      {"id": f"article:{o}", "type": "Article", "name": f"{o} on Corvane",
+                       "props": {"url": url, "source": f"source:{o}", "published": today}}]
+            edges.append({"id": f"e:{o}", "src": "company:corvane-insurance-group", "rel": "USES", "dst": "company:tallyfern",
+                          "source": f"article:{o}", "valid_from": f"2026-0{k + 1}"})
+            hx = hashlib.sha1(url.encode()).hexdigest()
+            os.makedirs(os.path.join(home, "archive", hx[:2]), exist_ok=True)
+            with gzip.open(os.path.join(home, "archive", hx[:2], hx + ".txt.gz"), "wt", encoding="utf-8") as f:
+                f.write(t)
+        add_nodes(home, nodes, edges)
+        d = run_json("graph.py", "dossier", "Tallyfern", "--no-passages", home=home)
+        self.assertEqual(d["copy_chains"], [["source:alpha", "source:beta"]])
+        mine = lambda xs: [x for x in xs if x.split(":")[1] in self.TEXTS]       # the example's own facts aside
+        self.assertEqual(mine(d["independent_origins"]), ["source:alpha", "source:delta", "source:gamma"])
+        p = [c for c in run_json("graph.py", "patterns", home=home)["candidates"] if c["id"] == "company:tallyfern"][0]
+        self.assertEqual((mine(p["origins"]), p["copies"]), (["source:alpha", "source:delta", "source:gamma"],
+                                                             [["source:alpha", "source:beta"]]))
