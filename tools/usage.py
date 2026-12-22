@@ -246,16 +246,16 @@ def trace(s, eng, run):
     for a in s["agents"]:
         u = a["usage"]
         attrs = {"gen_ai.operation.name": "invoke_agent", "gen_ai.provider.name": s["harness"]["provider"],
-                 "gen_ai.request.model": a["requested"], "gen_ai.agent.name": a["name"],
+                 "gen_ai.request.model": a["requested"], "gen_ai.agent.name": a["role"], "mf.agent.type": a["name"],
                  "gen_ai.usage.input_tokens": u.get("input"), "gen_ai.usage.output_tokens": u.get("output"),
-                 **common, "mf.role": a["role"], "mf.model.served": ",".join(sorted(a["served"])) or None,
+                 **common, "mf.role": a["role"], "mf.agent.description": a["description"], "mf.model.served": ",".join(sorted(a["served"])) or None,
                  "mf.usage.input_includes_cache": False,
                  "mf.usage.cache_read_tokens": u.get("cache_read"), "mf.usage.cache_write_tokens": u.get("cache_write"),
                  "mf.usage.reasoning_tokens": u.get("reasoning"),
                  "mf.tools": json.dumps(dict(sorted(a["tools"].items()))), "mf.prompt.sha256": sha(a["prompt"]),
                  "mf.rules": ",".join(a["rules"]) if a.get("rules") is not None else None}
         span = {"traceId": tid, "spanId": sid(a["id"]),
-                "name": f"mf.run {run}" if a["parent"] is None else f"invoke_agent {a['name']}", "kind": 1,
+                "name": f"mf.run {run}" if a["parent"] is None else f"invoke_agent {a['role']}", "kind": 1,
                 "startTimeUnixNano": nanos(a["start"]), "endTimeUnixNano": nanos(a["end"]), "attributes": otlp(attrs)}
         if a["parent"] is not None:
             span["parentSpanId"] = sid(a["parent"])

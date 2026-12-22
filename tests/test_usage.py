@@ -101,11 +101,13 @@ class Usage(unittest.TestCase):
                                             "gen_ai.agent.name", "gen_ai.usage.input_tokens", "mf.model.served",
                                             "mf.usage.cache_read_tokens", "mf.tools", "mf.usage.input_includes_cache")},
                          {"gen_ai.operation.name": "invoke_agent", "gen_ai.provider.name": "anthropic",
-                          "gen_ai.request.model": "claude-sonnet-5-5", "gen_ai.agent.name": "general-purpose",
+                          "gen_ai.request.model": "claude-sonnet-5-5", "gen_ai.agent.name": "reporter",
                           "gen_ai.usage.input_tokens": "300", "mf.model.served": "claude-sonnet-5-5",
                           "mf.usage.cache_read_tokens": "9000", "mf.tools": '{"Bash": 2, "Read": 1}',
                           "mf.usage.input_includes_cache": False})
         self.assertEqual((r["mf.schema"], r["mf.harness.version"], len(r["mf.prompt.sha256"])), ("1", "2.1.999", 64))
+        self.assertEqual((r["mf.agent.type"], r["mf.agent.description"]), ("general-purpose", "reporter: batch A"))
+        self.assertEqual(sorted(s["name"] for s in subs), ["invoke_agent desk-check", "invoke_agent reporter"])
         d = attrs(next(s for s in subs if attrs(s)["mf.role"] == "desk-check"))
         self.assertNotIn("mf.usage.cache_read_tokens", d)      # unknown: left out, not 0
         self.assertEqual((r["mf.rules"], d["mf.rules"]), ("rule:vendor-claims-need-a-customer", ""))
