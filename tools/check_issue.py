@@ -11,7 +11,8 @@ is only a warning), a story page (one with My read) without exactly one reaction
 bar, letter questions
 that break the rules (at most 3, unique qids, at most 4 options each), a wrong
 edition date, the template's sample pages (data-sample) or unfilled
-{{PLACEHOLDERS}} still in the page.
+{{PLACEHOLDERS}} still in the page, or a canary of the paper's private material
+(data/canaries.json) anywhere in it.
 
 Both checks refuse what could run in the reader's browser with the reader's identity (and so forge a reply): a
 script that is not one of the template's own, an event handler (on...), a javascript:, vbscript: or data: link
@@ -52,6 +53,12 @@ def marker_problems(html):
             p.append("%s markers: %d start, %d end; expected one pair" % (mk, a, b))
     return p
 REACT_RX = re.compile(r'<div class="react"')
+
+
+def canary_problems(html):
+    """A canary of the paper's private material (data/canaries.json) on the page: a leak, never published."""
+    return ["canary %s of data/canaries.json is on the page: private material leaked into it; find where and cut it"
+            % k for k in paths.canary_hits(html)]
 
 
 def pages_of(html):
@@ -271,7 +278,7 @@ def check(html, date=None):
         p.append("unfilled placeholders %s: build the page from `site.py template issue`" % ", ".join(left))
     if date and w.edition != date:
         p.append("fold:edition is %r, expected %r" % (w.edition, date))
-    return p, w.pages
+    return p + canary_problems(html), w.pages
 
 
 def check_week(html, date=None):
@@ -305,7 +312,7 @@ def check_week(html, date=None):
     ed = re.search(r'<meta name="fold:edition" content="([^"]*)"', html)
     if date and (not ed or ed.group(1) != date):
         p.append("fold:edition is %r, expected %r" % (ed and ed.group(1), date))
-    return p, 1
+    return p + canary_problems(html), 1
 
 
 if __name__ == "__main__":

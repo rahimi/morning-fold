@@ -61,6 +61,9 @@ RESULTS_RX = re.compile(r"\b(?:results|earnings|quartalszahlen|geschäftszahlen|
 EDITOR_TYPES = {"Rule", "Reader", "Thesis", "Question", "Story", "Issue", "Signal"}
 PROVENANCE_RX = re.compile(r"(?:reply|answer):\S+|runs/\d{4}-\d\d-\d\d-[a-z-]+\.json|engine:\S+")
 ROLE = os.environ.get("FOLD_ROLE") or "editor"
+# Who may see a node: private (the reader alone) or team (a shared edition may use it). Every node is private unless
+# it says team, a node without the prop too (fail closed): nothing shared can be built from it by accident.
+SCOPES = ("private", "team")
 
 
 def refused_write(n, cur):
@@ -495,6 +498,8 @@ def upsert(data):
         cur = nodes.get(nid)
         new = cur is None
         why = refused_write(n, cur)
+        if (n.get("props") or {}).get("scope", "private") not in SCOPES:
+            why = f"props.scope is one of {', '.join(SCOPES)} (private when left out)"
         if why:
             problems.append({"node": n.get("name") or nid, "error": why}); continue
         if new and n["type"] == "Topic" and FIGURE_RX.search(n.get("name") or ""):
@@ -510,7 +515,7 @@ def upsert(data):
                              "existing name, or none"})
             n = {k: v for k, v in n.items() if k != "name"}
         if new:
-            cur = {"id": nid, "type": n["type"], "name": n.get("name", nid), "created": ts}
+            cur = {"id": nid, "type": n["type"], "name": n.get("name", nid), "created": ts, "props": {"scope": "private"}}
             if BACKFILL:
                 cur["backfill"] = True
             nodes[nid] = cur; created.append(nid)
@@ -1477,6 +1482,7 @@ def seed_from_instance(nodes, edges, sync=False):
         props = {k: v for k, v in s.items() if k not in ("id", "name", "text")}
         props.setdefault("status", "active")
         props.setdefault("cadence", "daily")
+        props["scope"] = s.get("scope") if s.get("scope") in SCOPES else "private"
         nodes[sid] = {"id": sid, "type": "Source", "name": s["name"], "text": s.get("text", ""), "props": props,
                       "created": ts, "updated": ts}
         made.append(sid)
@@ -1489,7 +1495,7 @@ def seed_from_instance(nodes, edges, sync=False):
         p = float(t.get("probability", 0.5))
         nodes[tid] = {"id": tid, "type": "Thesis", "name": t["name"], "text": t["claim"],
                       "props": {"claim": t["claim"], "probability": p, "resolves": t.get("resolves"), "status": "open",
-                                "origin": t.get("origin", "reader"),
+                                "origin": t.get("origin", "reader"), "scope": t.get("scope") if t.get("scope") in SCOPES else "private",
                                 "history": [{"date": ts[:10], "probability": p, "why": t.get("why", "seed thesis")}]},
                       "created": ts, "updated": ts}
         made.append(tid)
@@ -1549,7 +1555,7 @@ def cmd_help(args):
             "Project": "a public or industrial project (a plant, a grid line, a programme): name, props {kind, location, capacity, status: planned|approved|building|operating|cancelled}"},
         "policy_relations": "Regulator|Company|Person PROPOSED Policy; CONSULTED_ON Policy (opened it, or responded); APPROVED Policy|Project; DECIDED Policy|Project (a ruling, a rejection: say which in props.outcome); Company LAUNCHED_PROJECT Project; Policy APPLIES_TO Company|Topic|Project. Dates: valid_from = the day of the act.",
         "relations": RELS,
-        "node": {"type": CORE_TYPES, "fields": "id?, type, name, aliases[], text, props{}, sources[]"},
+        "node": {"type": CORE_TYPES, "fields": "id?, type, name, aliases[], text, props{scope: private|team (private when left out), ...}, sources[]"},
         "edge": {"fields": "src, rel (UPPER_SNAKE), dst, valid_from?, valid_to?, confidence 0-1, source (Article id or URL), quote (short verbatim source wording), note, verified (date checked in a dreaming pass), current_on (date a role was confirmed still current). A quote is checked against the article text cached by fetch.py article (grounded: exact|alnum|unchecked); a quote that is not in the text is refused"}})
 
 

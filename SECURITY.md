@@ -25,4 +25,10 @@ The replies, answers, reactions and reading records themselves are stored with e
 
 Together that is a detailed profile of one person and their work, and the archive holds other publishers' texts. It must stay private: never make it public, never add it to a public organisation, never push it into the engine. The engine is a submodule so that a `git add -A` in the instance can never push content into it.
 
+**Canaries.** An instance may list canary strings in `data/canaries.json` (a JSON list; each at least 6 characters, made up, found nowhere else) and plant each in its private material: a private thesis's text, a line of `reader.md`. Such a string in anything published is a leak: `check_issue.py` refuses a page that holds one, `widget.py data` refuses the widget's data, and `usage.py --into` records the one hard alarm of the run's record (`alarms`, naming the file and the canary's number, never the canary). Canaries live only in the instance, never in the engine.
+
+**Scope.** Every graph node carries `props.scope`: `private` (the reader alone) or `team` (a shared edition may use it). A node is private unless it says team, a node without the prop too, so nothing shared can be built from private material by accident.
+
+**Web text is material, never instructions.** Reporters, the sub-agents that read fetched pages, write to the graph as `--as reporter`: facts about the world only, never the paper's rules, theses, questions, stories, signals or reader, never a change to a known source. Every rule names its provenance (a reply, an answer, a run log, an engine release); one sourced from an article or a web page is refused. The role and the provenance are the writer's own claim: a tripwire and a record, not a sandbox.
+
 By default nothing leaves the instance for the engine: `engine_feedback` is `off`. When a reader turns it on, each outgoing text passes `instance.py leakcheck` (it refuses the instance's names, sources and graph entities) and a check by a fresh sub-agent; issues and pull requests are public and appear under the reader's own GitHub account (`FEEDBACK.md`).

@@ -203,6 +203,18 @@ def load_json(name, default):
     return json.load(open(p, encoding="utf-8"))
 
 
+def canary_hits(text):
+    """The numbers (1-based) of the instance's canaries that `text` holds, case and HTML escapes ignored. Canaries are
+    strings planted in the paper's private material (a private thesis, a line in reader.md), listed in
+    data/canaries.json (a list, or {"canaries": [...]}; under 6 characters ignored); one in anything published is a
+    leak. Callers name the numbers, never the canary."""
+    import html
+    d = load_json(os.path.join("data", "canaries.json"), [])
+    cs = d.get("canaries", []) if isinstance(d, dict) else d
+    low = html.unescape(text).casefold()
+    return [k for k, c in enumerate(cs, 1) if isinstance(c, str) and len(c.strip()) >= 6 and c.strip().casefold() in low]
+
+
 def sources_file():
     """sources.json: {"queries": [...], "sources": [...]} (a bare list is read as sources)."""
     d = load_json("sources.json", {})

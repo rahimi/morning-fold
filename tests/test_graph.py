@@ -383,3 +383,24 @@ class Roles(unittest.TestCase):
         r = run("graph.py", "rule", rid, "helpful", "--as", "boss", home=self.home, env=env)
         self.assertEqual(r.returncode, 1)
         self.assertIn("unknown role", r.stdout)
+
+
+class Scope(unittest.TestCase):
+    """Every node is private unless it says team (fail closed); another value is refused; seed's nodes are private."""
+
+    def test_new_nodes_are_private_unless_team(self):
+        home = tmp_home(self)
+        res = upsert(self, home, {"nodes": [{"type": "Company", "name": "Brindlecove"},
+                                            {"type": "Company", "name": "Ostmark Re", "props": {"scope": "team"}},
+                                            {"type": "Company", "name": "Pellwick", "props": {"scope": "public"}}]})
+        self.assertEqual([p["node"] for p in res["problems"]], ["Pellwick"])
+        with open(os.path.join(home, "graph", "nodes.jsonl"), encoding="utf-8") as f:
+            n = {x["id"]: x for x in map(json.loads, f)}
+        self.assertEqual((n["company:brindlecove"]["props"]["scope"], n["company:ostmark-re"]["props"]["scope"]),
+                         ("private", "team"))
+        self.assertNotIn("company:pellwick", n)
+        os.remove(os.path.join(home, "graph", "nodes.jsonl"))
+        run_json("graph.py", "seed", "--no-embed", home=home)
+        with open(os.path.join(home, "graph", "nodes.jsonl"), encoding="utf-8") as f:
+            seeded = list(map(json.loads, f))
+        self.assertTrue(seeded and {x["props"]["scope"] for x in seeded} == {"private"})

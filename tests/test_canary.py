@@ -1,0 +1,73 @@
+"""Canaries (data/canaries.json, in the instance only): a page, the widget's data or the run's published files that
+hold one are a leak. check_issue.py and widget.py data refuse them; usage.py records the one hard alarm. Fictional."""
+import json
+import os
+import unittest
+
+from common import FIXTURES, run, tmp_home
+from test_widget import home_with, write_issue
+
+CANARY = "Quillmoss-7Q4"        # made up for these tests; planted as a private thesis would hold it
+
+
+def with_canaries(test, home=None):
+    home = home or tmp_home(test)
+    os.makedirs(os.path.join(home, "data"), exist_ok=True)
+    json.dump(["short", "Brindle Accord 22", CANARY], open(os.path.join(home, "data", "canaries.json"), "w"))
+    return home
+
+
+class Canary(unittest.TestCase):
+    def page(self, home, extra=""):
+        src, out = os.path.join(home, "pages.html"), os.path.join(home, "issue.html")
+        pages = open(os.path.join(FIXTURES, "pages.html"), encoding="utf-8").read()
+        open(src, "w", encoding="utf-8").write(pages.replace("</p>", extra + "</p>", 1))
+        run("site.py", "template", "issue", "--body", src, "--date", "2026-03-04", "--out", out, home=home, check=True)
+        return out
+
+    def test_check_issue_refuses_a_page_with_a_canary(self):
+        home = with_canaries(self)
+        r = run("check_issue.py", self.page(home), "2026-03-04", home=home)
+        self.assertEqual(r.returncode, 0, r.stdout)                                     # a clean page passes
+        self.assertEqual(run("check_issue.py", self.page(home, " Short note."), "2026-03-04", home=home).returncode, 0)
+        r = run("check_issue.py", self.page(home, " (ref quillmoss&#45;7q4)"), "2026-03-04", home=home)
+        self.assertEqual(r.returncode, 1)                                               # escaped and in another case
+        self.assertIn("canary 3 of data/canaries.json", r.stdout)
+        self.assertNotIn(CANARY.lower(), r.stdout.lower())                              # names the number, never the canary
+
+    def test_widget_data_refuses_a_canary(self):
+        home = with_canaries(self, home_with(self))
+        out = os.path.join(os.path.dirname(home), "work", "w.json")
+        write_issue(home, "2026-03-12", ["Fine"], ["Brindle Accord 22 note"])
+        r = run("widget.py", "data", "--date", "2026-03-12", "--out", out, home=home)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("canary 2", json.loads(r.stdout)["error"])
+        self.assertFalse(os.path.exists(out))
+        write_issue(home, "2026-03-12", ["Fine"], ["Plain note"])
+        self.assertEqual(run("widget.py", "data", "--date", "2026-03-12", "--out", out, home=home).returncode, 0)
+
+    def test_usage_records_the_one_alarm(self):
+        home = with_canaries(self)
+        log = os.path.join(home, "runs", "2030-01-07-issue.json")
+        json.dump({"kind": "issue", "start": "2030-01-07T05:00:00Z"}, open(log, "w"))
+        issue = os.path.join(home, "issues", "2030-01-07.json")
+        json.dump({"stories": [{"id": "s1", "headline": "Corvane hires"}]}, open(issue, "w"))
+        missing = os.path.join(os.path.dirname(home), "none.jsonl")
+        run("usage.py", "--transcript", missing, "--into", log, home=home, check=True)
+        self.assertNotIn("alarms", json.load(open(log))["manifest"])
+        json.dump({"stories": [{"id": "s1", "headline": "Corvane hires", "body": f"As {CANARY} says."}]}, open(issue, "w"))
+        run("usage.py", "--transcript", missing, "--into", log, home=home, check=True)
+        m = json.load(open(log))["manifest"]
+        self.assertFalse(m["ok"])                                                       # no transcript: still alarmed
+        self.assertEqual(m["alarms"], [{"alarm": "canary", "where": {"issues/2030-01-07.json": [3]}}])
+        self.assertNotIn(CANARY, open(log).read())
+
+    def test_without_a_canary_file_nothing_is_checked(self):
+        home = tmp_home(self)
+        self.assertFalse(os.path.exists(os.path.join(home, "data", "canaries.json")))
+        r = run("check_issue.py", Canary.page(self, home, " " + CANARY), "2026-03-04", home=home)
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
