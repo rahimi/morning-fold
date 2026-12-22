@@ -22,20 +22,30 @@ class Weekday(unittest.TestCase):
     """A weekday beside a date must be that date's weekday, in English and German, with or without the year."""
 
     def test_wrong_weekdays_are_errors_right_ones_pass(self):
-        wrong = ["Corvane said on Monday, 4 March 2026 that", "the hearing on Tuesday 5 Mar",
-                 "results on Thursday, March 6", "am Donnerstag, 4. März 2026", "Termin: Mi., 5.3.2026",
-                 "on Thursday, 2 January"]
+        wrong = ["Corvane said on Monday, 4 March 2026 that", "am Donnerstag, 4. März 2026", "Termin: Mi., 5.3.2026",
+                 "Montag, den 1. Dezember 2026", "on Monday, 4 March (2026)"]
+        undated = ["the hearing on Tuesday 5 Mar", "results on Monday, March 6", "on Sunday, 2 January"]
         right = ["Corvane said on Wednesday, 4 March 2026 that", "the hearing on Thursday 5 Mar",
                  "results on Friday, March 6", "am Mittwoch, 4. März 2026", "Termin: Do., 5.3.2026",
-                 "on Friday, 2 January", "on Monday 12 analysts said", "Friday, 14.5% up"]
+                 "on Friday, 2 January", "on Monday 12 analysts said", "Friday, 14.5% up", "Dienstag, den 1. Dezember 2026",
+                 "on Wednesday, 4 March (2026)", "on Sunday 31 May", "on Friday, 2 May"]      # last year's or next year's
         for t in wrong:
             self.assertEqual(checks(lint.lint_issue(issue(body=[t]), lang="en"), "weekday"), [("s1", "error")], t)
+        for t in undated:
+            self.assertEqual(checks(lint.lint_issue(issue(body=[t]), lang="en"), "weekday"), [("s1", "warning")], t)
         for t in right:
             self.assertEqual(checks(lint.lint_issue(issue(body=[t]), lang="en"), "weekday"), [], t)
 
     def test_plain_text_is_checked_by_line(self):
-        f = lint.lint_text("Cover\nWednesday, 4 March 2026\nTuesday, 4 March 2026\n", "2026-03-04", "en")
-        self.assertEqual([(x["item"], x["check"]) for x in f], [("line 3", "weekday")])
+        f = lint.lint_text("Cover\nWednesday, 4 March 2026\nTuesday, 4 March 2026\n**From the memory** Corvane said so."
+                           "\n<p class=\"mem\"><b>From the memory</b>On 2 March Corvane said so.</p>\n", "2026-03-04", "en")
+        self.assertEqual([(x["item"], x["check"]) for x in f], [("line 3", "weekday"), ("line 4", "memory_date")])
+
+    def test_odd_text_never_raises(self):
+        for t in ["Drucksache 21/1234 of 2026", "circular 13/2025", "circular 00/2025", "Monday, 31 February"]:
+            self.assertEqual(lint.lint_issue(issue(from_memory=t, body=[t]), lang="en")[0]["check"], "memory_date", t)
+        boom = lambda *a: 1 / 0
+        self.assertEqual(lint.safe(boom)[0][:2], ("lint", "warning"))
 
 
 class NumberFormat(unittest.TestCase):
@@ -47,7 +57,11 @@ class NumberFormat(unittest.TestCase):
         for t in en:
             self.assertEqual(set(checks(lint.lint_issue(issue(deck=t), lang="en"), "number_format")), {("s1", "warning")}, t)
         clean_en = ['the board said "2,5 Prozent mehr" in the letter', "growth of 2.5%", "1,250,000 contracts",
-                    "EUR 3bn of premiums", "its 1.250bn programme", "on 3.12.2026", "articles 5, 6 and 7"]
+                    "EUR 3bn of premiums", "its 1.250bn programme", "on 3.12.2026", "articles 5, 6 and 7",
+                    "pages 12,13", "items 2,3 and 4"]
+        self.assertEqual(checks(lint.lint_issue(issue(deck="a fee of €2,50"), lang="en"), "number_format"), [("s1", "warning")])
+        for t in ["Version 2.0", "Kapitel 3.2", "IFRS 9.5", "Art. 28.2", "Python 3.12", "bis 2.12"]:
+            self.assertEqual(checks(lint.lint_issue(issue(deck=t), lang="de"), "number_format"), [], t)
         for t in clean_en:
             self.assertEqual(checks(lint.lint_issue(issue(deck=t), lang="en"), "number_format"), [], t)
         self.assertEqual(checks(lint.lint_issue(issue(deck="ein Plus von 2.5 Prozent"), lang="de"), "number_format"),
@@ -128,10 +142,12 @@ class Voice(unittest.TestCase):
     def test_experience_and_ownership_claims_fire_argument_does_not(self):
         fire = ["I seldom meet a team with a plan.", "In my experience this always fails.", "I've seen this twice.",
                 "In my projects the budget is missing.", "When I was at a carrier we tried.", "My team built one.",
-                "Ich habe das oft erlebt.", "Ich sehe immer wieder dasselbe.", "In meinen Projekten fehlt der Owner.",
+                "Ich habe das oft erlebt.", "Ich sehe immer wieder dasselbe.", "I once met a claims chief.", "In meinen Projekten fehlt der Owner.",
                 "As a shareholder I welcome it.", "Meine Aktien steigen.", "Our investors want a dividend."]
         calm = ["I see three reasons this matters.", "I think the plan is missing.", "Who maintains the system?",
-                'Its chief said "I have seen this before".', "Ich glaube, das ist falsch.", "Insurers rarely publish it."]
+                'Its chief said "I have seen this before".', "Ich glaube, das ist falsch.", "Insurers rarely publish it.",
+                "Halcyon's chief: I've seen this twice.", "I've seen this twice, says the CEO.", "Müller: Ich habe das oft erlebt.",
+                "I've seen it before, according to Solberg.", "When I was reading the filing, one line stood out."]
         for t in fire:
             self.assertEqual(len(lint.voice_findings(t, [])), 1, t)
         for t in calm:
@@ -151,6 +167,8 @@ class Voice(unittest.TestCase):
         text = open(p).read()
         open(p, "w").write(text.replace("\n---\n", '\nvoice_blocks: ["point_of_view"]\nvoice_private: ["Halcyon"]\n---\n', 1))
         self.assertEqual(voice(), [("point_of_view", "first"), ("point_of_view", "names")])
+        open(p, "w").write(text.replace("\n---\n", '\nvoice_blocks: point_of_view\nvoice_private: Halcyon\n---\n', 1))
+        self.assertEqual(voice(), [("point_of_view", "first"), ("point_of_view", "names")])     # one name, not a list
 
 
 class Cli(unittest.TestCase):
@@ -158,8 +176,8 @@ class Cli(unittest.TestCase):
         for f in ("2026-03-03.json", "2026-03-04.json"):
             r = run("lint.py", os.path.join(EXAMPLE, "issues", f), check=True)
             self.assertEqual(json.loads(r.stdout)["findings"], [], f)
-        iss = {"date": "2026-03-04", "stories": [{"deck": "Monday, 4 March"}, {"deck": "Wednesday, 4 March"}],
-               "in_brief": [{"text": "Tuesday, 4 March"}]}
+        iss = {"date": "2026-03-04", "stories": [{"deck": "Monday, 4 March 2026"}, {"deck": "Wednesday, 4 March 2026"}],
+               "in_brief": [{"text": "Tuesday, 4 March 2026"}]}
         self.assertEqual(checks(lint.lint_issue(iss, lang="en")), [("s1", "error"), ("b1", "error")])
 
 

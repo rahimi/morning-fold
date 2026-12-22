@@ -160,7 +160,7 @@ class Usage(unittest.TestCase):
         json.dump({"stories": [{"id": "s1", "headline": "Halcyon settles 38% of glass claims",
                                 "stat": {"num": "38%", "label": "of glass claims", "fact": "e:ba6ab58b1e7af40a"}},
                                {"id": "s2", "headline": "Corvane hires", "stat": {"num": "4.2m", "label": "contracts"}}],
-                   "in_brief": [{"id": "b1", "text": "Corvane reports on Wednesday, 8 January."}]}, open(issue, "w"))
+                   "in_brief": [{"id": "b1", "text": "Corvane reports on Wednesday, 8 January 2030."}]}, open(issue, "w"))
         self.usage("--transcript", FIXTURE, "--into", log)
         c = json.load(open(log))["manifest"]["checks"]
         self.assertEqual([(f["check"], f["item"], f["severity"]) for f in c["findings"]],

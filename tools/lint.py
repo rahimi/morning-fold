@@ -4,16 +4,19 @@
     python3 tools/lint.py issues/<YYYY-MM-DD>.json
     python3 tools/lint.py <draft.md|page.html> --date <YYYY-MM-DD>      any text: the weekday and number checks only
 
-Prints {"findings": [{check, item, severity, what, text}], "counts": {check: n}}. `item` is the printed item's id
+Prints {"findings": [{check, item, severity, what, text}], "counts": {check: n}}. A check that breaks on odd text is a
+`lint` warning, never an exception. `item` is the printed item's id
 (s1, b1, ...; by position when the issue has none) or, for a plain text, its line. `error`: wrong for certain, fix it;
 `warning`: a person or the desk check decides. Checks:
-- weekday: a weekday beside a date ("Monday, 14 December", "Mon 14 Dec", "Monday, December 14", "Montag, 14. Dezember",
-  "Mo., 14.12.") that is not that date's weekday (error). A date without a year is read in the year nearest the issue.
-- number_format: outside quotations, German formats in an English paper ("2,5", "1.000.000", "Mrd.", "Mio.",
-  "Milliarden", "3 Billion": the German Billion is 10^12) and English ones in a German paper ("2.5", "1,000,000",
-  "billion": a Milliarde).
+- weekday: a weekday beside a date ("Monday, 14 December 2026", "Mon 14 Dec", "Monday, December 14", "Montag, den 14.
+  Dezember", "Mo., 14.12.") that is not that date's weekday: an error with the year given, a warning without one when the
+  weekday fits the date in none of the issue's year, the one before and the one after.
+- number_format: outside quotations, German formats in an English paper ("2,5%", "€2,5", "1.000.000", "Mrd.", "Mio.",
+  "Milliarden", "3 Billion": the German Billion is 10^12) and English ones in a German paper ("2.5 Prozent", "1,000,000",
+  "billion": a Milliarde). A decimal counts only beside a unit or currency: "Version 2.0" and "pages 12,13" are no figures.
 - memory_date: From the memory gives no date before the issue's day ("On 3 May", "in April", "07/2025", "2025-05-03"):
-  a remembered claim is dated and older than the run.
+  a remembered claim is dated and older than the run. In a plain text: each line with the label "From the memory" or
+  class="mem".
 - memory_repeat: From the memory repeats 12 words in a row of a story body or In brief text printed in the 7 days
   before (issues/*.json): the memory is for what the reader hasn't just read.
 - receipt: every number in a story's stat and headline stands in the quote of the stat's fact (`stat.fact`: the id of
@@ -56,9 +59,9 @@ DE_SHORT = dict(zip(["mo", "di", "mi", "do", "fr", "sa", "so"], range(7)))     #
 alt = lambda keys: "|".join(sorted(keys, key=len, reverse=True))
 M, D = alt(MONTHS), alt(DAYS)
 SUF = r"(?:st|nd|rd|th)?"
-YEAR = r"(?:,?\s+(?P<y>\d{4}))?"
+YEAR = r"(?:,?\s+\(?(?P<y>\d{4})\)?)?"
 WEEKDAY_RX = [re.compile(p, re.I) for p in (
-    rf"\b(?P<wd>{D})\b\.?[\s,(]+(?:the\s+)?(?P<d>\d{{1,2}}){SUF}\.?\s+(?:of\s+)?(?P<m>{M})\b\.?{YEAR}",     # Monday, 14 December
+    rf"\b(?P<wd>{D})\b\.?[\s,(]+(?:(?:the|den)\s+)?(?P<d>\d{{1,2}}){SUF}\.?\s+(?:of\s+)?(?P<m>{M})\b\.?{YEAR}",     # Monday, 14 December
     rf"\b(?P<wd>{D})\b\.?[\s,(]+(?P<m>{M})\b\.?\s+(?P<d>\d{{1,2}}){SUF}\b{YEAR}",                        # Monday, December 14
     rf"\b(?P<wd>{alt(DE_SHORT)}|{D})\.?[\s,(]+(?:den\s+)?(?P<d>\d{{1,2}})\.(?P<m>\d{{1,2}})\.(?P<y>\d{{4}}|\d{{2}}(?!\d))?")]  # Mo., 14.12.
 DATE_RX = [re.compile(p, re.I) for p in (
@@ -71,11 +74,13 @@ DATE_RX = [re.compile(p, re.I) for p in (
     rf"\b(?:in|since|from|until|by|im|seit|bis)\s+(?P<m>{M})\b(?!\.?\s*\d)")]                                   # in April
 QUOTED = re.compile(r'"[^"\n]{0,800}"|„[^“”"\n]{0,800}[“”"]|“[^”\n]{0,800}”|«[^»\n]{0,800}»|»[^«\n]{0,800}«')
 FORMATS = {
-    "en": [(r"(?<![\d.,])\d+,\d{1,2}(?![\d,])", "decimal comma (German format): the English paper writes a point"),
+    "en": [(r"(?<![\d.,])\d+,\d{1,2}(?![\d,])\s*(?:%|percent\b|per cent\b|pc\b|m\b|bn\b|million|billion|euros?\b|EUR\b|€|points?\b)"
+            r"|[€$£]\s?\d+,\d{1,2}(?![\d,])", "decimal comma (German format): the English paper writes a point"),
            (r"(?<![\d.,])\d{1,3}(?:\.\d{3}){2,}(?![\d.,]*\d)", "thousands dots (German format): the English paper writes commas"),
            (r"\b(?:Mrd|Mio|Bio|Tsd)\.|\b(?:Milliarden?|Millionen|Billionen)\b", "German unit left in English text"),
            (r"\d\s*Billion\b", "German Billion is 10^12 (a trillion), the English billion is a Milliarde")],
-    "de": [(r"(?<![\d.,])\d+\.\d{1,2}(?![\d.])(?!\s*Uhr)", "Dezimalpunkt (englisches Format): die deutsche Zeitung schreibt ein Komma"),
+    "de": [(r"(?<![\d.,])\d+\.\d{1,2}(?![\d.])\s*(?:%|Prozent|Mio\b|Mrd\b|Millionen|Milliarden|Euro\b|EUR\b|€|Dollar\b|"
+            r"USD\b|Punkte|Prozentpunkte)|[€$]\s?\d+\.\d{1,2}(?![\d.])", "Dezimalpunkt (englisches Format): die deutsche Zeitung schreibt ein Komma"),
            (r"(?<![\d.,])\d{1,3}(?:,\d{3}){2,}(?![\d.,]*\d)", "Tausenderkommas (englisches Format)"),
            (r"\bbillions?\b|\d\s*bn\b", "billion (englisch) ist eine Milliarde, keine Billion")]}
 
@@ -113,7 +118,9 @@ def dates(text, ref, ahead=31):
                 continue
             g = m.groupdict()
             mon = month(g["m"])
-            if g.get("d") is None and mon in range(1, 13):
+            if mon not in range(1, 13):       # "Drucksache 21/1234", "circular 13/2025": no date
+                continue
+            if g.get("d") is None:
                 last = lambda y: datetime.date(y + mon // 12, mon % 12 + 1, 1) - datetime.timedelta(days=1)
                 d = last(int(g["y"])) if g.get("y") else nearest(last(ref.year).day, mon, None, ref, ahead)
             else:
@@ -125,15 +132,20 @@ def dates(text, ref, ahead=31):
 
 
 def weekday_findings(text, ref):
+    """A date with its year: the weekday must be its own (error). Without a year: a weekday that fits the date in the
+    issue's year, the one before or the one after is right; one that fits none is a warning."""
     out = []
     for rx in WEEKDAY_RX:
         for m in rx.finditer(text):
             wd = m.group("wd").lower().rstrip(".")
-            want = DAYS.get(wd, DE_SHORT.get(wd))
-            d = nearest(int(m.group("d")), month(m.group("m")), m.group("y"), ref)
-            if d and want is not None and d.weekday() != want:
-                out.append(("weekday", "error", "%s is a %s, not a %s" % (d.isoformat(), d.strftime("%A"), m.group("wd")),
-                            m.group(0)))
+            want, day, mon, y = DAYS.get(wd, DE_SHORT.get(wd)), int(m.group("d")), month(m.group("m")), m.group("y")
+            ds = [nearest(day, mon, y, ref)] if y else [nearest(day, mon, str(ref.year + k), ref) for k in (-1, 0, 1)]
+            ds = [d for d in ds if d]
+            if ds and want is not None and all(d.weekday() != want for d in ds):
+                d = nearest(day, mon, y, ref) or ds[0]
+                out.append(("weekday", "error" if y else "warning", "%s is a %s, not a %s%s" % (
+                    d.isoformat(), d.strftime("%A"), m.group("wd"), "" if y else " (nor in the year before or after)"),
+                    m.group(0)))
     return out
 
 
@@ -261,12 +273,13 @@ def receipt_findings(it, edges):
 
 EXPERIENCE = [re.compile(p, re.I) for p in (
     r"\bI(?:'ve| have| had)?\s+(?:(?:\w+ly|often|never|always|seldom|once|also|just|first)\s+)?(?:seen|met|worked|built|led|"
-    r"watched|experienced|heard|talked|spoken|sat|been|noticed|learned|learnt|saw|ran|managed|advised|lived|remember|recall)\b",
+    r"watched|experienced|heard|talked|spoken|sat|been|noticed|saw|ran|managed|advised|lived|remember|recall)\b",
     r"\bI\s+(?:\w+ly|often|never|always|seldom|still|keep)\s+(?:see|meet|hear|notice|find)\b",
     r"\bI\s+(?:see|meet|hear|notice|find)\b[^.!?]{0,40}\b(?:most often|often|every (?:day|week|month|time)|again and again|"
     r"all the time|regularly|in (?:every|most) )",
     r"\b(?:in|at|with|from|on) my (?:team|teams|projects?|work|experience|career|clients?|company|firm|department|practice|days)\b",
-    r"\bmy (?:team|teams|clients?|colleagues|customers)\b", r"\b(?:when|while|since|after) I (?:was|worked|joined|started|led|ran)\b",
+    r"\bmy (?:team|teams|clients?|colleagues|customers)\b",
+    r"\b(?:when|while|since|after) I (?:was (?:at|in|with|on)|worked|joined|started|led|ran)\b",
     r"\b(?:last|this) (?:week|month|year),? I\b", r"\bwe at\b", r"\bin our (?:team|projects?|company|firm|practice)\b",
     r"\bich (?:habe|hab|hatte)\b[^.!?]{0,60}\b(?:erlebt|gesehen|getroffen|gearbeitet|beobachtet|geführt|aufgebaut|begleitet|"
     r"mitbekommen|gelernt)\b",
@@ -281,9 +294,15 @@ OWNERSHIP = [re.compile(p, re.I) for p in (
     r"\bunser(?:e|en|er)? (?:Eigentümer|Gesellschafter|Investoren|Aktionäre|Exit)\b")]
 
 
+ATTRIBUTED = re.compile(r"^\W*[A-ZÄÖÜ][^:.!?]{0,40}:\s|\b(?:says|said|sagt|sagte|so)\s+"
+                        r"(?:the\s+|der\s+|die\s+|das\s+|its\s+|ihr\s+|sein\s+)?[\w-]+|\b(?:according to|laut)\b")
+
+
 def voice_findings(text, private):
-    """First-person experience and ownership claims in the reader's own voice, quotations aside."""
+    """First-person experience and ownership claims in the reader's own voice, quotations and reported speech
+    ("Müller: Ich habe ...", "..., says the CEO") aside."""
     t, out = unquoted(text), []
+    t = re.sub(r"[^\n.!?]+[.!?]?", lambda m: " " * len(m.group()) if ATTRIBUTED.search(m.group().strip()) else m.group(), t)
     for rx in EXPERIENCE:
         out += [("voice", "warning", "first-person experience the sources can't back: make it a slot for the reader "
                  "(\"[your example: ...]\") or cut it", t[max(0, m.start() - 40):m.end() + 40].strip()) for m in rx.finditer(t)]
@@ -322,12 +341,27 @@ def finding(check, item, sev, what, text):
     return {"check": check, "item": item, "severity": sev, "what": what, "text": text}
 
 
+MEM_LINE = re.compile(r'class="mem"|from the memory', re.I)
+
+
 def lint_text(text, date, lang):
-    """A plain text (the draft, a page): weekday and number formats, by line."""
+    """A plain text (the draft, a page): weekday and number formats by line, and the memory date of each line marked
+    as From the memory (the label, or class="mem")."""
     ref, out = datetime.date.fromisoformat(date), []
     for n, line in enumerate(text.splitlines(), 1):
-        out += [finding(c, "line %d" % n, s, w, t) for c, s, w, t in weekday_findings(line, ref) + format_findings(line, lang)]
+        res = safe(weekday_findings, line, ref) + safe(format_findings, line, lang)
+        if MEM_LINE.search(line):
+            res += safe(memory_findings, MEM_LINE.sub("", line), ref)
+        out += [finding(c, "line %d" % n, s, w, t) for c, s, w, t in res]
     return out
+
+
+def safe(check, *args):
+    """A check that breaks on odd text gives a finding saying so, never an exception: the run goes on."""
+    try:
+        return check(*args)
+    except Exception as e:      # noqa: BLE001
+        return [("lint", "warning", "%s failed: %s: %s" % (check.__name__, type(e).__name__, e), "")]
 
 
 def lint_issue(issue, lang=None, edges=None):
@@ -339,18 +373,19 @@ def lint_issue(issue, lang=None, edges=None):
     out, week = [], None
     for iid, it in items(issue):
         text = "\n".join(flat(it.get(k)) for k in TEXT_KEYS if it.get(k))
-        res = weekday_findings(text, ref) + format_findings(text, lang)
+        res = safe(weekday_findings, text, ref) + safe(format_findings, text, lang)
         if isinstance(it.get("from_memory"), str) and it["from_memory"].strip():
-            res += memory_findings(it["from_memory"], ref)
+            res += safe(memory_findings, it["from_memory"], ref)
             week = printed_week(ref) if week is None else week
-            res += repeat_findings(it["from_memory"], ref, week)
+            res += safe(repeat_findings, it["from_memory"], ref, week)
         if "stat" in it:
-            res += receipt_findings(it, edges or {})
+            res += safe(receipt_findings, it, edges or {})
         out += [finding(c, iid, s, w, t) for c, s, w, t in res]
-    private = [n for n in paths.cfg("voice_private") or [] if isinstance(n, str) and n.strip()]
-    for key in paths.cfg("voice_blocks") or []:
+    listed = lambda v: [v] if isinstance(v, str) else v if isinstance(v, list) else []
+    private = [n for n in listed(paths.cfg("voice_private")) if isinstance(n, str) and n.strip()]
+    for key in listed(paths.cfg("voice_blocks")):
         if isinstance(key, str) and issue.get(key):
-            out += [finding(c, key, s, w, t) for c, s, w, t in voice_findings(flat(issue[key]), private)]
+            out += [finding(c, key, s, w, t) for c, s, w, t in safe(voice_findings, flat(issue[key]), private)]
     return out
 
 
