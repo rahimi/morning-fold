@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The paper's SessionStart hook, cloud sessions only. `instance.py hook` writes the paper's .claude/settings.json,
-# whose one stable line checks the engine submodule out (at its committed commit) when it is missing, then runs this.
+# whose one stable line checks the engine submodule out at its committed commit (new session, or missing), then runs this.
 # Installs what this engine needs and the environment's cached setup lacks, and writes .work/session_start.json
 # for the run log; output goes to .work/session_start.log. Always exits 0: a failure is recorded, never blocking.
 [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || exit 0

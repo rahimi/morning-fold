@@ -1,6 +1,7 @@
 """The self-healing cloud setup: instance.py hook (the paper's .claude/settings.json), session_start.sh, speak.py install."""
 import json
 import os
+import pathlib
 import shutil
 import subprocess
 import sys
@@ -99,6 +100,61 @@ class Hook(unittest.TestCase):
 
     def test_the_shipped_example_is_current(self):
         self.assertEqual(self.hook(os.path.join(ENGINE, "examples", "instance"), "--check"), (0, "ok"))
+
+
+class StaleEngine(unittest.TestCase):
+    """The hook's line on a clone whose engine is a commit behind the one the paper records."""
+
+    def setUp(self):
+        self.d = os.path.realpath(tempfile.mkdtemp(prefix="fold-test-"))
+        self.addCleanup(shutil.rmtree, self.d, True)
+        up, self.home = os.path.join(self.d, "up"), os.path.join(self.d, "home")
+        os.makedirs(os.path.join(up, "tools"))
+        self.git(self.d, "init", "-q", up)
+        self.old = self.commit(up, "old")
+        self.git(self.d, "init", "-q", self.home)
+        self.git(self.home, "submodule", "--quiet", "add", up, "engine")
+        self.new = self.commit(up, "new")
+        self.git(self.home + "/engine", "fetch", "-q")
+        self.git(self.home + "/engine", "checkout", "-q", self.new)
+        self.git(self.home, "add", "engine")
+        self.git(self.home, "commit", "-qm", "paper")
+        self.git(self.home + "/engine", "checkout", "-q", self.old)
+
+    def git(self, cwd, *a):
+        return subprocess.run(["git", "-c", "protocol.file.allow=always", "-c", "user.name=t", "-c", "user.email=t@example.com",
+                               *a], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, up, name):
+        with open(os.path.join(up, "tools", "session_start.sh"), "w") as f:
+            f.write(f"echo {name} > ran\n")
+        self.git(up, "add", ".")
+        self.git(up, "commit", "-qm", name)
+        return self.git(up, "rev-parse", "HEAD")
+
+    def start(self, stdin, **env):
+        r = subprocess.run(["bash", "-c", instance.HOOK["command"]], input=stdin, capture_output=True, text=True, cwd=self.d,
+                           env={**os.environ, "CLAUDE_CODE_REMOTE": "true", "CLAUDE_PROJECT_DIR": self.home,
+                                "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "protocol.file.allow", "GIT_CONFIG_VALUE_0": "always", **env})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        ran = pathlib.Path(self.home, "ran")
+        return self.git(self.home + "/engine", "rev-parse", "HEAD"), ran.exists() and ran.read_text().strip()
+
+    def test_a_new_session_gets_the_recorded_engine_and_runs_its_script(self):
+        for body in ('{"source":"startup"}', '{"session_id": "x", "source": "startup"}'):
+            self.git(self.home + "/engine", "checkout", "-q", self.old)
+            self.assertEqual(self.start(body), (self.new, "new"), body)
+
+    def test_a_resume_or_compaction_leaves_a_moved_engine_alone(self):
+        for body in ('{"source":"resume"}', '{"source":"compact"}', ""):
+            self.assertEqual(self.start(body), (self.old, "old"), body)
+
+    def test_a_missing_engine_is_checked_out_whatever_the_source(self):
+        self.git(self.home, "submodule", "--quiet", "deinit", "-f", "engine")
+        self.assertEqual(self.start('{"source":"resume"}'), (self.new, "new"))
+
+    def test_outside_the_cloud_nothing_moves(self):
+        self.assertEqual(self.start('{"source":"startup"}', CLAUDE_CODE_REMOTE=""), (self.old, False))
 
 
 class SessionStart(unittest.TestCase):

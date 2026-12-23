@@ -173,13 +173,16 @@ def cmd_init(args):
                       "next": "fill reader.md, sources.json, theses.json; then: python3 engine/tools/instance.py check"}, indent=1))
 
 
-# The hook also runs after a compaction: the engine is checked out only when it is not there yet, so a migration in
-# progress (engine moved, not yet committed) is never reset. 300 s is the cached setup's own limit; RUN.md re-runs
+# A cloud session starts from a cached clone whose engine can be days old, so a new session (the hook's input says
+# "source": "startup") checks out the committed engine before RUN.md is read. The hook also runs on a resume and after a
+# compaction: there only a missing engine is checked out, so a migration in progress (engine moved, not yet committed)
+# is never reset. 300 s is the cached setup's own limit; RUN.md re-runs
 # session_start.sh when a cloud session has no result from it.
 PREFIX = '[ "$CLAUDE_CODE_REMOTE" = "true" ] || exit 0;'
 HOOK = {"type": "command", "timeout": 300,
         "command": PREFIX + ' cd "$CLAUDE_PROJECT_DIR" || exit 0; '
-                   '[ -e engine/.git ] || git submodule update --init -q engine; bash engine/tools/session_start.sh; exit 0'}
+                   'if grep -q \'"source": *"startup"\' || [ ! -e engine/.git ]; then git submodule update --init -q engine; fi; '
+                   'bash engine/tools/session_start.sh; exit 0'}
 
 
 # The sub-agent roles RUN.md starts; reader.md's `models` may give each its own model.
