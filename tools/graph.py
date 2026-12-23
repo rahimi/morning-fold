@@ -565,7 +565,12 @@ def upsert(data):
     for k, x in edges.items():
         if live(x):
             by_fields.setdefault(fkey(x["src"], x["rel"], x["dst"], x), []).append(k)
-    same = lambda a, b: bool(a and b) and ((a := _norm(a)) in (b := _norm(b)) or b in a)    # one quote holds the other
+
+    def same(a, b):     # equal quotes, or one holding the other when the shorter has 5 words or 60% of the longer's length
+        if not (a and b):
+            return False
+        a, b = sorted((_norm(a), _norm(b)), key=len)
+        return a == b or (a in b and (len(a.split()) >= 5 or len(a) >= 0.6 * len(b)))
     for e in data.get("edges", []):
         src, dst = resolve(nodes, e.get("src", "")), resolve(nodes, e.get("dst", ""))
         if not src or not dst or not e.get("rel"):
@@ -595,11 +600,15 @@ def upsert(data):
         key = f"{src}|{rel}|{dst}|{e.get('valid_from', '')}" + (f"|{e.get('quote', '')}" if rel == "SAID" else "")
         cands = by_fields.setdefault(fkey(src, rel, dst, e), [])
         hit = [c for c in cands if same(edges[c].get("quote"), e.get("quote"))]
-        if not e.get("id") and not hit and len(cands) > 1 and not e.get("separate"):
+        if not e.get("id") and not hit and len(cands) > 1 and not e.get("separate") \
+                and not (rel in RELS["paper"] and not e.get("quote")):           # the paper's own links: the first
             problems.append({"edge": {k: e.get(k) for k in ("src", "rel", "dst")}, "error": "several facts have these "
                              f"fields and none this quote: give the id of the one you mean ({', '.join(cands)})"}); continue
         eid = e.get("id") or (hit or [None])[0] or (cands[0] if cands and not e.get("separate") else None) \
             or "e:" + h(key + (f"|{e.get('quote', '')}" if cands else ""))     # SAID, or "separate": one edge per quote
+        n = 0
+        while not e.get("id") and eid in edges and not live(edges[eid]):    # never into an invalidated fact: a new one
+            n += 1; eid = "e:" + h(f"{key}|{e.get('quote', '')}|{n}")
         cur = edges.get(eid)
         corroborates = cur and cur.get("source") and e.get("source") and e["source"] != cur["source"] \
             and not e.get("replace") and not (e["source"].startswith("article:") and not str(cur["source"]).startswith("article:"))
@@ -608,10 +617,22 @@ def upsert(data):
             problems.append({"edge": {k: e.get(k) for k in ("src", "rel", "dst", "quote")}, "error": f"the known fact "
                              f"{eid} has this source with another quote ({cur['quote']!r}), not written: add \"replace\": "
                              "true to correct that fact, or \"separate\": true to store this one as a second fact"}); continue
-        if cur is None and rel not in RELS["paper"] and grounded in (None, "unchecked"):     # no quote, no fact
+        if cur and cur.get("quote") and not e.get("quote") and e.get("source", cur.get("source")) == cur.get("source") \
+                and not e.get("id") and not e.get("replace") and set(e) - {"src", "rel", "dst", "valid_from", "source", "valid_to", "current_on", "verified"}:
+            why = (f"the known fact {eid} has a quote ({cur['quote']!r}) and this write none: give its id, or \"replace\": "
+                   "true, to change more than valid_to, current_on or verified")
+            problems.append({"edge": {k: e.get(k) for k in ("src", "rel", "dst")}, **(
+                {"error": why + "; not written"} if ROLE == "reporter" else {"warning": why + "; written (editor)"})})
+            if ROLE == "reporter":
+                continue
+        if cur is None and rel not in RELS["paper"] and grounded in (None, "unchecked") \
+                and not (ROLE != "reporter" and rel == "PARENT_OF" and not e.get("quote")):    # no quote, no fact
+            sp = {} if str(e.get("source")).startswith("http") else \
+                nodes.get(resolve(nodes, e.get("source") or "") or e.get("source"), {}).get("props", {})
+            urls = [u for u in [sp.get("url")] + sp.get("urls", []) if u] if sp else [e.get("source")]
             why = "a fact about the world needs a quote and a source whose text the tool holds: " + (
                 "no quote" if not e.get("quote") else "no source" if not e.get("source") else
-                f"no text of {e['source']} (fetch.py article caches it)")
+                f"no text of {', '.join(urls) or e['source']} (use the URL you passed to fetch.py article)")
             problems.append({"edge": {k: e.get(k) for k in ("src", "rel", "dst")}, **(
                 {"error": why + "; not written"} if ROLE == "reporter" else {"warning": why + "; written (editor)"})})
             if ROLE == "reporter":
@@ -641,8 +662,18 @@ def upsert(data):
         if "source" in keys and e.get("source") not in (None, cur.get("source")) and not grounded and cur.get("quote"):
             grounded = "unchecked"      # a new source whose text no quote check has seen
         for k in keys:
-            if k == "props" and isinstance(e.get(k), dict):     # merged key by key, as for nodes; a null deletes a key
-                cur[k] = {pk: v for pk, v in {**cur.get(k, {}), **e[k]}.items() if v is not None}
+            if k == "props" and k in e:     # merged key by key, as for nodes; a null deletes a key
+                old = cur[k] if isinstance(cur.get(k), dict) else {}
+                if not isinstance(e[k], dict):
+                    problems.append({"edge": eid, "warning": "props must be an object: not stored"})
+                elif corroborates:          # a second source adds what is missing and changes nothing known
+                    for pk, v in e[k].items():
+                        if old.get(pk, v) != v and v is not None:
+                            problems.append({"edge": eid, "warning": f"props.{pk}: kept {old[pk]!r}, not {v!r} from "
+                                             f"{e['source']}; \"replace\": true changes it"})
+                    cur[k] = {**{pk: v for pk, v in e[k].items() if v is not None}, **old}
+                else:
+                    cur[k] = {pk: v for pk, v in {**old, **e[k]}.items() if v is not None}
             elif k in e:
                 cur[k] = e[k]
         cur.setdefault("observed", ts[:10])

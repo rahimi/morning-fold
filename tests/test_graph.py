@@ -474,26 +474,86 @@ class Facts(unittest.TestCase):
         eid = upsert(self, self.home, deal(1, "works with Tallyfern", status="announced", stake=0.6, price="EUR 40m"))["created"][0]
         upsert(self, self.home, deal(1, "works with Tallyfern", status="closed", closed_on="2026-03-01", price=None))
         self.assertEqual(self.edges()[eid]["props"], {"status": "closed", "stake": 0.6, "closed_on": "2026-03-01"})
-        upsert(self, self.home, deal(2, "Tallyfern partners with it", stake=0.7))      # the corroboration path too
-        self.assertEqual(self.edges()[eid]["props"], {"status": "closed", "stake": 0.7, "closed_on": "2026-03-01"})
+        res = upsert(self, self.home, deal(2, "Tallyfern partners with it", stake=0.7, status=None, adviser="Ostmark Re"))
+        self.assertEqual(self.edges()[eid]["props"], {"status": "closed", "stake": 0.6, "closed_on": "2026-03-01",
+                                                      "adviser": "Ostmark Re"})   # a second source only adds what's missing
+        self.assertEqual([p["warning"] for p in res["problems"]], ["props.stake: kept 0.6, not 0.7 from "
+                                                                   "article:brindlecove-story-2; \"replace\": true changes it"])
+        for bad in (None, "closed", ["closed"]):                                    # props that aren't an object
+            res = upsert(self, self.home, {"edges": [{**deal(1, "works with Tallyfern")["edges"][0], "props": bad}]})
+            self.assertEqual([p["warning"] for p in res["problems"]], ["props must be an object: not stored"])
+        edges = self.edges()
+        edges[eid]["props"] = "garbled"                                              # one stored that way
+        with open(os.path.join(self.home, "graph", "edges.jsonl"), "w", encoding="utf-8") as f:
+            f.writelines(json.dumps(x) + "\n" for x in edges.values())
+        res = upsert(self, self.home, deal(1, "works with Tallyfern", status="cancelled"))
+        self.assertEqual((res["updated"], self.edges()[eid]["props"]), ([eid], {"status": "cancelled"}))
+
+    def test_a_write_without_a_quote_changes_only_dates_of_a_quoted_fact(self):
+        e1 = upsert(self, self.home, self.fact("handled 4,200 storm claims in March", note="claims"))["created"][0]
+        bare = {k: v for k, v in self.fact("")["edges"][0].items() if k not in ("quote", "confidence")}
+        res = upsert(self, self.home, {"edges": [{**bare, "note": "overwritten"}]}, role="reporter")
+        self.assertEqual((res["updated"], self.edges()[e1]["note"]), ([], "claims"))
+        self.assertIn(e1, res["problems"][0]["error"])
+        res = upsert(self, self.home, {"edges": [{**bare, "valid_to": "2026-05-01", "verified": "2026-05-02"}]}, role="reporter")
+        self.assertEqual((res["updated"], res["problems"]), ([e1], []))
+        res = upsert(self, self.home, {"edges": [{**bare, "note": "editor's"}]})
+        self.assertEqual((self.edges()[e1]["note"], "warning" in res["problems"][0]), ("editor's", True))
+
+    def test_never_into_an_invalidated_fact_and_short_quotes_are_not_the_same(self):
+        e1 = upsert(self, self.home, self.fact("expects to open nine branches by 2030"))["created"][0]
+        res = upsert(self, self.home, self.fact("nine branches"))                    # 2 words of 7: another quote
+        self.assertIn(e1, res["problems"][0]["error"])
+        def invalidate(eid):
+            edges = self.edges()
+            edges[eid]["invalid_at"] = "2026-04-01T00:00:00Z"
+            with open(os.path.join(self.home, "graph", "edges.jsonl"), "w", encoding="utf-8") as f:
+                f.writelines(json.dumps(x) + "\n" for x in edges.values())
+        invalidate(e1)
+        for kw in ({"separate": True}, {"replace": True}):
+            res = upsert(self, self.home, self.fact("handled 4,200 storm claims in March", **kw))
+            self.assertEqual((len(res["created"]), res["problems"]), (1, []), kw)
+            self.assertNotEqual(res["created"][0], e1)
+            invalidate(res["created"][0])
+        self.assertEqual(self.edges()[e1]["quote"], "expects to open nine branches by 2030")
+        about = lambda i: {"id": f"e:about{i}", "src": "article:brindlecove-story-1", "rel": "ABOUT",
+                           "dst": "company:brindlecove-mutual", "quote": f"q{i}"}
+        add_nodes(self.home, [], [about(1), about(2)])                               # the paper's own links, twice
+        res = upsert(self, self.home, {"edges": [{k: v for k, v in about(0).items() if k not in ("id", "quote")}]})
+        self.assertEqual((res["updated"], res["problems"]), (["e:about1"], []))
+
+    def test_two_facts_with_the_same_fields_in_one_upsert(self):
+        q1, q2 = "handled 4,200 storm claims in March", "expects to open nine branches by 2030"
+        res = upsert(self, self.home, {"edges": [self.fact(q1)["edges"][0], self.fact(q2, separate=True)["edges"][0],
+                                                 self.fact(q2, note="again")["edges"][0]]})
+        self.assertEqual((len(res["created"]), res["updated"], res["problems"]), (2, [res["created"][1]], []))
+        self.assertEqual(self.edges()[res["created"][1]]["note"], "again")
 
     def test_no_quote_no_fact(self):
         e = lambda **kw: {"src": "company:brindlecove-mutual", "rel": "PARTNERED_WITH", "dst": "company:tallyfern", **kw}
         bad = [e(source="article:brindlecove-story-1"), e(quote="works with Tallyfern on claims"),
                e(source="article:no-such-story", quote="works with Tallyfern on claims"),
-               e(source="https://elsewhere.example.invalid/x", quote="works with Tallyfern on claims")]
+               e(source="https://elsewhere.example.invalid/x", quote="works with Tallyfern on claims"),
+               e(source="article:brindlecove-story-3", quote="works with Tallyfern on claims")]
+        upsert(self, self.home, {"nodes": [{"type": "Article", "name": "Brindlecove story 3",
+                                            "props": {"url": "https://brindlecove-wire.example.invalid/3"}}]})
         res = upsert(self, self.home, {"edges": bad + [{"src": "article:brindlecove-story-1", "rel": "ABOUT",
                                                          "dst": "company:brindlecove-mutual"}]}, role="reporter")
         self.assertEqual([p["error"].split(": ")[1] for p in res["problems"]],
                          ["no quote; not written", "no source; not written",
-                          "no text of article:no-such-story (fetch.py article caches it); not written",
-                          "no text of https://elsewhere.example.invalid/x (fetch.py article caches it); not written"])
+                          "no text of article:no-such-story (use the URL you passed to fetch.py article); not written",
+                          "no text of https://elsewhere.example.invalid/x (use the URL you passed to fetch.py article); "
+                          "not written",
+                          "no text of https://brindlecove-wire.example.invalid/3 (use the URL you passed to fetch.py "
+                          "article); not written"])
         self.assertEqual(len(res["created"]), 1)                                       # the paper's own ABOUT edge
         res = upsert(self, self.home, {"edges": bad[:1]})                              # the editor: written, with a warning
         self.assertEqual((len(res["created"]), res["problems"][0]["warning"].split(": ")[1]),
                          (1, "no quote; written (editor)"))
         res = upsert(self, self.home, {"edges": [e(id=res["created"][0], valid_to="2026-04-01")]}, role="reporter")
         self.assertEqual((res["updated"], res["problems"]), ([res["updated"][0]], []))  # ending a known fact passes
+        res = upsert(self, self.home, {"edges": [e(rel="PARENT_OF")]})                # a group's brand: no warning
+        self.assertEqual((len(res["created"]), res["problems"]), (1, []))
 
 
 class Scope(unittest.TestCase):
