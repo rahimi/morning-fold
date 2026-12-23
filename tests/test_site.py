@@ -32,6 +32,7 @@ class Issue(unittest.TestCase):
         self.assertLess(cover.index('class="dateline"'), cover.index("<!-- AUDIO:start -->"))
         self.assertIn('<meta name="fold:telemetry" content="on">', html)
         self.assertEqual(check_issue.check(html, "2026-03-04")[0], [])
+        self.assertTrue(html.startswith("<!DOCTYPE html>\n"), "the artifact server refuses a page that does not begin with a doctype")
 
     def test_duplicate_qid_is_refused(self):
         pages = open(os.path.join(FIXTURES, "pages.html"), encoding="utf-8").read().replace('data-qid="q2"', 'data-qid="q1"')
@@ -178,7 +179,9 @@ class Week(unittest.TestCase):
         src, out = os.path.join(home, "week.json"), os.path.join(home, "week.html")
         json.dump(w, open(src, "w", encoding="utf-8"))
         run("site.py", "template", "week", "--json", src, "--date", "2026-03-01", "--out", out, home=home, check=True)
-        self.assertEqual(check_issue.check_week(open(out, encoding="utf-8").read(), "2026-03-01")[0], [])
+        week = open(out, encoding="utf-8").read()
+        self.assertEqual(check_issue.check_week(week, "2026-03-01")[0], [])
+        self.assertTrue(week.startswith("<!DOCTYPE html>\n"))
         old = re.sub(r"<!-- AUDIO:start -->.*?<!-- AUDIO:end -->", "", open(out, encoding="utf-8").read(), flags=re.S)
         self.assertEqual(check_issue.check_week(old, "2026-03-01")[0], [])          # an old override: a warning only
         w["questions"] = [{"qid": "q%d" % i, "text": "?"} for i in range(4)]

@@ -5,6 +5,7 @@ What each engine release changes in a reader's paper, newest first. Instances ta
 ## 0.5.1
 
 ### What changes in your paper
+- **The page publishes again on the first try.** The page server now refuses a page that does not begin with `<!DOCTYPE html>`; the issue and week-ahead templates begin with one. An instance that added a rule to prepend it by hand can retire that rule.
 - **German papers get a new voice.** The German audio edition is now spoken by `juergen`, a voice of Kyutai's Pocket TTS, which a blind listening test preferred to the earlier voice and which a speech recognizer understood better. Years are spoken as words for it ("zweitausendsechsundzwanzig"). It speaks a little faster and livelier than the voice's own defaults, and the German script is now written like a radio host talking to you (*du*, short sentences, no "Thema:" or "Unsere Einschätzung:" labels), which also keeps the voice from skipping words; `speak.py check` warns about sentences over 18 words. To go back, set `audio_voice: martin` in `reader.md`. English papers keep their voice and sound exactly as before.
 - Voice model downloads try again when Hugging Face throttles them (it limits anonymous downloads) or a server error interrupts them, instead of leaving the day without audio.
 - For a German paper the audio extra now also installs Pocket TTS and torch (CPU only, about 0.9 GB); the next session does it by itself, and fetches the new voice's model (about 225 MB) in the background as before. English papers never get torch.
