@@ -38,7 +38,7 @@
       checkout with needs_migration: make those changes in the instance, then run update --verify, which
       self-tests and on a failure returns to the previous commit (undo your changes then: git checkout -- <files>).
       It never commits: on success, commit the engine pointer and the changes as "Engine <current> → <target>".
-      A release whose pointer commit the instance reverted (git revert --no-edit) is never taken again, nor one
+      A release whose pointer commit the instance reverted (git revert, any subject) is never taken again, nor one
       the quality gate failed (data/gate.json, evals.py gate) until a newer release exists.
 
   python3 engine/tools/instance.py feedback <file|->
@@ -575,6 +575,18 @@ def held_back():
         return set()
 
 
+def reverted():
+    """The release tags at an engine pointer whose commit the instance reverted (git revert, of any subject), unless
+    that revert was reverted in turn: read from the pointer the reverted commit had set."""
+    of = {}         # revert commit -> the commit it reverts, among the commits that changed the engine pointer
+    for rec in (git("-C", paths.HOME, "log", "--format=%H %B%x00", "--", "engine") or "").split("\0"):
+        if m := re.match(r"\s*(\w+) [\s\S]*?This reverts commit (\w+)", rec):
+            of[m[1]] = git("-C", paths.HOME, "rev-parse", m[2])
+    undone = lambda c: any(t == c and not undone(r) for r, t in of.items())
+    ptrs = [git("-C", paths.HOME, "rev-parse", f"{x}:engine") for x in set(of.values()) - set(of) if x and undone(x)]
+    return {t for p in ptrs if p for t in (git("tag", "--points-at", p) or "").split()}
+
+
 def cmd_update(args):
     if paths.REPLAY:      # a replay copy's engine is a throwaway copy, never updated
         report({"update": False, "reason": "replay: the engine is not updated in a replay copy"}, 1)
@@ -595,9 +607,8 @@ def cmd_update(args):
     res = {"current": current if version(current) else None, "target": None, "update": False}
     if channel == "off":
         report({**res, "reason": "engine_updates is off"})
-    reverted = re.findall(r'(?m)^Revert "Engine \S+ → (v\S+)"', git("-C", paths.HOME, "log", "--format=%s") or "")
     tags = [t for t in git("tag", "--list", "v*").split() if version(t) and (channel == "rc" or version(t)[3])
-            and t not in reverted and t not in held_back()]
+            and t not in reverted() and t not in held_back()]
     target = res["target"] = max(tags, key=version, default=None)
     cur = version(res["current"])
     if not target or (cur and version(target) <= cur) or git("rev-parse", target + "^{commit}") == head:

@@ -177,6 +177,32 @@ class Update(unittest.TestCase):
         self.assertEqual(target({"failed": [{"tag": "v9.3.0", "at": "2031-01-01"}]}), "v9.2.0")
         self.assertEqual(target({"failed": [{"tag": "v9.3.0"}], "accepted": "v9.3.0"}), "v9.3.0")
 
+    def test_a_reverted_engine_move_is_skipped_until_the_revert_is_reverted(self):
+        home = tmp_home(self)
+        eng = os.path.join(os.path.dirname(home), "engine")
+        copy_engine(eng)
+        g = lambda repo, *a: subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", *a],
+                                            capture_output=True, text=True, check=True).stdout.strip()
+        g(eng, "init", "-q"), g(eng, "add", "-A")
+        sha = {}
+        for tag in ("v9.1.0", "v9.2.0", "v9.3.0"):
+            g(eng, "commit", "-q", "--allow-empty", "-m", tag), g(eng, "tag", tag)
+            sha[tag] = g(eng, "rev-parse", "HEAD")
+        g(eng, "remote", "add", "origin", eng), g(eng, "checkout", "-q", "--detach", "v9.1.0")
+        g(home, "init", "-q"), g(home, "add", "-A")
+        point = lambda tag, msg: (g(home, "update-index", "--add", "--cacheinfo", f"160000,{sha[tag]},engine"),
+                                  g(home, "commit", "-q", "-m", msg))       # the instance's submodule pointer
+        point("v9.1.0", "Instance")
+        target = lambda: json.loads(subprocess.run(
+            [sys.executable, os.path.join(eng, "tools", "instance.py"), "update", "--check"], cwd=home,
+            env={**os.environ, "MORNING_FOLD_HOME": home}, capture_output=True, text=True).stdout)["target"]
+        point("v9.3.0", "Engine 9.1.0 to v9.3.0: a subject the old pattern missed")
+        self.assertEqual(target(), "v9.3.0")
+        g(home, "revert", "--no-edit", "HEAD")
+        self.assertEqual(target(), "v9.2.0")                                    # the reverted release is skipped
+        g(home, "revert", "--no-edit", "HEAD")
+        self.assertEqual(target(), "v9.3.0")                                    # a reverted revert no longer counts
+
     def test_none_is_no_instance_change(self):
         import sys
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
