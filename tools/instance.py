@@ -63,8 +63,8 @@
       commits since the merge base touch runs/ or graph/, oldest first; other branches are listed as skipped.
       Refuses (reported, exit 0) while tracked files have changes. Conflicts: graph/*.jsonl three-way by record id
       (changed on both sides: the later updated, else created, wins; a tie, the newer branch; changed on one side
-      and deleted on the other: kept and listed); data/first_seen.json by url; graph/vectors.npz, index/ and
-      archive/ keep ours (vectors then embed the merged records); the engine pointer the newer engine (then
+      and deleted on the other: kept and listed); data/first_seen.json by url; index/ and archive/ keep
+      ours; graph/vectors.npz (a cache older instances committed) stays out; the engine pointer the newer engine (then
       reported as engine_changed and checked out). Any other conflict (reader.md, sources.json, an issue ...)
       aborts that merge only and is listed under conflicts. --push: push HEAD to the main branch (if main moved:
       sync again, retry once) and to the current branch when that is another one. A run that starts on a cloud session branch is moved onto
@@ -97,7 +97,7 @@ __pycache__/
 .DS_Store
 .venv/
 graph/.lock
-graph/vectors.npz.tmp
+graph/vectors.npz
 replay.json
 backfill/audio/
 backfill/.lock
@@ -251,6 +251,9 @@ def cmd_check(args):
                         "if this is not a replay, delete replay.json")
     if paths.REPLAY_IGNORED:
         warnings.append(paths.REPLAY_IGNORED + ": remove it (unset the variable, delete replay.json) unless this is a replay copy")
+    if git("-C", home, "ls-files", "graph/vectors.npz"):
+        warnings.append("graph/vectors.npz is committed, a cache that grows the repository every day: "
+                        "git rm --cached graph/vectors.npz, and add that path to .gitignore")
     try:
         cs = paths.canaries()
         warnings += [f"{paths.CANARIES}: canary {k} has fewer than 8 letters and digits, or no digit: it may match "
@@ -766,6 +769,9 @@ def merge(ref, res):
                 o, t = (re.search(r"160000 (\w+) %s\t" % n, g("ls-files", "-u", "engine")).group(1) for n in "23")
                 g("update-index", "--cacheinfo", f"160000,{newer_engine(o, t)},engine")
                 continue
+            if p == "graph/vectors.npz":        # a cache: the next search or write embeds what the merge changed
+                g("rm", "-q", "--cached", "--", p)
+                continue
             if p.endswith(".jsonl") or p == "data/first_seen.json":
                 open(os.path.join(paths.HOME, p), "w", encoding="utf-8").write(
                     join_jsonl(p, kept) if p.endswith(".jsonl") else join_first_seen(p))
@@ -779,7 +785,6 @@ def merge(ref, res):
                          .decode("utf-8", "replace") for n in (2, 3)]
                 open(os.path.join(graph.TEXT_CACHE, os.path.basename(p)[:-3]), "w", encoding="utf-8").write(
                     texts[0] if texts[0] == texts[1] else "\n\n".join(texts))
-            res["vectors"] |= p == "graph/vectors.npz"
             g("add", "--", p)
         if not bad and os.path.exists(os.path.join(paths.HOME, "graph", "edges.jsonl")):
             endpoints(ref, res)
@@ -796,7 +801,7 @@ def merge(ref, res):
 
 def cmd_sync(args):
     g = lambda *a: git("-C", paths.HOME, *a)
-    res = {"merged": [], "skipped": [], "conflicts": [], "pushed": [], "pruned": [], "vectors": False}
+    res = {"merged": [], "skipped": [], "conflicts": [], "pushed": [], "pruned": []}
     if g("remote", "get-url", "origin") is None:
         report({**res, "remote": None})
     main = (g("symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD") or "origin/main").split("/", 1)[1]
@@ -833,10 +838,8 @@ def cmd_sync(args):
             res["unshallowed"] = g("fetch", "-q", "--unshallow", "origin") is not None
         if g("fetch", "-q", "--prune", "origin", "+refs/heads/*:refs/remotes/origin/*") is None:
             res["conflicts"].append({"branch": None, "paths": ["(fetch failed)"]})
-        import fcntl
         import graph
-        with open(os.path.join(graph.GDIR, ".lock"), "w") as lk:
-            fcntl.flock(lk, fcntl.LOCK_EX)          # no reporter writes the graph while it is merged
+        with graph.locked():                        # no reporter writes the graph while it is merged
             for ref in sorted((r for r in branches() if not has(r)), key=lambda r: r != "origin/" + main):   # main first
                 base = g("merge-base", "HEAD", ref)
                 why = None if ref == "origin/" + main else "not named like a session branch" \
@@ -846,14 +849,6 @@ def cmd_sync(args):
                     res["skipped"].append({"branch": ref, "why": why})     # never merged: the reader's own
                 elif merge(ref, res):
                     res["merged"].append(ref)
-            if res["vectors"] is True:              # ours were kept: embed what the other side added or changed
-                try:
-                    graph.sync_vecs(*graph.load())
-                    res["vectors"] = "updated"
-                except Exception as e:
-                    res["vectors"] = f"not updated ({e}): graph.py reindex"
-                g("add", "graph/vectors.npz")
-                g("commit", "-q", "-m", "Sync: vectors of the merged records")
         if g("rev-parse", "HEAD:engine") != engine0:
             res["engine_changed"] = True
             if os.path.exists(os.path.join(paths.HOME, "engine", ".git")):

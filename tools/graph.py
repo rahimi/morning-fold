@@ -2,9 +2,9 @@
 """The Morning Fold knowledge graph.
 
 Source of truth is plain text: graph/nodes.jsonl and graph/edges.jsonl (one JSON object per line).
-Vectors (graph/vectors.npz) are a cache: every node and edge is embedded automatically when its
-text changes, using multilingual-e5-small (int8 ONNX; fetch it once with tools/get_model.py). Delete
-the cache and run `reindex` to rebuild it. Needs: pip install numpy onnxruntime tokenizers
+Vectors (graph/vectors.npz) are a cache, never committed: every node and edge is embedded automatically when its
+text changes, using multilingual-e5-small (int8 ONNX; fetch it once with tools/get_model.py). A search that finds the
+cache missing or behind the records brings it up to date first. Needs: pip install numpy onnxruntime tokenizers
 
 All paths are the reader's instance (see tools/paths.py: HOME), never the engine checkout.
 
@@ -231,11 +231,16 @@ def load_vecs():
     return list(z["ids"]), list(z["hashes"]), z["vecs"].astype(np.float32)
 
 
-def sync_vecs(nodes, edges, full=False):
-    """Embed whatever is new or changed; drop vectors of deleted items."""
-    import numpy as np
+def vec_texts(nodes, edges):
     want = {i: node_text(n) for i, n in nodes.items()}
     want.update({i: edge_text(e, nodes) for i, e in edges.items()})
+    return want
+
+
+def sync_vecs(nodes, edges, full=False):
+    """Embed whatever is new or changed; drop vectors of deleted items. Call it holding the lock."""
+    import numpy as np
+    want = vec_texts(nodes, edges)
     ids, hashes, vecs = ([], [], None) if full else load_vecs()
     have = {i: (hh, k) for k, (i, hh) in enumerate(zip(ids, hashes))}
     keep_ids, keep_h, keep_rows, todo = [], [], [], []
@@ -254,6 +259,25 @@ def sync_vecs(nodes, edges, full=False):
     np.savez_compressed(tmp, ids=np.array(keep_ids), hashes=np.array(keep_h), vecs=mat)
     os.replace(tmp, VECS)
     return len(todo)
+
+
+def locked():
+    """The graph's one lock, released when the returned file is closed: parallel reporters write one at a time."""
+    import fcntl
+    os.makedirs(GDIR, exist_ok=True)
+    lk = open(os.path.join(GDIR, ".lock"), "w")
+    fcntl.flock(lk, fcntl.LOCK_EX)
+    return lk
+
+
+def fresh_vecs(nodes, edges):
+    """The vectors of these records. A new clone has none, and a merge leaves them behind the records: embed the rest first."""
+    ids, hashes, vecs = load_vecs()
+    if dict(zip(ids, hashes)) != {i: h(t) for i, t in vec_texts(nodes, edges).items()}:
+        with locked():              # a rebuild already running (session_start.sh) is waited for, not repeated
+            sync_vecs(*load())
+        ids, hashes, vecs = load_vecs()
+    return ids, hashes, vecs
 
 
 # ---------------------------------------------------------------- helpers
@@ -732,7 +756,7 @@ def cmd_search(args):
         elif a == "--edges": want_edges = True
         else: q = a if q is None else q + " " + a
     nodes, edges = load()
-    ids, _, vecs = load_vecs()
+    ids, _, vecs = fresh_vecs(nodes, edges)
     qv = embed([q], kind="query")[0]
     sims = vecs @ qv if len(ids) else np.zeros(0)
     def norm(s):    # "Müller", "Mueller" and "MÜLLER." compare equal; so do "Acme Group" and "acme-group"
@@ -936,8 +960,9 @@ def cmd_stats(args):
 
 
 def cmd_reindex(args):
+    """reindex [--new]  rebuild the vector cache; --new: only what is missing or changed."""
     nodes, edges = load()
-    out({"embedded": sync_vecs(nodes, edges, full=True)})
+    out({"embedded": sync_vecs(nodes, edges, full="--new" not in args)})
 
 
 def _sources_of(e, nodes):
@@ -1631,7 +1656,7 @@ def cmd_help(args):
         "--as reporter|editor (any write command; FOLD_ROLE)": "the writer's role, the editor without one: a reporter writes facts about the world, never Rule, Reader, Thesis, Question, Story, Issue or Signal nodes, never changes a known Source",
         "merge <keep> <drop>": "resolve duplicates",
         "delete <id|name>...": "remove nodes (with their facts) or edges",
-        "reindex": "rebuild the vector cache",
+        "reindex": "rebuild the vector cache; --new: embed only what is missing or changed",
         "seed [--sync] [--no-embed]": "add Source nodes from sources.json and Thesis nodes from theses.json that the graph lacks; --sync also updates existing sources' url, feed, kind, group, lang, cadence, status from the file (counters stay)"},
         "node_shapes": {
             "Rule": "name = the lesson in a few words, text = the rule and why, props {origin, source: reply:<doc id>|answer:<doc id>|runs/<date>-<kind>.json|engine:<version> (required on every Rule write; never an article), helpful, harmful}",
@@ -1683,10 +1708,7 @@ if __name__ == "__main__":
     if c not in cmds or {"-h", "--help"} & set(sys.argv):     # `seed --help` must not seed
         c = "help"
     if c in WRITES:
-        import fcntl
-        os.makedirs(GDIR, exist_ok=True)
-        with open(os.path.join(GDIR, ".lock"), "w") as lk:
-            fcntl.flock(lk, fcntl.LOCK_EX)      # parallel reporters write one at a time
+        with locked():
             why = ROLE == "reporter" and reporter_refusal(c, sys.argv[2:])
             out({"error": why}) if why else cmds[c](sys.argv[2:])
     else:

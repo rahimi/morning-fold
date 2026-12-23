@@ -29,11 +29,13 @@ What each engine release changes in a reader's paper, newest first. Instances ta
 - **No quote, no fact, now for every new fact a reporter writes.** A new fact about the world from a reporter is refused without a quote, or when the paper holds no text of its source to check the quote against. The overnight upkeep's own structural facts (a group and its brands) are still written.
 - **Rolling back an engine update sticks.** Reverting the commit that moved the engine (`git revert`, keeping its "This reverts commit" line) now makes the next update skip that release whatever the commit was called; before, most subjects were missed and the same release came back the next Saturday. Reverting the revert takes it again.
 - **A run starts with the engine your paper records.** Cloud sessions start from a cached copy of your repository whose engine could be days old: the run then began by reading an old release's method and only afterwards moved to the right one. The session hook now checks out the recorded engine first.
+- **The repository stops growing by several megabytes a day.** The search vectors (`graph/vectors.npz`) are a cache, yet every run committed a new copy of the whole file. They now stay out of git: each cloud session rebuilds them in the background as it starts (about a minute for 16,000 records), and a search that comes first waits for them. Copies already in the history stay there.
 - **The leak check before engine feedback goes out is stricter.** It now also refuses your canaries (named by number, never by their text), an unreadable `data/canaries.json`, and the names of the paper's theses, questions and rules.
 
 ### Instance changes
 - Optional: `voice_blocks` and `voice_private` in `reader.md` (see What changes in your paper). Without them nothing changes.
 - **The session hook:** run `python3 engine/tools/instance.py hook` and commit `.claude/settings.json` together with the engine update.
+- **The search vectors:** `git rm --cached graph/vectors.npz`, and in `.gitignore` replace the line `graph/vectors.npz.tmp` with `graph/vectors.npz` (add it when neither is there). Commit both with the engine update.
 - None for the rule gate: the editor's writes work as before without a role; reporters pass `--as reporter` from the updated `RUN.md`. A rule written from now on needs `props.source` (`reply:<doc id>`, `answer:<doc id>`, `runs/<date>-<kind>.json` or `engine:<version>`); existing rules are kept as they are until they are next changed.
 - Optional: `data/canaries.json` (see What changes in your paper). Without it nothing is checked.
 

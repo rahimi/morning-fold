@@ -41,7 +41,16 @@ if [ "$audio" = present ] || [ "$audio" = installed ]; then
   nohup $detach python3 engine/tools/speak.py models --download "${lang:-en}" >.work/voice_model.log 2>&1 </dev/null &
 fi
 
-printf '{"python": "%s", "engine_initialised": %s, "core_installed": "%s", "audio_extra": "%s", "voice_model": "%s", "seconds": %d}\n' \
-  "$(python3 -c 'import platform; print(platform.python_version())')" "$engine" "$core" "$audio" "$voice" "$SECONDS" \
+# The search vectors, in the background too: a cache no clone carries (about a minute for 16,000 records). A search or
+# write that comes first waits for it (graph.py's lock).
+vectors=off
+if [ "$engine" = true ] && [ "$core" != failed ] && [ -s graph/nodes.jsonl ]; then
+  vectors=building
+  detach=""; command -v setsid >/dev/null && detach=setsid
+  nohup $detach python3 engine/tools/graph.py reindex --new >.work/vectors.log 2>&1 </dev/null &
+fi
+
+printf '{"python": "%s", "engine_initialised": %s, "core_installed": "%s", "audio_extra": "%s", "voice_model": "%s", "vectors": "%s", "seconds": %d}\n' \
+  "$(python3 -c 'import platform; print(platform.python_version())')" "$engine" "$core" "$audio" "$voice" "$vectors" "$SECONDS" \
   >.work/session_start.json
 exit 0

@@ -27,4 +27,4 @@ python3 tools/site.py template issue --out /tmp/issue.html   # theme.css applied
 | `CLAUDE.md`, `.gitignore` | as `tools/instance.py init` writes them |
 
 A real instance also has `engine/` (this repository as a submodule) and, once the paper runs, `index/`,
-`data/first_seen.json` filling up, and `graph/vectors.npz` (an embedding cache, rebuilt by `graph.py reindex`).
+`data/first_seen.json` filling up, and `graph/vectors.npz` (an embedding cache, not committed: each new clone rebuilds it by itself).
