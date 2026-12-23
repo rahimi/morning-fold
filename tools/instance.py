@@ -18,7 +18,9 @@
       reader.md, inside an engine checkout, or with an example's reader.md. Looks for the instance's private terms in the text: reader.md's name,
       place, masthead, artifact_url and watch list, and the capitalised words of its profile and prose; the names and
       hostnames in sources.json; the names and aliases of the graph's people (also the surname), companies
-      and funds (also without a legal suffix such as AG, GmbH, plc), regulators, sources and events, and their ids.
+      and funds (also without a legal suffix such as AG, GmbH, plc), regulators, sources and events, and their ids;
+      the names of its theses, questions and rules. Any canary of data/canaries.json is a hit, named by its number;
+      an unreadable canaries file is one too.
       Whole words, any case, across line breaks and hyphens, umlauts also as ae/oe/ue/ss or dropped. Terms other than
       reader.md's settings are not checked when under 3 characters or already in the engine's own public
       files (docs, tools, templates, the fictional example). Claude's Co-Authored-By trailer line is skipped.
@@ -503,6 +505,8 @@ def cmd_leakcheck(args):
                     (nm.split()[-1] if n["type"] == "Person" and len(nm.split()) > 1 else "")
                 if len(short) >= (4 if n["type"] != "Person" else 5):
                     add(short, "graph " + n["type"])
+        elif n["type"] in ("Thesis", "Question", "Rule"):     # the paper's own theses, questions and rules too
+            add(n.get("name"), "graph " + n["type"])
     first = collections.defaultdict(list)
     for tk in terms:
         first[tk[0]].append(tk)
@@ -510,11 +514,15 @@ def cmd_leakcheck(args):
     tt, hits = toks(text), collections.Counter()
     for i, w in enumerate(tt):
         hits.update(tk for tk in first.get(w, ()) if tt[i:i + len(tk)] == tk)
+    try:            # a canary is named by its number, never by its text; an unreadable canaries file refuses
+        canary = [{"canary": k, "from": paths.CANARIES} for k in paths.canary_hits(text)]
+    except ValueError as e:
+        canary = [{"problem": str(e)}]
     res = {"home": home, "terms": len(terms), "not_checked": len(skipped),
-           "hits": [{"term": terms[tk][0], "from": terms[tk][1], "count": c} for tk, c in hits.most_common()],
-           "ok": not hits}
+           "hits": [{"term": terms[tk][0], "from": terms[tk][1], "count": c} for tk, c in hits.most_common()] + canary,
+           "ok": not hits and not canary}
     print(json.dumps(res, ensure_ascii=False, indent=1))
-    if hits:
+    if not res["ok"]:
         sys.exit(1)
 
 

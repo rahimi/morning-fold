@@ -123,6 +123,36 @@ class Check(unittest.TestCase):
             self.assertEqual(any(warn and warn in w for w in res["warnings"]), bool(warn), (kv, res["warnings"]))
 
 
+class Leakcheck(unittest.TestCase):
+    def test_canaries_by_number_and_the_papers_own_names(self):
+        home = tmp_home(self)
+        open(os.path.join(home, "reader.md"), "a").write("\nA line of my own.\n")   # no longer the example's: an instance
+        rev = lambda s: s[::-1]       # the invented names reversed here, so the engine's own files don't hold them
+        names = {"Thesis": rev("2032 yb lebal reppoc a esu lliw seiramreb"), "Question": rev("?senaltsilb fo stnuoc tuoba woH"),
+                 "Rule": rev("snwod-revo derrabmut esrever reven")}
+        with open(os.path.join(home, "graph", "nodes.jsonl"), "a", encoding="utf-8") as f:
+            for t, n in names.items():
+                f.write(json.dumps({"id": f"{t.lower()}:x", "type": t, "name": n}) + "\n")
+        canary = rev("dlog-tnemelc-7-reppit")
+        leak = lambda text: subprocess.run([sys.executable, os.path.join(ENGINE, "tools", "instance.py"), "leakcheck", "-"],
+                                           cwd=home, input=text, capture_output=True, text=True,
+                                           env={**os.environ, "MORNING_FOLD_HOME": home})
+        self.assertEqual(leak(f"Engine problem\nupsert failed on {canary}").returncode, 0)     # no canaries file yet
+        for t, n in names.items():
+            r = leak(f"Engine problem\nThe brief listed {n.upper()} twice.")
+            self.assertEqual((r.returncode, [h["from"] for h in json.loads(r.stdout)["hits"]]), (1, ["graph " + t]))
+        p = os.path.join(home, "data", "canaries.json")
+        with open(p, "w") as f:
+            json.dump(["a canary of no interest here", canary], f)
+        r = leak(f"Engine problem\nupsert failed on {canary.upper()}")
+        self.assertEqual((r.returncode, json.loads(r.stdout)["hits"]), (1, [{"canary": 2, "from": "data/canaries.json"}]))
+        self.assertNotIn(canary, r.stdout.lower())                                      # by its number, never its text
+        open(p, "w").write("not json")
+        r = leak("Engine problem\nnothing private")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("unreadable", json.loads(r.stdout)["hits"][0]["problem"])
+
+
 class Update(unittest.TestCase):
     def test_a_release_the_quality_gate_failed_is_held_back_until_the_reader_accepts_it(self):
         home = tmp_home(self)
