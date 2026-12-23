@@ -233,7 +233,7 @@ class WriteRules(unittest.TestCase):
         warnings = [p.get("node") or p["edge"]["rel"] for p in res["problems"] if "warning" in p]
         self.assertEqual(errors, ["Halcyon's €38m claims bill", "Glass claims, 38% automated", "100% Kapitalanlage", "SAID"])
         self.assertIn("name the Topic after the theme", res["problems"][0]["error"])
-        self.assertEqual(warnings, ["topic:corvane-q3-2026-results", "source:policy-desk", "PUBLISHED"])
+        self.assertEqual(warnings, ["topic:corvane-q3-2026-results", "source:policy-desk", "PUBLISHED", "PUBLISHED"])
         self.assertEqual(sorted(c for c in res["created"] if c.startswith("topic:")),
                          ["topic:9-euro-ticket", "topic:claims-automation-2026", "topic:corvane-q3-2026-results",
                           "topic:solvency-ii"])
@@ -476,6 +476,24 @@ class Facts(unittest.TestCase):
         self.assertEqual(self.edges()[eid]["props"], {"status": "closed", "stake": 0.6, "closed_on": "2026-03-01"})
         upsert(self, self.home, deal(2, "Tallyfern partners with it", stake=0.7))      # the corroboration path too
         self.assertEqual(self.edges()[eid]["props"], {"status": "closed", "stake": 0.7, "closed_on": "2026-03-01"})
+
+    def test_no_quote_no_fact(self):
+        e = lambda **kw: {"src": "company:brindlecove-mutual", "rel": "PARTNERED_WITH", "dst": "company:tallyfern", **kw}
+        bad = [e(source="article:brindlecove-story-1"), e(quote="works with Tallyfern on claims"),
+               e(source="article:no-such-story", quote="works with Tallyfern on claims"),
+               e(source="https://elsewhere.example.invalid/x", quote="works with Tallyfern on claims")]
+        res = upsert(self, self.home, {"edges": bad + [{"src": "article:brindlecove-story-1", "rel": "ABOUT",
+                                                         "dst": "company:brindlecove-mutual"}]}, role="reporter")
+        self.assertEqual([p["error"].split(": ")[1] for p in res["problems"]],
+                         ["no quote; not written", "no source; not written",
+                          "no text of article:no-such-story (fetch.py article caches it); not written",
+                          "no text of https://elsewhere.example.invalid/x (fetch.py article caches it); not written"])
+        self.assertEqual(len(res["created"]), 1)                                       # the paper's own ABOUT edge
+        res = upsert(self, self.home, {"edges": bad[:1]})                              # the editor: written, with a warning
+        self.assertEqual((len(res["created"]), res["problems"][0]["warning"].split(": ")[1]),
+                         (1, "no quote; written (editor)"))
+        res = upsert(self, self.home, {"edges": [e(id=res["created"][0], valid_to="2026-04-01")]}, role="reporter")
+        self.assertEqual((res["updated"], res["problems"]), ([res["updated"][0]], []))  # ending a known fact passes
 
 
 class Scope(unittest.TestCase):

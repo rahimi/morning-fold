@@ -608,6 +608,14 @@ def upsert(data):
             problems.append({"edge": {k: e.get(k) for k in ("src", "rel", "dst", "quote")}, "error": f"the known fact "
                              f"{eid} has this source with another quote ({cur['quote']!r}), not written: add \"replace\": "
                              "true to correct that fact, or \"separate\": true to store this one as a second fact"}); continue
+        if cur is None and rel not in RELS["paper"] and grounded in (None, "unchecked"):     # no quote, no fact
+            why = "a fact about the world needs a quote and a source whose text the tool holds: " + (
+                "no quote" if not e.get("quote") else "no source" if not e.get("source") else
+                f"no text of {e['source']} (fetch.py article caches it)")
+            problems.append({"edge": {k: e.get(k) for k in ("src", "rel", "dst")}, **(
+                {"error": why + "; not written"} if ROLE == "reporter" else {"warning": why + "; written (editor)"})})
+            if ROLE == "reporter":
+                continue
         if eid not in cands:
             cands.append(eid)
         if cur is None:
