@@ -561,10 +561,9 @@ def upsert(data):
     # Several facts may share those fields (a second figure from one article, stored with "separate": true): a write
     # lands on the one with its quote, else on the only one, else it needs the edge's id.
     fkey = lambda s, r, d, x: (s, r, d, x.get("valid_from") or "", x.get("quote", "") if r == "SAID" else "")
-    by_fields = {}
+    by_fields, dead = {}, {}
     for k, x in edges.items():
-        if live(x):
-            by_fields.setdefault(fkey(x["src"], x["rel"], x["dst"], x), []).append(k)
+        (by_fields if live(x) else dead).setdefault(fkey(x["src"], x["rel"], x["dst"], x), []).append(k)
 
     def same(a, b):     # equal quotes, or one holding the other when the shorter has 5 words or 60% of the longer's length
         if not (a and b):
@@ -600,6 +599,13 @@ def upsert(data):
         key = f"{src}|{rel}|{dst}|{e.get('valid_from', '')}" + (f"|{e.get('quote', '')}" if rel == "SAID" else "")
         cands = by_fields.setdefault(fkey(src, rel, dst, e), [])
         hit = [c for c in cands if same(edges[c].get("quote"), e.get("quote"))]
+        gone = [d for d in dead.get(fkey(src, rel, dst, e), []) if not e.get("id") and not hit and (
+            same(edges[d].get("quote"), e.get("quote")) or not (edges[d].get("quote") or e.get("quote")))]
+        if gone:                    # an invalidated fact never comes back without its id
+            x = edges[gone[0]]
+            problems.append({"edge": {k: e.get(k) for k in ("src", "rel", "dst", "quote")}, "error": "invalidated on "
+                             f"{x['invalid_at'][:10]}" + (f" by {x['invalidated_by']}" if x.get("invalidated_by") else "")
+                             + f" ({gone[0]}), not written again"}); continue
         if not e.get("id") and not hit and len(cands) > 1 and not e.get("separate") \
                 and not (rel in RELS["paper"] and not e.get("quote")):           # the paper's own links: the first
             problems.append({"edge": {k: e.get(k) for k in ("src", "rel", "dst")}, "error": "several facts have these "
@@ -666,12 +672,24 @@ def upsert(data):
                 old = cur[k] if isinstance(cur.get(k), dict) else {}
                 if not isinstance(e[k], dict):
                     problems.append({"edge": eid, "warning": "props must be an object: not stored"})
-                elif corroborates:          # a second source adds what is missing and changes nothing known
-                    for pk, v in e[k].items():
-                        if old.get(pk, v) != v and v is not None:
-                            problems.append({"edge": eid, "warning": f"props.{pk}: kept {old[pk]!r}, not {v!r} from "
-                                             f"{e['source']}; \"replace\": true changes it"})
-                    cur[k] = {**{pk: v for pk, v in e[k].items() if v is not None}, **old}
+                elif corroborates:          # a second source adds what is missing; only a later article changes what is known
+                    new = {pk: v for pk, v in e[k].items() if v is not None}
+                    diff = [pk for pk, v in new.items() if pk in old and old[pk] != v]
+                    day = lambda s: (nodes.get(s or "", {}).get("type") == "Article" and
+                                     str(nodes[s].get("props", {}).get("published") or "")[:10]) or ""
+                    known = [d for d in [day(cur.get("source"))] + [day(a.get("source")) for a in cur.get("also", [])
+                                                                     if a.get("source") != e["source"]] if d]
+                    later = bool(diff and known and day(e["source"]) > max(known))
+                    if later or not diff:
+                        cur[k] = {**old, **new} if later else {**new, **old}
+                    if later:
+                        problems.append({"edge": eid, "warning": f"props changed by {e['source']}, published after "
+                                         "this fact's other sources: " + ", ".join(f"{pk} {old[pk]!r} → {new[pk]!r}" for pk in diff)})
+                    elif diff:
+                        fix = json.dumps({"id": eid, "src": cur["src"], "rel": cur["rel"], "dst": cur["dst"], "props": new}, ensure_ascii=False)
+                        problems.append({"edge": eid, "warning": f"props from {e['source']} not stored (not published after "
+                                         "this fact's other sources): " + ", ".join(f"{pk} kept {old[pk]!r}, offered {new[pk]!r}"
+                                         for pk in diff) + f"; to change them, write {fix} (no source: the sources stay)"})
                 else:
                     cur[k] = {pk: v for pk, v in {**old, **e[k]}.items() if v is not None}
             elif k in e:

@@ -474,11 +474,12 @@ class Facts(unittest.TestCase):
         eid = upsert(self, self.home, deal(1, "works with Tallyfern", status="announced", stake=0.6, price="EUR 40m"))["created"][0]
         upsert(self, self.home, deal(1, "works with Tallyfern", status="closed", closed_on="2026-03-01", price=None))
         self.assertEqual(self.edges()[eid]["props"], {"status": "closed", "stake": 0.6, "closed_on": "2026-03-01"})
-        res = upsert(self, self.home, deal(2, "Tallyfern partners with it", stake=0.7, status=None, adviser="Ostmark Re"))
+        res = upsert(self, self.home, deal(2, "Tallyfern partners with it", stake=0.7, adviser="Ostmark Re"))
+        self.assertEqual(self.edges()[eid]["props"], {"status": "closed", "stake": 0.6, "closed_on": "2026-03-01"})
+        self.assertIn("stake kept 0.6, offered 0.7", res["problems"][0]["warning"])  # undated: none of its props
+        upsert(self, self.home, deal(2, "Tallyfern partners with it", status=None, adviser="Ostmark Re"))
         self.assertEqual(self.edges()[eid]["props"], {"status": "closed", "stake": 0.6, "closed_on": "2026-03-01",
-                                                      "adviser": "Ostmark Re"})   # a second source only adds what's missing
-        self.assertEqual([p["warning"] for p in res["problems"]], ["props.stake: kept 0.6, not 0.7 from "
-                                                                   "article:brindlecove-story-2; \"replace\": true changes it"])
+                                                      "adviser": "Ostmark Re"})   # nothing differs: it adds what's missing
         for bad in (None, "closed", ["closed"]):                                    # props that aren't an object
             res = upsert(self, self.home, {"edges": [{**deal(1, "works with Tallyfern")["edges"][0], "props": bad}]})
             self.assertEqual([p["warning"] for p in res["problems"]], ["props must be an object: not stored"])
@@ -510,17 +511,72 @@ class Facts(unittest.TestCase):
             with open(os.path.join(self.home, "graph", "edges.jsonl"), "w", encoding="utf-8") as f:
                 f.writelines(json.dumps(x) + "\n" for x in edges.values())
         invalidate(e1)
-        for kw in ({"separate": True}, {"replace": True}):
-            res = upsert(self, self.home, self.fact("handled 4,200 storm claims in March", **kw))
+        for q, kw in (("handled 4,200 storm claims in March", {"separate": True}),
+                      ("settled most claims within ten days", {"replace": True})):
+            res = upsert(self, self.home, self.fact(q, **kw))
             self.assertEqual((len(res["created"]), res["problems"]), (1, []), kw)
             self.assertNotEqual(res["created"][0], e1)
             invalidate(res["created"][0])
+            res = upsert(self, self.home, self.fact(q, **kw))                       # invalidated since: never back
+            self.assertEqual(res["created"] + res["updated"], [], kw)
         self.assertEqual(self.edges()[e1]["quote"], "expects to open nine branches by 2030")
         about = lambda i: {"id": f"e:about{i}", "src": "article:brindlecove-story-1", "rel": "ABOUT",
                            "dst": "company:brindlecove-mutual", "quote": f"q{i}"}
         add_nodes(self.home, [], [about(1), about(2)])                               # the paper's own links, twice
         res = upsert(self, self.home, {"edges": [{k: v for k, v in about(0).items() if k not in ("id", "quote")}]})
         self.assertEqual((res["updated"], res["problems"]), (["e:about1"], []))
+
+    def test_an_invalidated_fact_does_not_come_back(self):
+        quoted = self.fact("handled 4,200 storm claims in March")["edges"][0]
+        bare = {"src": "company:brindlecove-mutual", "rel": "USES", "dst": "company:tallyfern"}
+        upsert(self, self.home, {"nodes": [{"type": "Company", "name": "Tallyfern"}]})
+        ids = upsert(self, self.home, {"edges": [quoted, bare]})["created"]
+        edges = self.edges()
+        edges[ids[0]] |= {"invalid_at": "2026-04-01T00:00:00Z", "invalidated_by": "article:brindlecove-story-2"}
+        edges[ids[1]] |= {"invalid_at": "2026-04-02T00:00:00Z"}
+        with open(os.path.join(self.home, "graph", "edges.jsonl"), "w", encoding="utf-8") as f:
+            f.writelines(json.dumps(x) + "\n" for x in edges.values())
+        other = self.fact("expects to open nine branches by 2030")["edges"][0]
+        for run in (1, 2):
+            res = upsert(self, self.home, {"edges": [quoted, bare, other]}, role="editor")
+            errs = [p["error"] for p in res["problems"] if "error" in p]
+            self.assertEqual(errs, [f"invalidated on 2026-04-01 by article:brindlecove-story-2 ({ids[0]}), not written again",
+                                    f"invalidated on 2026-04-02 ({ids[1]}), not written again"], run)
+            self.assertEqual(len(res["created"] if run == 1 else res["updated"]), 1, run)   # its batch is saved
+        live = [e for e in self.edges().values() if not e.get("invalid_at")]
+        self.assertEqual([e["quote"] for e in live if e["src"] == "company:brindlecove-mutual" and e["rel"] in ("REPORTED", "USES")], [other["quote"]])
+
+    def test_a_later_article_changes_a_deal_an_older_one_does_not(self):
+        work = os.path.join(os.path.dirname(self.home), "work", "text")
+        q = "Brindlecove Mutual buys Tallyfern."
+        for name, day in (("first", "2026-03-01"), ("close", "2026-06-02"), ("older", "2026-02-01"),
+                          ("sameday", "2026-06-02"), ("undated", None), ("middle", "2026-04-15")):
+            url = f"https://brindlecove-wire.example.invalid/{name}"
+            with open(os.path.join(work, hashlib.sha1(url.encode()).hexdigest() + ".txt"), "w") as f:
+                f.write(q)
+            upsert(self, self.home, {"nodes": [{"type": "Article", "name": f"deal {name}", "props": {"url": url}
+                                                | ({"published": day} if day else {})}]})
+        upsert(self, self.home, {"nodes": [{"type": "Company", "name": "Tallyfern"}]})
+        deal = lambda art, **p: {"edges": [{"src": "company:brindlecove-mutual", "rel": "ACQUIRED", "dst": "company:tallyfern",
+                                            "source": f"article:deal-{art}", "quote": q, "props": p}]}
+        eid = upsert(self, self.home, deal("first", status="announced", stake=0.6))["created"][0]
+        res = upsert(self, self.home, deal("close", status="closed", closed_on="2026-06-01"), role="reporter")
+        self.assertEqual(self.edges()[eid]["props"], {"status": "closed", "stake": 0.6, "closed_on": "2026-06-01"})
+        self.assertIn("status 'announced' → 'closed'", res["problems"][0]["warning"])
+        for art in ("older", "sameday", "undated", "middle"):                         # a recap: none of its props
+            res = upsert(self, self.home, deal(art, status="announced", adviser="Ostmark Re"), role="reporter")
+            self.assertEqual(self.edges()[eid]["props"], {"status": "closed", "stake": 0.6, "closed_on": "2026-06-01"}, art)
+            self.assertIn("status kept 'closed', offered 'announced'", res["problems"][0]["warning"], art)
+            self.assertNotIn("replace", res["problems"][0]["warning"], art)
+        fix = json.loads(res["problems"][0]["warning"].split("write ", 1)[1].split(" (no source", 1)[0])
+        self.assertEqual(fix["id"], eid)
+        res = upsert(self, self.home, {"edges": [fix]}, role="reporter")              # the hint, followed literally
+        e = self.edges()[eid]
+        self.assertEqual((res["updated"], res["problems"]), ([eid], []))
+        self.assertEqual((e["props"], e["source"], e["quote"]), ({"status": "announced", "stake": 0.6, "closed_on": "2026-06-01",
+                                                                  "adviser": "Ostmark Re"}, "article:deal-first", q))
+        self.assertEqual([a["source"] for a in e["also"]], [f"article:deal-{a}" for a in
+                                                            ("close", "older", "sameday", "undated", "middle")])
 
     def test_two_facts_with_the_same_fields_in_one_upsert(self):
         q1, q2 = "handled 4,200 storm claims in March", "expects to open nine branches by 2030"
