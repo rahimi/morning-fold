@@ -38,8 +38,8 @@
       checkout with needs_migration: make those changes in the instance, then run update --verify, which
       self-tests and on a failure returns to the previous commit (undo your changes then: git checkout -- <files>).
       It never commits: on success, commit the engine pointer and the changes as "Engine <current> → <target>".
-      A release whose pointer commit the instance reverted (git revert, any subject) is never taken again, nor one
-      the quality gate failed (data/gate.json, evals.py gate) until a newer release exists.
+      A release whose pointer commit the instance reverted (git revert, any subject, its message keeping git's
+      "This reverts commit" line) is never taken again, nor one the quality gate failed (data/gate.json, evals.py gate) until a newer release exists.
 
   python3 engine/tools/instance.py feedback <file|->
       Sends one engine problem to the maintainer's relay (reader.md's feedback_relay): the first line is the
@@ -514,9 +514,10 @@ def cmd_leakcheck(args):
     tt, hits = toks(text), collections.Counter()
     for i, w in enumerate(tt):
         hits.update(tk for tk in first.get(w, ()) if tt[i:i + len(tk)] == tk)
-    try:            # a canary is named by its number, never by its text; an unreadable canaries file refuses
+    try:            # a canary is named by its number, never by its text (nor as a term that holds it)
         canary = [{"canary": k, "from": paths.CANARIES} for k in paths.canary_hits(text)]
-    except ValueError as e:
+        hits = collections.Counter({tk: c for tk, c in hits.items() if not paths.canary_hits(terms[tk][0])})
+    except ValueError as e:     # an unreadable canaries file refuses
         canary = [{"problem": str(e)}]
     res = {"home": home, "terms": len(terms), "not_checked": len(skipped),
            "hits": [{"term": terms[tk][0], "from": terms[tk][1], "count": c} for tk, c in hits.most_common()] + canary,
@@ -577,7 +578,8 @@ def held_back():
 
 def reverted():
     """The release tags at an engine pointer whose commit the instance reverted (git revert, of any subject), unless
-    that revert was reverted in turn: read from the pointer the reverted commit had set."""
+    that revert was reverted in turn: read from the pointer the reverted commit had set. A revert is found by git's
+    "This reverts commit <sha>" line in its message."""
     of = {}         # revert commit -> the commit it reverts, among the commits that changed the engine pointer
     for rec in (git("-C", paths.HOME, "log", "--format=%H %B%x00", "--", "engine") or "").split("\0"):
         if m := re.match(r"\s*(\w+) [\s\S]*?This reverts commit (\w+)", rec):
@@ -607,8 +609,9 @@ def cmd_update(args):
     res = {"current": current if version(current) else None, "target": None, "update": False}
     if channel == "off":
         report({**res, "reason": "engine_updates is off"})
+    skip = reverted() | held_back()
     tags = [t for t in git("tag", "--list", "v*").split() if version(t) and (channel == "rc" or version(t)[3])
-            and t not in reverted() and t not in held_back()]
+            and t not in skip]
     target = res["target"] = max(tags, key=version, default=None)
     cur = version(res["current"])
     if not target or (cur and version(target) <= cur) or git("rev-parse", target + "^{commit}") == head:

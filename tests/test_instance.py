@@ -126,18 +126,18 @@ class Check(unittest.TestCase):
 class Leakcheck(unittest.TestCase):
     def test_canaries_by_number_and_the_papers_own_names(self):
         home = tmp_home(self)
-        open(os.path.join(home, "reader.md"), "a").write("\nA line of my own.\n")   # no longer the example's: an instance
         rev = lambda s: s[::-1]       # the invented names reversed here, so the engine's own files don't hold them
         names = {"Thesis": rev("2032 yb lebal reppoc a esu lliw seiramreb"), "Question": rev("?senaltsilb fo stnuoc tuoba woH"),
                  "Rule": rev("snwod-revo derrabmut esrever reven")}
         with open(os.path.join(home, "graph", "nodes.jsonl"), "a", encoding="utf-8") as f:
             for t, n in names.items():
                 f.write(json.dumps({"id": f"{t.lower()}:x", "type": t, "name": n}) + "\n")
-        canary = rev("dlog-tnemelc-7-reppit")
+        canary = rev("dloG-tnemelC-7Q-reppiT")                    # planted in reader.md, so it is a term there too
+        with open(os.path.join(home, "reader.md"), "a") as f:
+            f.write(f"\nMy line with {canary} in it.\n")
         leak = lambda text: subprocess.run([sys.executable, os.path.join(ENGINE, "tools", "instance.py"), "leakcheck", "-"],
                                            cwd=home, input=text, capture_output=True, text=True,
                                            env={**os.environ, "MORNING_FOLD_HOME": home})
-        self.assertEqual(leak(f"Engine problem\nupsert failed on {canary}").returncode, 0)     # no canaries file yet
         for t, n in names.items():
             r = leak(f"Engine problem\nThe brief listed {n.upper()} twice.")
             self.assertEqual((r.returncode, [h["from"] for h in json.loads(r.stdout)["hits"]]), (1, ["graph " + t]))
