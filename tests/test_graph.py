@@ -468,6 +468,15 @@ class Facts(unittest.TestCase):
         self.assertEqual([(a["source"], a["quote"], a["grounded"]) for a in e["also"]],
                          [("article:brindlecove-story-2", "Tallyfern partners with it", "exact")])
 
+    def test_props_merge_key_by_key(self):
+        deal = lambda art, q, **p: {"edges": [{"src": "company:brindlecove-mutual", "rel": "ACQUIRED", "dst": "company:tallyfern",
+                                               "source": f"article:brindlecove-story-{art}", "quote": q, "props": p}]}
+        eid = upsert(self, self.home, deal(1, "works with Tallyfern", status="announced", stake=0.6, price="EUR 40m"))["created"][0]
+        upsert(self, self.home, deal(1, "works with Tallyfern", status="closed", closed_on="2026-03-01", price=None))
+        self.assertEqual(self.edges()[eid]["props"], {"status": "closed", "stake": 0.6, "closed_on": "2026-03-01"})
+        upsert(self, self.home, deal(2, "Tallyfern partners with it", stake=0.7))      # the corroboration path too
+        self.assertEqual(self.edges()[eid]["props"], {"status": "closed", "stake": 0.7, "closed_on": "2026-03-01"})
+
 
 class Scope(unittest.TestCase):
     """Every node is private unless it says team (fail closed); another value is refused; seed's nodes are private."""

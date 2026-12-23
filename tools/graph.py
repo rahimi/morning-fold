@@ -633,7 +633,9 @@ def upsert(data):
         if "source" in keys and e.get("source") not in (None, cur.get("source")) and not grounded and cur.get("quote"):
             grounded = "unchecked"      # a new source whose text no quote check has seen
         for k in keys:
-            if k in e:
+            if k == "props" and isinstance(e.get(k), dict):     # merged key by key, as for nodes; a null deletes a key
+                cur[k] = {pk: v for pk, v in {**cur.get(k, {}), **e[k]}.items() if v is not None}
+            elif k in e:
                 cur[k] = e[k]
         cur.setdefault("observed", ts[:10])
         if grounded:
