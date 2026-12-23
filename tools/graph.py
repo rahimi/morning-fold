@@ -494,7 +494,8 @@ def log_refusal(nodes, e):
 def cmd_upsert(args):
     """Read {"nodes":[...], "edges":[...]} from a file or stdin. Nodes merge by id (or by type+name);
     props/aliases/sources merge, text is replaced if given. Edges need src, rel, dst; same
-    src+rel+dst+valid_from updates the existing edge. Returns ids plus possible duplicates."""
+    src+rel+dst+valid_from updates the existing edge; the same source with another quote is refused unless the edge
+    says "replace": true (correct it) or "separate": true (a second fact). Returns ids plus possible duplicates."""
     out(upsert(json.load(open(args[0], encoding="utf-8") if args else sys.stdin)))
 
 
@@ -557,8 +558,14 @@ def upsert(data):
     # The same fact by its fields, not its hash: an edge's id is fixed when it is created, so after its
     # valid_from was corrected (or was given as null rather than omitted) a hash of the new fields misses it,
     # and a second source would open a duplicate instead of landing under `also`.
+    # Several facts may share those fields (a second figure from one article, stored with "separate": true): a write
+    # lands on the one with its quote, else on the only one, else it needs the edge's id.
     fkey = lambda s, r, d, x: (s, r, d, x.get("valid_from") or "", x.get("quote", "") if r == "SAID" else "")
-    by_fields = {fkey(x["src"], x["rel"], x["dst"], x): k for k, x in edges.items() if live(x)}
+    by_fields = {}
+    for k, x in edges.items():
+        if live(x):
+            by_fields.setdefault(fkey(x["src"], x["rel"], x["dst"], x), []).append(k)
+    same = lambda a, b: bool(a and b) and ((a := _norm(a)) in (b := _norm(b)) or b in a)    # one quote holds the other
     for e in data.get("edges", []):
         src, dst = resolve(nodes, e.get("src", "")), resolve(nodes, e.get("dst", ""))
         if not src or not dst or not e.get("rel"):
@@ -586,9 +593,23 @@ def upsert(data):
             else:
                 grounded = "unchecked"
         key = f"{src}|{rel}|{dst}|{e.get('valid_from', '')}" + (f"|{e.get('quote', '')}" if rel == "SAID" else "")
-        eid = e.get("id") or by_fields.get(fkey(src, rel, dst, e)) or "e:" + h(key)   # SAID: one edge per quote
-        by_fields.setdefault(fkey(src, rel, dst, e), eid)
+        cands = by_fields.setdefault(fkey(src, rel, dst, e), [])
+        hit = [c for c in cands if same(edges[c].get("quote"), e.get("quote"))]
+        if not e.get("id") and not hit and len(cands) > 1 and not e.get("separate"):
+            problems.append({"edge": {k: e.get(k) for k in ("src", "rel", "dst")}, "error": "several facts have these "
+                             f"fields and none this quote: give the id of the one you mean ({', '.join(cands)})"}); continue
+        eid = e.get("id") or (hit or [None])[0] or (cands[0] if cands and not e.get("separate") else None) \
+            or "e:" + h(key + (f"|{e.get('quote', '')}" if cands else ""))     # SAID, or "separate": one edge per quote
         cur = edges.get(eid)
+        corroborates = cur and cur.get("source") and e.get("source") and e["source"] != cur["source"] \
+            and not e.get("replace") and not (e["source"].startswith("article:") and not str(cur["source"]).startswith("article:"))
+        if cur and cur.get("quote") and e.get("quote") and not same(cur["quote"], e["quote"]) \
+                and e.get("source", cur.get("source")) == cur.get("source") and not e.get("id") and not e.get("replace"):
+            problems.append({"edge": {k: e.get(k) for k in ("src", "rel", "dst", "quote")}, "error": f"the known fact "
+                             f"{eid} has this source with another quote ({cur['quote']!r}), not written: add \"replace\": "
+                             "true to correct that fact, or \"separate\": true to store this one as a second fact"}); continue
+        if eid not in cands:
+            cands.append(eid)
         if cur is None:
             cur = {"id": eid, "src": src, "rel": rel, "dst": dst, "created": ts}
             if BACKFILL:
@@ -597,8 +618,7 @@ def upsert(data):
         else:
             updated.append(eid)
         keys = ("valid_from", "valid_to", "observed", "confidence", "source", "note", "quote", "verified", "current_on", "props")
-        if cur.get("source") and e.get("source") and e["source"] != cur["source"] and not e.get("replace") \
-                and not (e["source"].startswith("article:") and not str(cur["source"]).startswith("article:")):
+        if corroborates:
             # A second source for a known fact corroborates it: the first source, quote and note stay, the
             # new one is listed under `also`, and confidence becomes the higher of the two.
             also = [a for a in cur.get("also", []) if a.get("source") != e["source"]]

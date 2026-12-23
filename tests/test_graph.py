@@ -407,6 +407,68 @@ class Roles(unittest.TestCase):
         res = upsert(self, self.home, {"nodes": [{"type": "Product", "name": "Claimspan"}]}, role="reporter")
         self.assertEqual(res["created"], ["product:claimspan"])                      # a type the graph already holds
 
+class Facts(unittest.TestCase):
+    """A fact's identity: a second quote from the same source is refused unless it corrects the fact ("replace") or
+    is a fact of its own ("separate"); a second source corroborates (`also`); props merge key by key."""
+    A1 = ("Brindlecove Mutual handled 4,200 storm claims in March. Brindlecove Mutual expects to open nine branches by "
+          "2030. The insurer settled most claims within ten days. Brindlecove Mutual works with Tallyfern on claims.")
+    A2 = "Brindlecove Mutual expects to open nine branches by 2030, a spokesperson said. Tallyfern partners with it."
+
+    def setUp(self):
+        self.home = tmp_home(self)
+        work = os.path.join(os.path.dirname(self.home), "work", "text")
+        os.makedirs(work)
+        arts = []
+        for i, text in ((1, self.A1), (2, self.A2)):
+            url = f"https://brindlecove-wire.example.invalid/{i}"
+            with open(os.path.join(work, hashlib.sha1(url.encode()).hexdigest() + ".txt"), "w") as f:
+                f.write(text)
+            arts.append({"type": "Article", "name": f"Brindlecove story {i}", "props": {"url": url}})
+        upsert(self, self.home, {"nodes": arts + [{"type": "Company", "name": "Brindlecove Mutual"},
+                                                  {"type": "Topic", "name": "branch network"}]})
+        self.fact = lambda q, art=1, **kw: {"edges": [{"src": "company:brindlecove-mutual", "rel": "REPORTED",
+                                                        "dst": "topic:branch-network", "source": f"article:brindlecove-story-{art}",
+                                                        "quote": q, "confidence": 0.6, **kw}]}
+
+    def edges(self):
+        with open(os.path.join(self.home, "graph", "edges.jsonl"), encoding="utf-8") as f:
+            return {e["id"]: e for e in map(json.loads, f)}
+
+    def test_same_source_other_quote_is_refused_unless_replace_or_separate(self):
+        e1 = upsert(self, self.home, self.fact("handled 4,200 storm claims in March", note="claims"))["created"][0]
+        res = upsert(self, self.home, self.fact("expects to open nine branches by 2030", note="branches"))
+        self.assertEqual(res["created"] + res["updated"], [])
+        self.assertIn(e1, res["problems"][0]["error"])
+        self.assertIn("handled 4,200 storm claims", res["problems"][0]["error"])
+        self.assertEqual(self.edges()[e1]["note"], "claims")                          # the first fact unchanged
+        res = upsert(self, self.home, self.fact("Brindlecove Mutual handled 4,200 storm claims in March."))
+        self.assertEqual((res["updated"], res["problems"]), ([e1], []))               # a quote holding the other: same
+        res = upsert(self, self.home, self.fact("settled most claims within ten days", replace=True))
+        self.assertEqual((res["updated"], self.edges()[e1]["quote"]), ([e1], "settled most claims within ten days"))
+        e2 = upsert(self, self.home, self.fact("expects to open nine branches by 2030", separate=True))["created"][0]
+        self.assertNotEqual(e1, e2)
+        res = upsert(self, self.home, self.fact("expects to open nine branches by 2030", separate=True))
+        self.assertEqual((res["created"], res["updated"]), ([], [e2]))                # a repeat: no third edge
+        res = upsert(self, self.home, self.fact("expects to open nine branches by 2030, a spokesperson said", art=2))
+        self.assertEqual((res["updated"], [m["id"] for m in res["merged_into_existing"]]), ([e2], [e2]))
+        res = upsert(self, self.home, self.fact("Tallyfern partners with it", art=2))
+        self.assertIn(e1, res["problems"][0]["error"])                                # two candidates: it asks which
+        self.assertEqual(sum(e["rel"] == "REPORTED" for e in self.edges().values()), 2)
+
+    def test_a_second_source_corroborates(self):
+        f = lambda q, art, conf: {"edges": [{"src": "company:brindlecove-mutual", "rel": "PARTNERED_WITH",
+                                             "dst": "company:tallyfern", "source": f"article:brindlecove-story-{art}",
+                                             "quote": q, "confidence": conf, "note": f"note {art}"}]}
+        eid = upsert(self, self.home, f("works with Tallyfern on claims", 1, 0.5))["created"][0]
+        res = upsert(self, self.home, f("Tallyfern partners with it", 2, 0.8))
+        self.assertEqual((res["created"], res["updated"]), ([], [eid]))
+        e = self.edges()[eid]
+        self.assertEqual((e["source"], e["quote"], e["note"], e["confidence"]),
+                         ("article:brindlecove-story-1", "works with Tallyfern on claims", "note 1", 0.8))
+        self.assertEqual([(a["source"], a["quote"], a["grounded"]) for a in e["also"]],
+                         [("article:brindlecove-story-2", "Tallyfern partners with it", "exact")])
+
+
 class Scope(unittest.TestCase):
     """Every node is private unless it says team (fail closed); another value is refused; seed's nodes are private."""
 
