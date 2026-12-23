@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -187,6 +188,30 @@ class SessionStart(unittest.TestCase):
         res = json.load(open(os.path.join(home, ".work", "session_start.json")))
         self.assertEqual((res["core_installed"], res["audio_extra"], res["voice_model"], res["engine_initialised"]),
                          ("present", "off", "off", False))
+
+    def test_the_search_vectors_are_rebuilt_in_the_background(self):
+        home = tmp_home(self)
+        with open(os.path.join(home, "reader.md")) as f:
+            text = f.read()
+        open(os.path.join(home, "reader.md"), "w").write(text.replace("\n---\n", "\nlanguage: fr\n---\n", 1))    # no audio
+        os.symlink(ENGINE, os.path.join(home, "engine"))
+        shim, called = os.path.join(os.path.dirname(home), "bin"), os.path.join(home, "called")
+        os.makedirs(shim)
+        for name, body in (("git", "echo ' 0123abc engine (v0)'"),
+                           ("python3", f'case "$*" in *"import numpy, onnxruntime"*) exit 0;; *graph.py*) echo "$*" >{called}.tmp; '
+                                       f'mv {called}.tmp {called}; exit 0;; esac\nexec {sys.executable} "$@"')):
+            with open(os.path.join(shim, name), "w") as f:
+                f.write("#!/bin/sh\n" + body + "\n")
+            os.chmod(os.path.join(shim, name), 0o755)
+        subprocess.run(["bash", os.path.join(ENGINE, "tools", "session_start.sh")], cwd=home, check=True, capture_output=True,
+                       env={**os.environ, "CLAUDE_CODE_REMOTE": "true", "CLAUDE_PROJECT_DIR": home,
+                            "PATH": shim + os.pathsep + os.environ["PATH"]})
+        self.assertEqual(json.load(open(os.path.join(home, ".work", "session_start.json")))["vectors"], "building")
+        for _ in range(100):
+            if os.path.exists(called):
+                break
+            time.sleep(0.05)
+        self.assertEqual(open(called).read().strip(), "engine/tools/graph.py reindex --new")
 
     @unittest.skipUnless(shutil.which("shellcheck"), "shellcheck not installed")
     def test_shellcheck(self):

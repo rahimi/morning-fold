@@ -231,6 +231,9 @@ def load_vecs():
     return list(z["ids"]), list(z["hashes"]), z["vecs"].astype(np.float32)
 
 
+SAVE_EVERY = 2000       # records
+
+
 def vec_texts(nodes, edges):
     want = {i: node_text(n) for i, n in nodes.items()}
     want.update({i: edge_text(e, nodes) for i, e in edges.items()})
@@ -239,7 +242,6 @@ def vec_texts(nodes, edges):
 
 def sync_vecs(nodes, edges, full=False):
     """Embed whatever is new or changed; drop vectors of deleted items. Call it holding the lock."""
-    import numpy as np
     want = vec_texts(nodes, edges)
     ids, hashes, vecs = ([], [], None) if full else load_vecs()
     have = {i: (hh, k) for k, (i, hh) in enumerate(zip(ids, hashes))}
@@ -250,15 +252,22 @@ def sync_vecs(nodes, edges, full=False):
             keep_ids.append(i); keep_h.append(hh); keep_rows.append(vecs[have[i][1]])
         else:
             todo.append((i, hh, txt))
-    if todo:
-        new = embed([t for _, _, t in todo])
-        for (i, hh, _), v in zip(todo, new):
+    if not todo and not full and len(keep_ids) == len(ids):
+        return 0                    # nothing to add or drop: the file stays as it is
+    for k in range(0, len(todo) or 1, SAVE_EVERY):      # saved as it grows: a rebuild cut off halfway resumes from there
+        part = todo[k:k + SAVE_EVERY]
+        for (i, hh, _), v in zip(part, embed([t for _, _, t in part]) if part else []):
             keep_ids.append(i); keep_h.append(hh); keep_rows.append(v)
-    mat = np.stack(keep_rows).astype(np.float16) if keep_rows else np.zeros((0, DIMS), np.float16)
-    tmp = VECS[:-4] + f".{os.getpid()}.tmp.npz"     # written aside and swapped in: a parallel reader never sees half a file
-    np.savez_compressed(tmp, ids=np.array(keep_ids), hashes=np.array(keep_h), vecs=mat)
-    os.replace(tmp, VECS)
+        save_vecs(keep_ids, keep_h, keep_rows)
     return len(todo)
+
+
+def save_vecs(ids, hashes, rows):
+    import numpy as np
+    mat = np.stack(rows).astype(np.float16) if rows else np.zeros((0, DIMS), np.float16)
+    tmp = VECS[:-4] + f".{os.getpid()}.tmp.npz"     # written aside and swapped in: a parallel reader never sees half a file
+    np.savez_compressed(tmp, ids=np.array(ids), hashes=np.array(hashes), vecs=mat)
+    os.replace(tmp, VECS)
 
 
 def locked():

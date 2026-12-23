@@ -35,7 +35,7 @@ What each engine release changes in a reader's paper, newest first. Instances ta
 ### Instance changes
 - Optional: `voice_blocks` and `voice_private` in `reader.md` (see What changes in your paper). Without them nothing changes.
 - **The session hook:** run `python3 engine/tools/instance.py hook` and commit `.claude/settings.json` together with the engine update.
-- **The search vectors:** `git rm --cached graph/vectors.npz`, and in `.gitignore` replace the line `graph/vectors.npz.tmp` with `graph/vectors.npz` (add it when neither is there). Commit both with the engine update.
+- **The search vectors:** `git rm --cached graph/vectors.npz`, and in `.gitignore` replace the line `graph/vectors.npz.tmp` with `graph/vectors*.npz` (add it when the old line is missing). Commit both with the engine update. Going back to an engine before 0.6.0 later: run `graph.py reindex` in each new clone, or its searches match names only.
 - None for the rule gate: the editor's writes work as before without a role; reporters pass `--as reporter` from the updated `RUN.md`. A rule written from now on needs `props.source` (`reply:<doc id>`, `answer:<doc id>`, `runs/<date>-<kind>.json` or `engine:<version>`); existing rules are kept as they are until they are next changed.
 - Optional: `data/canaries.json` (see What changes in your paper). Without it nothing is checked.
 

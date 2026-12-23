@@ -70,6 +70,34 @@ class Vectors(unittest.TestCase):
         self.assertEqual(self.graph("reindex", "--new"), {"embedded": 0})
         self.assertEqual(self.graph("reindex"), {"embedded": 2})
 
+    def test_a_current_cache_is_not_rewritten(self):
+        self.write(node("bolt") + node("acme"))
+        self.graph("search", "x")
+        before = (self.home / "graph/vectors.npz").stat().st_mtime_ns
+        self.write(node("acme") + node("bolt"))        # the same records in another order
+        self.graph("reindex", "--new")
+        self.assertEqual((self.home / "graph/vectors.npz").stat().st_mtime_ns, before)
+        self.write(node("acme"))                        # a dropped record does change it
+        self.graph("reindex", "--new")
+        self.assertNotEqual((self.home / "graph/vectors.npz").stat().st_mtime_ns, before)
+
+    def test_a_rebuild_cut_off_halfway_is_resumed(self):
+        dies = FAKE.replace("graph.embed = embed", "graph.embed = embed; graph.SAVE_EVERY = 1").replace(
+            "    v = np", "    if len(open(os.path.join(graph.ROOT, 'embedded.log')).readlines()) == 2: os._exit(9)\n    v = np", 1)
+        r = subprocess.run([sys.executable, "-c", dies, "reindex"], env=self.env(self.home))
+        self.assertEqual(r.returncode, 9)
+        self.assertEqual(self.graph("reindex", "--new"), {"embedded": 1})
+
+    def test_no_file_of_the_cache_is_ever_added_to_git(self):
+        sys.path.insert(0, TOOLS)
+        import instance
+        self.git(self.home, "init", "-q")
+        example = pathlib.Path(ENGINE, "examples/instance/.gitignore").read_text()
+        for ignore in (instance.GITIGNORE, example):
+            (self.home / ".gitignore").write_text(ignore)
+            self.git(self.home, "check-ignore", "graph/vectors.npz")
+            self.git(self.home, "check-ignore", "graph/vectors.123.tmp.npz")
+
     def test_a_second_search_waits_for_a_running_rebuild(self):
         slow = FAKE.replace("def embed(", "import time\ndef embed(").replace("    v = np", "    time.sleep(1 if kind == 'passage' else 0)\n    v = np", 1)
         ps = [subprocess.Popen([sys.executable, "-c", slow, *a], env=self.env(self.home), stdout=subprocess.DEVNULL)
@@ -81,6 +109,30 @@ class Vectors(unittest.TestCase):
         r = subprocess.run([*GIT, "-C", str(home), *a], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.strip()
+
+    def sync(self, home):
+        who = {f"GIT_{r}_{k}": v for r in ("AUTHOR", "COMMITTER") for k, v in (("NAME", "t"), ("EMAIL", "t@example.com"))}
+        r = subprocess.run([sys.executable, os.path.join(TOOLS, "instance.py"), "sync"], capture_output=True, text=True,
+                           env={**self.env(home), **who})
+        return json.loads(r.stdout)
+
+    def test_sync_merges_although_a_committed_cache_was_rebuilt(self):
+        (self.home / "graph/vectors.npz").write_bytes(b"committed")
+        self.git(self.home, "init", "-q", "-b", "main")
+        self.git(self.home, "add", ".")
+        self.git(self.home, "commit", "-qm", "start")
+        self.git(self.tmp, "clone", "-q", "--bare", "a", "origin.git")
+        self.git(self.tmp, "clone", "-q", "origin.git", "b")
+        other = pathlib.Path(self.tmp, "b")
+        self.write(node("acme") + node("bolt") + node("cord"), other)
+        self.git(other, "commit", "-qam", "run")
+        self.git(other, "push", "-q", "origin", "main")
+        self.git(self.home, "remote", "add", "origin", self.tmp + "/origin.git")
+        (self.home / "graph/vectors.npz").write_bytes(b"rebuilt")
+        res = self.sync(self.home)
+        self.assertEqual((res["merged"], res["conflicts"]), (["origin/main"], []))
+        (self.home / "reader.md").write_text("a real change\n")
+        self.assertIn("commit first", self.sync(self.home)["conflicts"][0]["paths"][0])
 
     def test_sync_leaves_out_a_cache_an_older_clone_still_commits(self):
         cache = self.home / "graph/vectors.npz"
@@ -102,11 +154,8 @@ class Vectors(unittest.TestCase):
         (old / "graph/vectors.npz").write_bytes(b"theirs")
         self.git(old, "commit", "-qam", "run")
         self.git(old, "push", "-q", "origin", "main")
-        who = {f"GIT_{r}_{k}": v for r in ("AUTHOR", "COMMITTER") for k, v in (("NAME", "t"), ("EMAIL", "t@example.com"))}
-        r = subprocess.run([sys.executable, os.path.join(TOOLS, "instance.py"), "sync"], capture_output=True, text=True,
-                           env={**self.env(self.home), **who})
-        res = json.loads(r.stdout)
-        self.assertEqual((res["merged"], res["conflicts"]), (["origin/main"], []), r.stderr)
+        res = self.sync(self.home)
+        self.assertEqual((res["merged"], res["conflicts"]), (["origin/main"], []))
         self.assertEqual(self.git(self.home, "ls-files", "graph"), "graph/edges.jsonl\ngraph/nodes.jsonl")
         self.assertEqual(self.git(self.home, "status", "--porcelain"), "")
         self.assertIn('"cord"', (self.home / "graph/nodes.jsonl").read_text())

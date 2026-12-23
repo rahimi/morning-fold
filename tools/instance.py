@@ -75,6 +75,7 @@
       Prints JSON: merged, skipped, conflicts, pushed, pruned. Always exits 0.
 """
 import collections
+import contextlib
 import datetime
 import json
 import os
@@ -97,7 +98,7 @@ __pycache__/
 .DS_Store
 .venv/
 graph/.lock
-graph/vectors.npz
+graph/vectors*.npz
 replay.json
 backfill/audio/
 backfill/.lock
@@ -253,7 +254,7 @@ def cmd_check(args):
         warnings.append(paths.REPLAY_IGNORED + ": remove it (unset the variable, delete replay.json) unless this is a replay copy")
     if git("-C", home, "ls-files", "graph/vectors.npz"):
         warnings.append("graph/vectors.npz is committed, a cache that grows the repository every day: "
-                        "git rm --cached graph/vectors.npz, and add that path to .gitignore")
+                        "git rm --cached graph/vectors.npz, and add graph/vectors*.npz to .gitignore")
     try:
         cs = paths.canaries()
         warnings += [f"{paths.CANARIES}: canary {k} has fewer than 8 letters and digits, or no digit: it may match "
@@ -831,16 +832,19 @@ def cmd_sync(args):
                 res["switched"]["guard"] = "pre-push refuses session branches"
 
     def pull():
-        if g("status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all"):
-            return res["conflicts"].append({"branch": None, "paths": ["(working tree has changes: commit first)"]})
         engine0 = g("rev-parse", "HEAD:engine")
         if g("rev-parse", "--is-shallow-repository") == "true":
             res["unshallowed"] = g("fetch", "-q", "--unshallow", "origin") is not None
         if g("fetch", "-q", "--prune", "origin", "+refs/heads/*:refs/remotes/origin/*") is None:
             res["conflicts"].append({"branch": None, "paths": ["(fetch failed)"]})
         import graph
-        with graph.locked():                        # no reporter writes the graph while it is merged
-            for ref in sorted((r for r in branches() if not has(r)), key=lambda r: r != "origin/" + main):   # main first
+        refs = sorted((r for r in branches() if not has(r)), key=lambda r: r != "origin/" + main)       # main first
+        # no reporter writes the graph while it is merged; with nothing to merge, a running vector rebuild isn't waited for
+        with graph.locked() if refs else contextlib.nullcontext():
+            g("checkout", "-q", "--", "graph/vectors.npz")      # still committed in an older instance: a rebuilt cache is no change
+            if g("status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all"):
+                return res["conflicts"].append({"branch": None, "paths": ["(working tree has changes: commit first)"]})
+            for ref in refs:
                 base = g("merge-base", "HEAD", ref)
                 why = None if ref == "origin/" + main else "not named like a session branch" \
                     if not session(ref.split("/", 1)[1]) else None if base and \
