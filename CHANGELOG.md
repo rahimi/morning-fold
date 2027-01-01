@@ -2,6 +2,16 @@
 
 What each engine release changes in a reader's paper, newest first. Instances take the latest release tag (`reader.md`'s `engine_updates`); the dreaming run installs it and tells the reader the first section below. "Instance changes" lists what an instance must change by hand or by the run before the release works; most releases have none.
 
+## 0.6.3
+
+### What changes in your paper
+- **Each run reads its whole start-up view, with every learned rule in full.** In a grown paper that view was longer than a run gets to see at once, and a rule was cut after 200 characters. Now it comes page by page. A learned rule still goes before the engine's method, but it can't lift a protection: what is private, and what needs your yes.
+- **The reply box tells you again whether your line was sent.** It had gone silent, also when sending failed.
+- **The Saturday upkeep starts with what matters to you.** It first checks the weakly supported facts behind printed stories and open theses, and rewrites the summaries of the 20 companies, people and projects with the most news that week. It no longer deletes facts because they look unimportant, and a rule it retires is kept but no longer followed.
+- **The week ahead sees all its dates.** A long list of events was cut without a word; the run now asks for the days it needs and is told when a list is cut.
+- **A normal day reads about 25 to 35 articles** (before: 30 to 60).
+- The run's record now counts which of the engine's tools each role used (their names, never what was searched or read) and keeps the second draft when the desk check ran twice.
+
 ## 0.6.2
 
 ### What changes in your paper

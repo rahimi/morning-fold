@@ -1798,7 +1798,7 @@ def cmd_help(args):
         "reindex": "rebuild the vector cache; --new: embed only what is missing or changed",
         "seed [--sync] [--no-embed]": "add Source nodes from sources.json and Thesis nodes from theses.json that the graph lacks; --sync also updates existing sources' url, feed, kind, group, lang, cadence, status from the file (counters stay)"},
         "node_shapes": {
-            "Rule": "name = the lesson in a few words, text = the rule and why, props {origin, source: reply:<doc id>|answer:<doc id>|runs/<date>-<kind>.json|engine:<version> (required on every Rule write; never an article), helpful, harmful}",
+            "Rule": "name = the lesson in a few words, text = the rule and why, props {origin, source: reply:<doc id>|answer:<doc id>|runs/<date>-<kind>.json|engine:<version> (required on every Rule write; never an article), helpful, harmful, status: retired (kept, but left out of brief)}",
             "Thesis": "name, text = claim, props {claim, probability, resolves, status: open|resolved_true|resolved_false|withdrawn, origin: reader|editor, history: [{date, probability, why}]}",
             "Signal": "name = the claim, text = what was seen where, props {published, kind, status: open|confirmed|refuted, confirmed_on, confirmed_by, last_checked}",
             "Source": "props {url, feed, kind, group, lang, cadence, status, last_read, failures, failed_on, stories} (fetch.py sources sets last_read, failures, failed_on; audit counts its articles of the last 30 days)",

@@ -20,7 +20,7 @@ seen. The record is made before the run's last commit, so the steps after it (pa
 its line), one span per agent: the editor's session is the root, each sub-agent a child of whoever started it.
 `otel-tui --from-json-file <file>` shows it. Sending it to an OTLP collector (protobuf) is not built.
 --into also keeps the run's replay inputs, written to the work dir during this run: items.json (fetch.py sources),
-brief.json (graph.py brief), draft.md (the draft as the desk check got it), draft-2.md (the changed one, when the desk
+brief.json (graph.py brief --out), draft.md (the draft as the desk check got it), draft-2.md (the changed one, when the desk
 check ran again) and my_read_before.txt (the lead's My read before the rival read), gzipped in
 runs/<date>-<kind>-inputs/. On an issue run it adds "rival": the hashes of that My read before the rival read and as
 published, and whether it changed, and "items": each printed story and In brief item joined to the sub-agent and model
