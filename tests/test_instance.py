@@ -35,6 +35,16 @@ class Check(unittest.TestCase):
         import speak
         self.assertEqual(any("audio extra" in w for w in res["warnings"]), bool(speak.missing_extra()))
 
+    def test_the_suite_reads_the_example_not_the_paper_it_runs_in(self):
+        home = tmp_home(self)
+        set_keys(home, language="de", audio_voice="martin")
+        env = {k: v for k, v in os.environ.items() if k != "MORNING_FOLD_HOME"}
+        r = subprocess.run([sys.executable, "-c", "import sys; sys.path[:0] = sys.argv[1:]; import common, paths; "
+                            "print(paths.HOME == common.EXAMPLE, paths.cfg('language'), repr(paths.cfg('audio_voice')))",
+                            os.path.join(ENGINE, "tests"), os.path.join(ENGINE, "tools")],
+                           cwd=home, env=env, capture_output=True, text=True)
+        self.assertEqual(r.stdout.split(), ["True", "en", "''"], r.stderr)
+
     def test_bad_values_are_problems(self):
         home = tmp_home(self)
         set_keys(home, audio="maybe", theses_board="all", name_search_day="Monday", audio_max_minutes=0, tts_engine="other")

@@ -10,6 +10,9 @@ ENGINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXAMPLE = os.path.join(ENGINE, "examples", "instance")
 FIXTURES = os.path.join(ENGINE, "tests", "fixtures")
 MODELS = os.environ.get("FOLD_TEST_MODELS") == "1"     # tests that need the TTS models and the audio extra
+# An update runs this suite from inside the reader's paper. The tools a test imports must read the example's settings,
+# never that paper's (its language, its voice), so the home is set here, before any test file imports a tool.
+os.environ["MORNING_FOLD_HOME"] = EXAMPLE
 
 
 def tmp_home(test):

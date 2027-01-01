@@ -18,6 +18,8 @@ import speak  # noqa: E402
 
 OTHER = {"type": "command", "command": "echo hello"}
 
+HOOK_ENV = {k: v for k, v in os.environ.items() if k != "MORNING_FOLD_HOME"}     # the hook finds the paper by its folder
+
 
 def settings(home):
     return json.load(open(os.path.join(home, ".claude", "settings.json"), encoding="utf-8"))
@@ -81,7 +83,7 @@ class Hook(unittest.TestCase):
         self.assertEqual(self.hook(home), (0, "written"))
         self.assertEqual(settings(home)["hooks"]["PreCompact"], [{"hooks": [OTHER]}, {"hooks": [instance.COMPACT_HOOK]}])
         r = subprocess.run(["bash", "-c", instance.COMPACT_HOOK["command"]], input="not json", capture_output=True,
-                           text=True, env={**os.environ, "CLAUDE_PROJECT_DIR": os.path.join(home, "nowhere")})
+                           text=True, env={**HOOK_ENV, "CLAUDE_PROJECT_DIR": os.path.join(home, "nowhere")})
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
 
     def test_invalid_settings_are_left_alone(self):
@@ -135,7 +137,7 @@ class StaleEngine(unittest.TestCase):
 
     def start(self, stdin, **env):
         r = subprocess.run(["bash", "-c", instance.HOOK["command"]], input=stdin, capture_output=True, text=True, cwd=self.d,
-                           env={**os.environ, "CLAUDE_CODE_REMOTE": "true", "CLAUDE_PROJECT_DIR": self.home,
+                           env={**HOOK_ENV, "CLAUDE_CODE_REMOTE": "true", "CLAUDE_PROJECT_DIR": self.home,
                                 "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "protocol.file.allow", "GIT_CONFIG_VALUE_0": "always", **env})
         self.assertEqual(r.returncode, 0, r.stderr)
         ran = pathlib.Path(self.home, "ran")
@@ -163,7 +165,7 @@ class SessionStart(unittest.TestCase):
         d = tempfile.mkdtemp(prefix="fold-test-")
         self.addCleanup(shutil.rmtree, d, True)
         subprocess.run(["git", "init", "-q", d], check=True)
-        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_REMOTE"}
+        env = {k: v for k, v in HOOK_ENV.items() if k != "CLAUDE_CODE_REMOTE"}
         r = subprocess.run(["bash", os.path.join(ENGINE, "tools", "session_start.sh")], cwd=d,
                            env={**env, "CLAUDE_PROJECT_DIR": d}, capture_output=True, text=True)
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
@@ -182,7 +184,7 @@ class SessionStart(unittest.TestCase):
             f.write(f'#!/bin/sh\ncase "$*" in *"import numpy, onnxruntime"*) exit 0;; esac\nexec {sys.executable} "$@"\n')
         os.chmod(os.path.join(shim, "python3"), 0o755)
         r = subprocess.run(["bash", os.path.join(ENGINE, "tools", "session_start.sh")], cwd=home, capture_output=True,
-                           env={**os.environ, "CLAUDE_CODE_REMOTE": "true", "CLAUDE_PROJECT_DIR": home,
+                           env={**HOOK_ENV, "CLAUDE_CODE_REMOTE": "true", "CLAUDE_PROJECT_DIR": home,
                                 "PATH": shim + os.pathsep + os.environ["PATH"]})
         self.assertEqual(r.returncode, 0)
         res = json.load(open(os.path.join(home, ".work", "session_start.json")))
@@ -204,7 +206,7 @@ class SessionStart(unittest.TestCase):
                 f.write("#!/bin/sh\n" + body + "\n")
             os.chmod(os.path.join(shim, name), 0o755)
         subprocess.run(["bash", os.path.join(ENGINE, "tools", "session_start.sh")], cwd=home, check=True, capture_output=True,
-                       env={**os.environ, "CLAUDE_CODE_REMOTE": "true", "CLAUDE_PROJECT_DIR": home,
+                       env={**HOOK_ENV, "CLAUDE_CODE_REMOTE": "true", "CLAUDE_PROJECT_DIR": home,
                             "PATH": shim + os.pathsep + os.environ["PATH"]})
         self.assertEqual(json.load(open(os.path.join(home, ".work", "session_start.json")))["vectors"], "building")
         for _ in range(100):
