@@ -79,7 +79,7 @@ class Replay(unittest.TestCase):
         self.assertEqual(code, 0, r)
         self.assertEqual((r["before"], r["after"], r["now"]), (self.before, self.after, f"{DAY}T05:00:00Z"))
         self.assertEqual(r["files"], {"brief.json": "rebuilt by engine current", "items.json": "rebuilt: read and first seen only",
-                                      "draft.md": "missing", "my_read_before.txt": "missing"})
+                                      "draft.md": "missing", "draft-2.md": "missing", "my_read_before.txt": "missing"})
         self.assertEqual({k: v for k, v in r["items"].items() if k != "missing"},
                          {"read": 1, "read_archived": 1, "first_seen": 1, "ranked_in_run_log": 40})
         brief = json.load(gzip.open(os.path.join(out, "brief.json.gz")))
@@ -98,12 +98,17 @@ class Replay(unittest.TestCase):
         os.makedirs(d)
         kept = gzip.compress(b'[{"url": "fictional"}]', 9, mtime=0)
         open(os.path.join(d, "items.json.gz"), "wb").write(kept)
+        open(os.path.join(d, "draft-2.md.gz"), "wb").write(gzip.compress(b"the changed draft\n", 9, mtime=0))
         self.commit("kept inputs", "2030-01-08T06:00:00Z")
         self.head = self.git("rev-parse", "HEAD")
         out = os.path.join(self.up, "in")
         code, r = self.replay("inputs", DAY, "--out", out)
         self.assertEqual((r["files"]["items.json"], "items" in r), ("kept", False))
         self.assertEqual(open(os.path.join(out, "items.json.gz"), "rb").read(), kept)
+        self.assertEqual((r["files"]["draft-2.md"], r["files"]["draft.md"]), ("kept", "missing"))      # a second draft is its own file
+        copy = os.path.join(self.up, "copy")
+        self.replay("prepare", DAY, "--out", copy)
+        self.assertEqual(open(os.path.join(copy, ".work", "draft-2.md")).read(), "the changed draft\n")
         self.untouched()
 
     def test_prepare_makes_an_isolated_copy_of_the_day_that_reads_only_the_archive(self):

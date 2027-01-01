@@ -22,8 +22,8 @@ else this engine, as the report says), with graph.py's clock at the run's start;
 the graph still know of the day's items: the articles the run read (Article nodes its commit added: rebuilt "read",
 with `archived`: whether a replay can serve the text) and the undated links first seen that day (data/first_seen.json:
 rebuilt "first_seen", URL only). The ranked list itself is not rebuilt: the feeds and listing pages `fetch.py sources`
-read are not archived. The draft and the lead's My read before the rival read are not derivable. report.json says per
-file what was kept, rebuilt or is missing.
+read are not archived. The drafts and the lead's My read before the rival read are not derivable. report.json says per
+file what was kept, rebuilt or is missing (draft-2.md: most runs have none, only those whose desk check ran again).
 
 Reads the live instance through git only; never writes to it or to the engine. Prints JSON.
 """
@@ -39,7 +39,7 @@ import tempfile
 
 import paths
 
-INPUTS = ("items.json", "brief.json", "draft.md", "my_read_before.txt")      # as usage.py keeps them
+INPUTS = ("items.json", "brief.json", "draft.md", "draft-2.md", "my_read_before.txt")      # as usage.py keeps them
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 
 

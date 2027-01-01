@@ -60,6 +60,12 @@ class Canary(unittest.TestCase):
         m = json.load(open(log))["manifest"]
         self.assertFalse(m["ok"])                                                       # no transcript: still alarmed
         self.assertEqual(m["alarms"], [{"alarm": "canary", "where": {"issues/2030-01-07.json": [3]}}])
+        second = os.path.join(os.path.dirname(home), "work", "draft-2.md")                 # the second draft too
+        os.makedirs(os.path.dirname(second), exist_ok=True)
+        open(second, "w").write(f"As {CANARY} says.\n")
+        os.utime(second, (1893993000, 1893993000))                                        # 2030-01-07 05:10 UTC, in the run
+        run("usage.py", "--transcript", missing, "--into", log, home=home, check=True)
+        self.assertEqual(list(json.load(open(log))["manifest"]["alarms"][0]["where"].values()), [[3], [3]])
         self.assertNotIn(CANARY, open(log).read())
 
     def test_a_canary_is_found_however_it_is_split_or_spelled(self):

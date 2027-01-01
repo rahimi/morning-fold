@@ -131,14 +131,14 @@ class Usage(unittest.TestCase):
         work = os.path.join(self.d, "work")
         os.makedirs(work)
         during = 1893993000      # 2030-01-07 05:10 UTC, while the fixture's run ran
-        for name in ("items.json", "brief.json", "draft.md"):
+        for name in ("items.json", "brief.json", "draft.md", "draft-2.md"):
             open(os.path.join(work, name), "w").write(f"fictional {name}\n")
             os.utime(os.path.join(work, name), (during, during))
         os.utime(os.path.join(work, "draft.md"), (1e9, 1e9))      # 2001: older than the run, not this run's draft
         log = self.log()
         self.usage("--transcript", FIXTURE, "--into", log)
         kept = json.load(open(log))["manifest"]["inputs"]
-        self.assertEqual(sorted(kept), ["runs/2030-01-07-issue-inputs/brief.json.gz", "runs/2030-01-07-issue-inputs/items.json.gz"])
+        self.assertEqual(sorted(kept), [f"runs/2030-01-07-issue-inputs/{n}.gz" for n in ("brief.json", "draft-2.md", "items.json")])
         p = os.path.join(self.home, "runs/2030-01-07-issue-inputs/items.json.gz")
         self.assertEqual(gzip.decompress(open(p, "rb").read()), b"fictional items.json\n")
         self.assertEqual(open(p, "rb").read()[4:8], bytes(4))      # no time stamp in the gzip header: no churn in git

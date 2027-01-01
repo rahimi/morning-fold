@@ -20,14 +20,15 @@ seen. The record is made before the run's last commit, so the steps after it (pa
 its line), one span per agent: the editor's session is the root, each sub-agent a child of whoever started it.
 `otel-tui --from-json-file <file>` shows it. Sending it to an OTLP collector (protobuf) is not built.
 --into also keeps the run's replay inputs, written to the work dir during this run: items.json (fetch.py sources),
-brief.json (graph.py brief), draft.md (the draft as the desk check got it) and my_read_before.txt (the lead's My read
-before the rival read), gzipped in runs/<date>-<kind>-inputs/. On an issue run it adds "rival": the hashes of that
-My read before the rival read and as published, and whether it changed, and "items": each printed story and In brief
-item joined to the sub-agent and model that produced its candidate, its desk-check fixes and rival objections, and each
-quote the grounding check refused joined to its reporter batch and printed item (RUN.md, "Ids through the run"), and
-"checks": lint.py's findings on issues/<date>.json by item (a stat whose figures no fact's quote holds is logged there).
+brief.json (graph.py brief), draft.md (the draft as the desk check got it), draft-2.md (the changed one, when the desk
+check ran again) and my_read_before.txt (the lead's My read before the rival read), gzipped in
+runs/<date>-<kind>-inputs/. On an issue run it adds "rival": the hashes of that My read before the rival read and as
+published, and whether it changed, and "items": each printed story and In brief item joined to the sub-agent and model
+that produced its candidate, its desk-check fixes and rival objections, and each quote the grounding check refused joined
+to its reporter batch and printed item (RUN.md, "Ids through the run"), and "checks": lint.py's findings on
+issues/<date>.json by item (a stat whose figures no fact's quote holds is logged there).
 --into also raises the one alarm of the base layer: a canary of the paper's private material (data/canaries.json) in
-issues/<date>.json or in this run's pages, draft, audio script or widget data gives "alarms": [{"alarm": "canary",
+issues/<date>.json or in this run's pages, drafts, audio script or widget data gives "alarms": [{"alarm": "canary",
 "where": {file: [canary numbers]}}] (never the canary itself); an unreadable data/canaries.json gives [{"alarm":
 "canaries unreadable", "reason"}]. The run's message must say so.
 
@@ -54,7 +55,7 @@ import paths
 
 SCHEMA = 1           # mf.schema: the version of this record
 TOKENS = ("input", "output", "cache_read", "cache_write", "reasoning")
-INPUTS = ("items.json", "brief.json", "draft.md", "my_read_before.txt")     # what a replay of the run needs, from the work dir
+INPUTS = ("items.json", "brief.json", "draft.md", "draft-2.md", "my_read_before.txt")     # what a replay of the run needs, from the work dir
 
 
 # ---- the Claude Code adapter: all knowledge of its transcript format is in these two functions ----
@@ -393,13 +394,13 @@ def fresh(path, since):
     return os.path.isfile(path) and (since is None or os.path.getmtime(path) >= since)
 
 
-PUBLISHED = ("issue.html", "week.html", "week.json", "pages.html", "draft.md", "audio-script.md",
+PUBLISHED = ("issue.html", "week.html", "week.json", "pages.html", "draft.md", "draft-2.md", "audio-script.md",
              os.path.join("widget", "data.json"))
 
 
 def canary_alarm(date, since):
     """The one alarm the base layer always raises: a canary of the paper's private material (data/canaries.json) in
-    what the run wrote to publish (issues/<date>.json and this run's pages, draft, audio script and widget data in the
+    what the run wrote to publish (issues/<date>.json and this run's pages, drafts, audio script and widget data in the
     work dir).
     {file: [canary numbers]}, never a canary itself; empty when none."""
     paths.canaries()          # an unreadable file raises even when the run wrote nothing to check
