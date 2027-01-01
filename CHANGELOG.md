@@ -2,6 +2,12 @@
 
 What each engine release changes in a reader's paper, newest first. Instances take the latest release tag (`reader.md`'s `engine_updates`); the dreaming run installs it and tells the reader the first section below. "Instance changes" lists what an instance must change by hand or by the run before the release works; most releases have none.
 
+## 0.6.4
+
+### What changes in your paper
+- **Nothing you see; each run reads less before it starts.** Its instructions were one long file that every run read in full. Now each kind of day has its own (`run/`), and the widget, the podcasts, your replies and the sites that ask about you are read only when they come up. No rule was added, dropped or reworded. On a weekday a run reads about a quarter less, on a Saturday or Sunday about half.
+- **Reporters read their brief themselves.** The editor used to copy it out in full for each of them.
+
 ## 0.6.3
 
 ### What changes in your paper

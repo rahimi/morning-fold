@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fixed checks of an issue's text: findings by item, never a refusal (RUN.md steps 6 and 7).
+"""Fixed checks of an issue's text: findings by item, never a refusal (run/issue.md, steps 6 and 7).
 
     python3 tools/lint.py issues/<YYYY-MM-DD>.json
     python3 tools/lint.py <draft.md|page.html> --date <YYYY-MM-DD>      any text: the weekday and number checks only

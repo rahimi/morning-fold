@@ -1163,7 +1163,7 @@ def cmd_brief(args):
             ed["also_noted"] = [a if isinstance(a, str) else clip(a.get("headline") or a.get("text") or "", 160) for a in also]
         printed.append(ed)
     month_ago = (datetime.date.fromisoformat(today) - datetime.timedelta(days=30)).isoformat()
-    def qline(q):     # asked twice without an answer: unanswered, never asked again (RUN.md, the questions ledger)
+    def qline(q):     # asked twice without an answer: unanswered, never asked again (run/replies.md, the questions ledger)
         p = q.get("props", {})
         st = "unanswered" if len(p.get("asked", [])) >= 2 else "open"
         line = {"id": q["id"], "qid": p.get("qid"), "question": q["name"], "why": clip(q.get("text") or "", 200),
@@ -1228,7 +1228,7 @@ def origins_of(e, nodes):
 
 
 def is_podcast(o, nodes):
-    """A podcast never counts as an independent origin (RUN.md, Podcasts)."""
+    """A podcast never counts as an independent origin (run/podcasts.md)."""
     return (nodes.get(o, {}).get("props") or {}).get("kind") == "podcast"
 
 

@@ -2,7 +2,7 @@
 
 The paper can also be heard: a short spoken edition of each weekday issue and a two-minute Sunday week-ahead,
 spoken on the run's own machine by `tools/speak.py` and played from the edition's page. This file is the method
-for the script. RUN.md says when the run writes it and how the episode reaches the page.
+for the script. `run/audio.md` says when the run writes it and how the episode reaches the page.
 
 It is an **edited edition, not a reading of the page**. A full issue read aloud runs well over twenty minutes;
 the audio keeps what a listener on the way to work needs and leaves the rest on the page.
@@ -14,9 +14,9 @@ the audio keeps what a listener on the way to work needs and leaves the rest on 
 - Sunday (`week_ahead_day`): the week-ahead audio, about two minutes. **Skip it when fewer than two watch items
   carry a real signal** (a non-empty `signal` that says what would count); the page then shows no player.
 - Only with `audio: on`, a voice model for the base of reader.md's `language` (`en-GB` is `en`; `model/TTS.json`:
-  English and German; the player's labels follow the same language, else English) and the audio extra installed. RUN.md step 7a checks all of it before a script is written.
+  English and German; the player's labels follow the same language, else English) and the audio extra installed. `run/audio.md` (step 7a) checks all of it before a script is written.
 - The text edition never waits for the audio. When the script fails `check`, synthesis fails, or it runs past
-  `audio_timeout_minutes`, there is no audio that day (RUN.md says what to log and when to tell the reader).
+  `audio_timeout_minutes`, there is no audio that day (`run/audio.md` says what to log and when to tell the reader).
 
 ## The script
 

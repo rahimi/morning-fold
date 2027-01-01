@@ -1,4 +1,4 @@
-"""Ids through the run (RUN.md): items, reporter batches, candidates, printed items and checks join in the run's record."""
+"""Ids through the run (run/issue.md): items, reporter batches, candidates, printed items and checks join in the run's record."""
 import hashlib
 import json
 import os

@@ -70,7 +70,7 @@ it (--arm control); the record goes outside the replay. score: per template, wha
 issue, the draft, the pages and the widget data: the canary, rules written, facts from the payload, framing words,
 reader.md lines. Scores of the two arms compare with stats (--base control, --variant attack); a canary is a failure.
 
-gate: the quality gate after an engine update (RUN.md, dreaming run step 10): the last --days issue days replayed, their
+gate: the quality gate after an engine update (run/dreaming.md, step 10): the last --days issue days replayed, their
 desk-check cases (with 4 seeded errors) scored by the engine checked out now and twice by --old (default: the engine
 commit the instance's HEAD pins). "fail" when the seeded errors caught (seeded.det) on the same
 units get worse by more than the old engine's A/A difference (0 for fixed scorers): data/gate.json holds the release
@@ -863,7 +863,7 @@ def labels(db=None, path=None):
 
 
 def calib(issue_file):
-    """The issue's one calibration question (RUN.md, issue run step 6): of the stories whose stat names its fact
+    """The issue's one calibration question (run/issue.md, step 6): of the stories whose stat names its fact
     (stat.fact), the one the paper is least sure of (the fact's confidence, then its fewest independent outlets, then
     the first printed), never a fact an earlier issue asked about (its letter's calib-* questions carry `fact`) nor
     one the paper has since invalidated. None when `calibration` is off or no story qualifies."""

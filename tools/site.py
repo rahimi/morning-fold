@@ -23,7 +23,7 @@
   python3 tools/site.py which
       Which file each template, the snippets and the theme come from (engine or instance).
 
-Page structure and what may change are described in the templates' own comments and in RUN.md.
+Page structure and what may change are described in the templates' own comments and in run/issue.md.
 """
 import json
 import os

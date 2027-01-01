@@ -1,0 +1,43 @@
+"""The run's instructions (RUN.md and run/): every file can be found, named sections exist, and each arrives whole."""
+import glob
+import os
+import re
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def read(name):
+    with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+        return f.read()
+
+
+class Instructions(unittest.TestCase):
+    files = sorted(os.path.basename(p) for p in glob.glob(os.path.join(ROOT, "run", "*.md")))
+
+    def test_the_table_names_every_file_and_what_it_holds(self):
+        rows = re.findall(r"(?m)^\| `([\w-]+\.md)` \| ([^|]+) \| [^|]+ \|$", read("RUN.md"))
+        self.assertEqual(sorted(f for f, _ in rows), self.files)
+        for f, holds in rows:
+            for section in re.sub(r" \(.*?\)", "", holds).split("; "):
+                self.assertRegex(read("run/" + f), r"(?m)^(#+ |\*\*)" + re.escape(section), f)
+
+    def test_every_mention_of_an_instruction_file_leads_to_one(self):
+        docs = glob.glob(os.path.join(ROOT, "*.md")) + glob.glob(os.path.join(ROOT, "run", "*.md")) + glob.glob(os.path.join(ROOT, "tools", "*"))
+        for p in (p for p in docs if os.path.isfile(p)):
+            for name in re.findall(r"(?<![\w/-])(?:engine/)?run/([\w-]+\.md)", read(os.path.relpath(p, ROOT))):
+                self.assertIn(name, self.files, p)
+
+    def test_a_quoted_part_of_the_widget_file_exists(self):
+        widget = read("run/widget.md")
+        for f in self.files:
+            for part in re.findall(r'The widget, "([^"]+)"', read("run/" + f)):
+                self.assertIn("**" + part, widget, f)
+
+    def test_each_file_fits_into_one_answer(self):
+        for f in ["RUN.md"] + ["run/" + f for f in self.files]:       # a longer command output reaches the run cut
+            self.assertLess(len(read(f).encode()), 30000, f)
+
+
+if __name__ == "__main__":
+    unittest.main()

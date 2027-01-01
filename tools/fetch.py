@@ -43,7 +43,7 @@ Needs network access in the task's cloud environment ("Full", or "Custom" with t
 
   python3 tools/fetch.py hand-in [<url> <file> [<final url>]]
       Takes a page the run fetched in the paper's own way, for a site the reader said yes to (sources.json `sites`;
-      RUN.md, "A site that asks about the reader"). For 12 hours every command here reads that page for the address
+      run/sites.md). For 12 hours every command here reads that page for the address
       instead of the web (not audio or images). <final url>: where redirects ended, for the page's relative links.
       Alone it lists those sites and their due sources. It fetches and sends nothing.
 
@@ -545,7 +545,7 @@ def cmd_hand_in(args):
     if graph.ROLE != "editor":
         refuse("a reporter hands in no pages: name the page in your report")
     if not site_yes(url):
-        refuse("sources.json `sites` has no yes from the reader for this site (RUN.md, \"A site that asks about the reader\")")
+        refuse("sources.json `sites` has no yes from the reader for this site (engine/run/sites.md)")
     if os.path.exists(handed_path(url)):      # whatever comes of this one, the page before it no longer counts
         os.remove(handed_path(url))
     try:

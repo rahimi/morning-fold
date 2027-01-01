@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Home Screen widget's data (site/widget/; RUN.md, "The widget").
+"""The Home Screen widget's data (site/widget/; run/widget.md).
 
   python3 engine/tools/widget.py data --date YYYY-MM-DD [--week | --empty] [--audio] --out PATH
       Writes the widget's data.json: the masthead, the paper's language and labels, the colours of site/theme.css

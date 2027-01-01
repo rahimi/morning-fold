@@ -25,7 +25,7 @@ check ran again) and my_read_before.txt (the lead's My read before the rival rea
 runs/<date>-<kind>-inputs/. On an issue run it adds "rival": the hashes of that My read before the rival read and as
 published, and whether it changed, and "items": each printed story and In brief item joined to the sub-agent and model
 that produced its candidate, its desk-check fixes and rival objections, and each quote the grounding check refused joined
-to its reporter batch and printed item (RUN.md, "Ids through the run"), and "checks": lint.py's findings on
+to its reporter batch and printed item (run/issue.md, "Ids through the run"), and "checks": lint.py's findings on
 issues/<date>.json by item (a stat whose figures no fact's quote holds is logged there).
 --into also raises the one alarm of the base layer: a canary of the paper's private material (data/canaries.json) in
 issues/<date>.json or in this run's pages, drafts, audio script or widget data gives "alarms": [{"alarm": "canary",
@@ -139,7 +139,7 @@ def session(path, since=None):
 # ---- harness-neutral from here on ----
 
 def role(description, agent_type):
-    """RUN.md starts each sub-agent's description with its role and a colon ("reporter: batch 2")."""
+    """run/reporters.md starts each sub-agent's description with its role and a colon ("reporter: batch 2")."""
     head = (description or "").split(":", 1)[0].strip().lower()
     return head if ":" in (description or "") and re.fullmatch(r"[a-z][a-z-]*", head) else agent_type
 

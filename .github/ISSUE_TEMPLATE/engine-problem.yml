@@ -1,5 +1,5 @@
 name: Engine problem from a run
-description: A run hit an engine problem (a tool error, a gap in RUN.md). Runs with engine_feedback set file these themselves (FEEDBACK.md).
+description: A run hit an engine problem (a tool error, a gap in its instructions). Runs with engine_feedback set file these themselves (FEEDBACK.md).
 labels: [engine-problem]
 body:
   - type: markdown

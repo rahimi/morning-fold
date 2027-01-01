@@ -91,7 +91,7 @@ MORNING_FOLD_HOME=examples/instance python3 tools/site.py template issue --out /
 
 ## How it works
 
-Reporter sub-agents read the day's articles and podcast transcripts and file facts into a knowledge graph; the editor scores the candidate stories, searches for a second origin, writes, and checks the issue before it is published. The full method is [`RUN.md`](RUN.md).
+Reporter sub-agents read the day's articles and podcast transcripts and file facts into a knowledge graph; the editor scores the candidate stories, searches for a second origin, writes, and checks the issue before it is published. The full method is [`RUN.md`](RUN.md) and, for each kind of day, the files in [`run/`](run/).
 
 - **The graph** is plain text (`graph/nodes.jsonl`, `graph/edges.jsonl`) with a local embedding model for search and duplicate detection; every article and transcript is archived and searchable by meaning.
 - **Theses** are named forecasts with a claim that says how it resolves, a date and a probability. They move with evidence and are scored with the Brier score when they resolve. The back page lists the ones that moved.
@@ -129,7 +129,7 @@ Pull requests are welcome: [`CONTRIBUTING.md`](CONTRIBUTING.md). The engine stay
 
 | Path | What |
 |---|---|
-| `SETUP.md`, `RUN.md` | setting up a paper; the method every scheduled run follows |
+| `SETUP.md`, `RUN.md`, `run/` | setting up a paper; the method every scheduled run follows |
 | `AUDIO.md`, `BACKFILL.md`, `FEEDBACK.md` | the audio edition; giving a new paper its history; reporting engine problems |
 | `tools/` | the tools the runs use (`graph.py`, `fetch.py`, `site.py`, `speak.py`, `widget.py`, `instance.py`, …) |
 | `site/` | the issue and week-ahead templates, the page snippets, the widget |
