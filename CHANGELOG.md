@@ -2,6 +2,11 @@
 
 What each engine release changes in a reader's paper, newest first. Instances take the latest release tag (`reader.md`'s `engine_updates`); the dreaming run installs it and tells the reader the first section below. "Instance changes" lists what an instance must change by hand or by the run before the release works; most releases have none.
 
+## 0.6.5
+
+### What changes in your paper
+- **Nothing by itself, but look at two settings of your scheduled task once** (claude.ai/code, your task, edit). **Model:** if it names a model, your paper stays on that one for good; "Default" follows your plan's default. **Connectors:** the task may have been given every connector of your Claude account. The paper needs none of them, and a run may use them without asking: remove them from this task. Your account keeps them. New papers are set up this way from the start.
+
 ## 0.6.4
 
 ### What changes in your paper

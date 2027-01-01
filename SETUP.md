@@ -176,6 +176,9 @@ Before starting, ask: is their Claude plan Pro, Max, Ultra, Team or Enterprise? 
 
 **Then you again:**
 4. **Create the scheduled task** with the `schedule` skill (`/schedule`), or the scheduled-task tools if this session has them. Repository: their instance. Environment: the one from step 2 (look its id up; never invent one). Prompt: `Follow engine/RUN.md.` Schedule: the cron prepared above. Turn push notifications on if they set up the phone. If a tool asks the user to approve, tell them in one line what they are approving.
+   - **Model: name none.** Leave `model` out of the request (on the task's page: "Default"), whatever default the skill suggests. The task then follows the plan's default model; a named one stays for good, also when a newer one is out. It is the editor's model only: the reporters' is the engine's choice.
+   - **Connectors: none.** Left unsaid, the task gets every connector of their Claude account (mail, calendar, GitHub), and a run may use them without asking while it reads strangers' web pages. The paper needs none of them; access to the repository comes from step 1. Tell them so and, once they agree, create the task with `clear_mcp_connections: true`.
+   - Read the task back: it names no model and lists no connectors.
 5. **Run it once now** (run-now), and explain the page (step 9) while it works. Then `git pull` and read the run log in `runs/`. Check:
    - On the day of the first issue (step 7) the edition is already out, so this run only checks and writes `runs/<date>-check.json`; that is the log to read. To test publishing too, start it with a prompt that asks for a second edition, or wait for the first scheduled run.
    - `environment_cached` is true. False means the setup script didn't run or wasn't cached: in step 2, check that the script was pasted whole.
