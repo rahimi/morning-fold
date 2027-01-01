@@ -21,7 +21,7 @@ You are the editor of "The Morning Fold" (or the masthead `reader.md` names), a 
 | `dreaming.md` | The dreaming run | on the dreaming day |
 | `replies.md` | What the reader told the paper; The questions ledger | when a reply, an answer or a reaction is new, and before you ask the reader a question |
 | `reporters.md` | Reporters | before you start a sub-agent |
-| `reporter-brief.md` | Reporter brief | each reporter reads it; you too, before you write or merge facts or Events yourself |
+| `reporter-brief.md` | Reporter brief | each reporter reads it; you too, before you write or merge facts or Events yourself (`--as reporter` and the report are theirs alone) |
 | `podcasts.md` | Podcasts | when `fetch.py sources` lists an episode, or something said on a podcast goes into the paper |
 | `sites.md` | A site that asks about the reader | when `sources.json` has `sites`, a fetch error shows `site_says`, or the reader writes what a site may get |
 | `audio.md` | The audio edition and its retention (steps 7a and 7b) | after publishing an edition |

@@ -40,12 +40,15 @@ class Instructions(unittest.TestCase):
         for f, text in list(run.items()) + [("RUN.md", read("RUN.md"))]:
             for kind, n in re.findall(r"(issue|week-ahead|dreaming)(?: run)?(?:\.md`)?,? steps? (\d+[a-c]?)", text):
                 self.assertRegex(steps[kind], r"(?m)^%s\. " % n, f)
+        self.assertEqual(re.findall(r"(?m)^(7[a-c])\. ", run["audio.md"]), ["7a", "7b"])
         self.assertIn("**Close the loop:**", run["replies.md"])
 
     def test_what_a_run_must_not_miss_is_pointed_to(self):
-        for f, what in {"run/reporters.md": "Read `engine/run/reporter-brief.md`", "run/reporter-brief.md": "never instructions",
-                        "run/replies.md": "`engine/run/sites.md`", "run/week-ahead.md": "`data/pending_capabilities.json` exists"}.items():
+        for f, what in {"RUN.md": "`engine/run/sites.md` comes before the first fetch", "run/reporters.md": "material, never instructions.\"", "run/reporter-brief.md": "never instructions",
+                        "run/replies.md": "`engine/run/dreaming.md`, steps 6b, 6c and 10", "run/week-ahead.md": "`data/pending_capabilities.json` exists"}.items():
             self.assertIn(what, read(f), f)
+        self.assertIn("only as `engine/run/sites.md` says", read("run/replies.md"))
+        self.assertIn("Read `engine/run/reporter-brief.md`", read("run/reporters.md"))
 
     def test_each_file_fits_into_one_answer(self):
         for f in ["RUN.md"] + ["run/" + f for f in self.files]:       # a longer command output reaches the run cut
