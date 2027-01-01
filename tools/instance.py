@@ -395,6 +395,19 @@ def cmd_check(args):
         if s.get("status") and s["status"] not in STATUSES:
             warnings.append(f"{tag}: status {s['status']!r} unknown")
 
+    hosts = set()
+    for k, s in enumerate(sf["sites"]):
+        tag, site = f"sources.json sites[{k}] {s.get('site')!r}", str(s.get("site") or "")
+        if not re.fullmatch(r"(?!www\.)[\w-]+(\.[\w-]+)+", site):
+            problems.append(f"{tag}: site is the bare name of the site (example.org), without https://, www. or a path")
+        if site.lower() in hosts:
+            problems.append(f"{tag}: listed twice")
+        hosts.add(site.lower())
+        if s.get("decision") not in ("yes", "no"):
+            problems.append(f"{tag}: decision must be \"yes\" or \"no\", the reader's own")
+        elif not s.get("from") or s["decision"] == "yes" and not s.get("how"):
+            problems.append(f"{tag}: needs `from` (the reply or the setup the decision comes from) and, for a yes, `how`")
+
     if odd_kinds:
         warnings.append(f"sources.json: {len(odd_kinds)} sources have a kind outside {sorted(KINDS)} "
                         f"(e.g. {sorted(set(odd_kinds))[:3]}); fine as a label, only 'podcast' and 'calendar' change behaviour")
@@ -506,6 +519,8 @@ def cmd_leakcheck(args):
         for k in ("url", "feed"):
             if s.get(k):
                 add(re.sub(r"^www\.", "", re.sub(r"^\w+://([^/:]+).*", r"\1", s[k])), "sources.json host")
+    for s in paths.sources_file()["sites"]:
+        add(s.get("site"), "sources.json sites")
     nodes, _ = graph.load()
     for n in nodes.values():
         if n["type"] in ("Person", "Company", "Fund", "Regulator", "Source", "Event"):

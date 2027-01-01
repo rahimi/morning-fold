@@ -2,6 +2,11 @@
 
 What each engine release changes in a reader's paper, newest first. Instances take the latest release tag (`reader.md`'s `engine_updates`); the dreaming run installs it and tells the reader the first section below. "Instance changes" lists what an instance must change by hand or by the run before the release works; most releases have none.
 
+## 0.6.2
+
+### What changes in your paper
+- **You decide what a site may know about you.** Some sites answer only when they are told who is asking. The paper now shows you what such a site wants and asks you, in the letter or during setup. Without your yes it gets nothing; what it gets and where your paper keeps it is your choice. Nothing changes for other sites.
+
 ## 0.6.1
 
 ### What changes in your paper

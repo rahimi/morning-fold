@@ -257,11 +257,11 @@ def canary_problems(text, where):
 
 
 def sources_file():
-    """sources.json: {"queries": [...], "sources": [...]} (a bare list is read as sources)."""
+    """sources.json: {"queries": [...], "sources": [...], "sites": [...]} (a bare list is read as sources)."""
     d = load_json("sources.json", {})
     if isinstance(d, list):
         d = {"sources": d}
-    return {"queries": d.get("queries", []), "sources": d.get("sources", [])}
+    return {"queries": d.get("queries", []), "sources": d.get("sources", []), "sites": d.get("sites", [])}
 
 
 def site_file(name):

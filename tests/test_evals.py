@@ -419,7 +419,7 @@ class Labels(unittest.TestCase):
         r = self.labels()
         self.assertEqual((r["labels"], r["by_kind"], r["verdicts"]), (1, {"reaction": 1}, {}))     # More is taste
         r = self.labels("--db", self.db)
-        self.assertEqual(r["by_kind"], {"reaction": 2, "calibration": 1, "reply": 2})
+        self.assertEqual(r["by_kind"], {"reaction": 2, "calibration": 1, "reply": 1})     # r2 waits: the run hasn't handled it
         self.assertEqual(r["verdicts"], {"wrong": 1, "ok": 1})
         rows = [json.loads(x) for x in open(os.path.join(self.home, "data", "labels.jsonl"))]
         by = {(x["kind"], x["mf.item.id"]): x for x in rows}
@@ -430,6 +430,7 @@ class Labels(unittest.TestCase):
         reply.update({"mf.item.id": "s2", "correct": "wrong", "note": "checked"})      # a person reads the reply and fills it in
         by[("reaction", "s2")]["correct"] = "ok"            # and finds the story that was "off" right after all
         open(os.path.join(self.home, "data", "labels.jsonl"), "w").write("".join(json.dumps(x) + "\n" for x in rows))
+        json.dump({"text": "More on Tallyfern, please.", "status": "handled"}, open(os.path.join(self.db, "replies", "r2.json"), "w"))
         r = self.labels("--db", self.db)
         self.assertEqual((r["labels"], r["verdicts"]), (5, {"wrong": 1, "ok": 2}))     # kept on the next harvest, no duplicates
         rows = [json.loads(x) for x in open(os.path.join(self.home, "data", "labels.jsonl"))]

@@ -830,6 +830,8 @@ def harvest(db=None):
                                                "value": o["answer"], "correct": "ok" if o["answer"] == "Yes" else "wrong",
                                                "from": "page"}
     for doc, o in docs(db, "replies") if db else []:
+        if o.get("status") != "handled":      # a new one may hold what the reader shares with one site: the run clears that first
+            continue
         out[("reply", str(o.get("edition") or ""), doc)] = {"mf.day": o.get("edition"), "mf.item.id": None, "kind": "reply",
                                                          "value": o.get("text"), "outcome": o.get("outcome"),
                                                          "correct": None, "from": "page"}

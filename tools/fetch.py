@@ -41,6 +41,12 @@ Needs network access in the task's cloud environment ("Full", or "Custom" with t
   python3 tools/fetch.py check <url>
       Reachability test (status, final URL, feed, whether the browser was needed). Use it on every new source.
 
+  python3 tools/fetch.py hand-in [<url> <file> [<final url>]]
+      Takes a page the run fetched in the paper's own way, for a site the reader said yes to (sources.json `sites`;
+      RUN.md, "A site that asks about the reader"). For 12 hours every command here reads that page for the address
+      instead of the web (not audio or images). <final url>: where redirects ended, for the page's relative links.
+      Alone it lists those sites and their due sources. It fetches and sends nothing.
+
   python3 tools/fetch.py rank <items.json> [--top 30]
       Re-ranks a saved items list (e.g. <work>/items.json from `sources`) against the current reader profile,
       graph and theses, without fetching anything. Useful after editing reader.md or sources.json queries.
@@ -62,7 +68,7 @@ Replay (a frozen day, tools/replay.py; $MORNING_FOLD_REPLAY=<date> or a replay.j
 all. `article` and `transcribe` serve the archived text of each URL and refuse one the archive lacks; `sources` lists
 the day's kept <work>/items.json and writes nothing; `rank` dates items by the replayed day.
 """
-import sys, os, json, re, datetime, hashlib, collections, concurrent.futures as cf
+import sys, os, json, re, html, time, datetime, hashlib, collections, concurrent.futures as cf
 from urllib.parse import urljoin, urlparse
 
 if __name__ == "__main__" and "--out" in sys.argv[:-1]:     # --out <dir> on any command: the work dir for this call
@@ -98,7 +104,7 @@ def out(o):
 
 class Resp:
     def __init__(self, url, status, text, content=None, browser=False):
-        self.url, self.status_code, self.text, self.browser = url, status, text, browser
+        self.url, self.status_code, self.text, self.browser, self.handed_in = url, status, text, browser, False
         self.content = content if content is not None else text.encode("utf-8", "ignore")
         self.ok = status < 400
 
@@ -174,7 +180,26 @@ def _render(url):
         ctx.close()
 
 
+def handed_path(url):
+    return os.path.join(paths.WORK, "handed_in", hashlib.sha1(graph.url_key(url).encode()).hexdigest())
+
+
+def handed_in(url):
+    """The page the run handed in for this address, or None: after 12 hours a list would be yesterday's."""
+    p = handed_path(url)
+    if not os.path.exists(p) or time.time() - os.path.getmtime(p) > 12 * 3600 or not site_yes(url):
+        return None
+    with open(p, "rb") as f:
+        final, page = f.read().split(b"\n", 1)
+    r = Resp(final.decode(), 200, "", page)
+    r.headers, r.handed_in = {}, True
+    r.text = decode(r)
+    return r
+
+
 def get(url, allow_browser=True):
+    if (own := handed_in(url)) is not None:
+        return own
     import requests
     r = requests.get(url, headers=HEADERS, timeout=TIMEOUT, allow_redirects=True)
     if allow_browser and blocked(r):
@@ -199,7 +224,7 @@ def decode(r):
             return r.content.decode(enc)
         except (LookupError, UnicodeDecodeError):
             pass
-    return r.content.decode(r.apparent_encoding or "utf-8", "replace")
+    return r.content.decode(getattr(r, "apparent_encoding", None) or "cp1252", "replace")
 
 
 def find_feed(html, base):
@@ -321,6 +346,8 @@ def fetch_source(src, known):
     p = src.get("props", {})
     url = p.get("url") or p.get("feed")
     res = {"id": src["id"], "name": src.get("name"), "url": url, "ok": False}
+    if any(u and handed_in(u) for u in (p.get("feed"), p.get("url"))):
+        res["handed_in"] = True
     if not url:
         res["error"] = "no url"; return res
     if p.get("kind") == "podcast":
@@ -351,7 +378,7 @@ def fetch_source(src, known):
         r = get(url)
         res.update(status=r.status_code, final_url=r.url, browser=r.browser)
         if r.status_code >= 400:
-            res["error"] = f"HTTP {r.status_code}"; return res
+            res.update(refusal(r)); return res
         feed = p.get("feed") or find_feed(r.text, r.url)
         items = []
         if feed:
@@ -476,8 +503,69 @@ def save_first_seen(fs, today):
     os.replace(tmp, FIRST_SEEN)
 
 
+READ = {"active", "seed", "candidate"}
+
+
+def registry(nodes, statuses, only_due):
+    """The Sources to read, and what sources.json declares ({id: status})."""
+    declared = {s.get("id") or "source:" + graph.slug(s.get("name", "")): s.get("status", "active")
+                for s in paths.sources_file()["sources"]}
+    # no status on the node: the status sources.json declares (seed gives one); not declared means only cited
+    return [n for n in nodes.values() if n["type"] == "Source"
+            and (n.get("props", {}).get("status") or declared.get(n["id"], "citation")) in statuses
+            and (n.get("props", {}).get("url") or n.get("props", {}).get("feed"))   # no address: cited, never read
+            and (not only_due or due(n.get("props", {}), datetime.date.today()))], declared
+
+
+def site_yes(url):
+    """Whether sources.json `sites` has the reader's yes for this address's site (subdomains belong to it)."""
+    host = "." + (urlparse(url).hostname or "").lower()
+    own = [s for s in paths.sources_file()["sites"] if s.get("site") and host.endswith("." + s["site"].lower())]
+    return max(own, key=lambda s: len(s["site"]), default={}).get("decision") == "yes"
+
+
+def refusal(r):
+    """The error of a page that came back as an HTTP error; a 401 or 403 with the site's own words, which may say what it wants."""
+    words = re.sub(r"(?is)<(script|style|noscript|title)[^>]*>.*?</\1>|<[^>]+>", " ", r.text or "")
+    words = re.sub(r"\s+", " ", html.unescape(words)).strip()[:300] if r.status_code in (401, 403) else ""
+    return {"error": f"HTTP {r.status_code}", **({"site_says": words} if words else {})}
+
+
+def cmd_hand_in(args):
+    refuse = lambda why: (out({"url": args[0] if args else None, "ok": False, "error": why}), sys.exit(1))
+    if paths.REPLAY:
+        refuse("replay: a frozen day reads no web")
+    if not args:
+        srcs = [(n["id"], n["props"].get("feed") or n["props"]["url"]) for n in registry(graph.load()[0], READ, True)[0]]
+        return out({"sites": [s for s in paths.sources_file()["sites"] if s.get("decision") == "yes"],
+                    "due": [{"source": i, "url": u} for i, u in srcs if site_yes(u)]})
+    if len(args) not in (2, 3):
+        refuse("usage: hand-in <url> <file> [<final url>]")
+    url, path, final = (*args, args[0])[:3]
+    if graph.ROLE != "editor":
+        refuse("a reporter hands in no pages: name the page in your report")
+    if not site_yes(url):
+        refuse("sources.json `sites` has no yes from the reader for this site (RUN.md, \"A site that asks about the reader\")")
+    if os.path.exists(handed_path(url)):      # whatever comes of this one, the page before it no longer counts
+        os.remove(handed_path(url))
+    try:
+        with open(path, "rb") as f:
+            r = Resp(url, 200, "", f.read())
+    except OSError as e:
+        refuse(f"cannot read {path}: {e.strerror}")
+    r.headers = {}
+    r.text = decode(r)
+    if r.content[:5] != b"%PDF-" and (not r.text.strip() or blocked(r) and visible_len(r.text) < 1500):
+        refuse("this is not the page: it is empty, nearly empty or a refusal")
+    paths.work_dir()
+    os.makedirs(os.path.dirname(handed_path(url)), exist_ok=True)
+    with open(handed_path(url), "wb") as f:
+        f.write(final.encode() + b"\n" + r.content)
+    out({"url": url, "ok": True, "bytes": len(r.content)})
+
+
 def cmd_sources(args):
-    statuses, outdir, top = {"active", "seed", "candidate"}, paths.work_dir(), 30
+    statuses, outdir, top = READ, paths.work_dir(), 30
     if paths.REPLAY:      # a frozen day: the day's kept item list, nothing read, nothing written
         try:
             items = json.load(open(os.path.join(outdir, "items.json"), encoding="utf-8"))
@@ -500,13 +588,7 @@ def cmd_sources(args):
     known |= {episode_key(n["props"].get("source"), n["props"].get("published"), t) for n in nodes.values()
               if n["type"] == "Article" and n.get("props", {}).get("kind") == "podcast" for t in (n["name"], n["name"].split(": ", 1)[-1])}
     today = datetime.date.today()
-    declared = {s.get("id") or "source:" + graph.slug(s.get("name", "")): s.get("status", "active")
-                for s in paths.sources_file()["sources"]}
-    # no status on the node: the status sources.json declares (seed gives one); not declared means only cited
-    srcs = [n for n in nodes.values() if n["type"] == "Source"
-            and (n.get("props", {}).get("status") or declared.get(n["id"], "citation")) in statuses
-            and (n.get("props", {}).get("url") or n.get("props", {}).get("feed"))   # no address: cited, never read
-            and (not only_due or due(n.get("props", {}), today))]
+    srcs, declared = registry(nodes, statuses, only_due)
     results, items, seen, upcoming = [], [], set(), []
     max_age = int(paths.cfg("max_item_age_days"))
     unseeded = sorted(set(declared) - set(nodes))
@@ -569,7 +651,7 @@ def cmd_sources(args):
     ep = lambda i: {k: i[k] for k in ("id", "score", "show", "group", "title", "url", "published", "duration_s", "named") if i.get(k)} \
         | {"publisher_transcript": bool(i.get("transcripts"))}
     status = [{"id": r["id"], "ok": r["ok"], "mode": r.get("mode"), "browser": r.get("browser"),
-               "new": len(r.get("new_items", [])), "error": r.get("error"),
+               "new": len(r.get("new_items", [])), "error": r.get("error"), **{k: r[k] for k in ("handed_in", "site_says") if r.get(k)},
                "undated_backlog_dropped": r.get("undated_backlog_dropped"), "baseline": r.get("baseline")} for r in results]
     status.sort(key=lambda s: (not s["ok"], -s["new"]))
     out({"sources_read": len(results), "ok": sum(s["ok"] for s in status), **({"outage": True} if outage else {}),
@@ -636,7 +718,7 @@ def cmd_article(args):
         try:
             r = get(u)
             if r.status_code >= 400:
-                return {"url": u, "ok": False, "error": f"HTTP {r.status_code}"}
+                return {"url": u, "ok": False, **refusal(r)}
             key = hashlib.sha1(u.encode()).hexdigest()
             data = None
             if r.text.lstrip()[:1] in ("{", "["):
@@ -668,7 +750,7 @@ def cmd_article(args):
                                 "documents": docs, "text": ""}
                     return {"url": u, "ok": False, "error": "no main text found"}
             text = d.get("text") or ""
-            if placeholder(text) and not r.browser and (b := render(u)) is not None and b.status_code < 400:
+            if placeholder(text) and not r.browser and not r.handed_in and (b := render(u)) is not None and b.status_code < 400:
                 j = trafilatura.extract(b.text, url=b.url, output_format="json", with_metadata=True, include_comments=False,
                                         favor_recall=True)      # a placeholder for plain HTTP: the browser's page
                 r, d = b, json.loads(j) if j else {}
@@ -680,7 +762,7 @@ def cmd_article(args):
                 return {"url": u, "ok": False, "browser": r.browser, "error": "not readable: the page holds placeholder text "
                         "(lorem ipsum), not the article; not cached. Try again in a later run or read another report"}
             store_text([u, r.url], text)    # cache under both the asked and the final URL, and archive
-            return {"url": r.url, "asked": u, "ok": True, "browser": r.browser, "title": d.get("title"), "date": d.get("date"),
+            return {"url": r.url, "asked": u, "ok": True, "browser": r.browser, **({"handed_in": True} if r.handed_in else {}), "title": d.get("title"), "date": d.get("date"),
                     "author": d.get("author"), "sitename": d.get("sitename"), "chars": len(text),
                     "text_file": graph.text_path(u), "figures": figs, "documents": docs, "text": text[:12000]}
         except Exception as e:
@@ -1005,7 +1087,7 @@ def cmd_check(args):
     try:
         r = get(args[0])
         res = {"url": args[0], "status": r.status_code, "final_url": r.url, "browser": r.browser,
-               "feed": find_feed(r.text, r.url) if r.ok else None}
+               "feed": find_feed(r.text, r.url) if r.ok else None, **({} if r.ok else refusal(r))}
         if r.ok and re.search(r"<(rss|feed|rdf:RDF)\b", (r.text or "")[:3000]):
             import feedparser
             f = feedparser.parse(r.content)
@@ -1055,7 +1137,7 @@ def cmd_podcast_find(args):
 if __name__ == "__main__":
     cmds = {"sources": (cmd_sources, "--due --status --top --no-baseline --peek"), "article": (cmd_article, ""),
             "transcribe": (cmd_transcribe, "--budget-minutes"), "events": (cmd_events, ""), "check": (cmd_check, ""),
-            "rank": (cmd_rank, "--top"), "podcast-find": (cmd_podcast_find, "--limit")}
+            "hand-in": (cmd_hand_in, ""), "rank": (cmd_rank, "--top"), "podcast-find": (cmd_podcast_find, "--limit")}
     c, args = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
     if c in ("", "-h", "--help") or {"-h", "--help"} & set(args):
         print(__doc__); sys.exit(0)
