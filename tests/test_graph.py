@@ -109,6 +109,12 @@ class Graph(unittest.TestCase):
         add_nodes(home, [{"id": f"event:{k}", "type": "Event", "name": k, "props": {"date": "2031-05-09", "end_date": e, "kind": "listed"}}
                          for k, e in {"running": "2031-05-13", "over": "2031-05-11"}.items()])
         self.assertEqual(names("--from", "2031-05-12", "--to", "2031-05-18"), ["month", "running", "early", "mid", "late"])
+        # an end that is no date, or lies before the start, counts as none: the event stays on its day, and only there
+        for end in ("2031-05-02", "16.05.2031", "open", "2031"):
+            add_nodes(home, [{"id": "event:odd", "type": "Event", "name": "odd", "props": {"date": "2031-05-14", "end_date": end, "kind": "listed"}}])
+            self.assertIn("odd", names("--from", "2031-05-12", "--to", "2031-05-18"), end)
+            self.assertNotIn("odd", names("--from", "2031-05-19"), end)
+        add_nodes(home, [{"id": "event:odd", "type": "Event", "name": "odd", "props": {"date": "2030-01-01", "kind": "listed"}}])
         # dated only to the year: in a span of years, not in one of days, and then it is said
         add_nodes(home, [{"id": f"event:y{y}", "type": "Event", "name": y, "props": {"date": y, "kind": "listed"}} for y in ("2031", "2032")])
         r = ls("--from", "2031-05-12", "--to", "2031-05-18")
@@ -455,6 +461,14 @@ class Roles(unittest.TestCase):
         self.assertNotIn("rule:old", nodes)
         self.assertEqual(nodes["rule:kept"]["props"], {"helpful": 2, "origin": "editor"})       # other props still carry over
         self.assertIn("Ask twice", [r["name"] for r in run_json("graph.py", "brief", home=home)["rules"]])
+
+    def test_an_active_rule_merged_into_a_retired_one_stays_followed(self):
+        for dropped, shown in (({}, True), ({"status": "retired"}, False)):
+            home = tmp_home(self)
+            add_nodes(home, [{"id": "rule:kept", "type": "Rule", "name": "Ask twice", "text": "x", "props": {"status": "retired"}},
+                             {"id": "rule:live", "type": "Rule", "name": "Ask again", "text": "y", "props": dropped}])
+            run("graph.py", "merge", "rule:kept", "rule:live", home=home)
+            self.assertEqual("Ask twice" in [r["name"] for r in run_json("graph.py", "brief", home=home)["rules"]], shown)
 
     def test_role_on_the_command_line(self):
         rid = "rule:vendor-claims-need-a-customer"

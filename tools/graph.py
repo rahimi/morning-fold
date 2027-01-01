@@ -923,8 +923,9 @@ def cmd_list(args):
         elif a == "--k": k = int(next(it))
         elif a == "--from": frm = next(it, "")
         elif a == "--to": to = next(it, "")
+    dated = re.compile(r"\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?").fullmatch
     for b in (frm, to):
-        if b is not None and not re.fullmatch(r"\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?", b):
+        if b is not None and not dated(b):
             return out({"error": f"--from and --to take YYYY, YYYY-MM or YYYY-MM-DD, not {b!r}"})
     nodes, _ = load()
     res = []
@@ -932,7 +933,8 @@ def cmd_list(args):
         if typ and n["type"] != typ: continue
         p = n.get("props", {})
         if any(str(p.get(kk)) != vv for kk, vv in where.items()): continue
-        d, end = str(p.get("date") or ""), str(p.get("end_date") or p.get("date") or "")
+        d, end = str(p.get("date") or ""), str(p.get("end_date") or "")
+        end = max(d, end) if dated(end) else d      # an end that is no date, or lies before the start, counts as none
         if (frm or to) and not d or frm and end < frm[:len(end)] or to and d[:len(to)] > to: continue
         if len(d) == 4 < max(len(frm or ""), len(to or "")):
             years += 1; continue
@@ -976,6 +978,8 @@ def cmd_merge(args):
     k["aliases"] = sorted(set(k.get("aliases", [])) | set(d.get("aliases", [])) | {d.get("name", "")} - {k["name"], ""})
     k.setdefault("props", {}).update({x: y for x, y in d.get("props", {}).items() if x not in k["props"]
                                       and not (x == "status" and k["type"] == "Rule")})      # a retired rule never retires the kept one
+    if k["type"] == "Rule" and k["props"].get("status") == "retired" and d.get("props", {}).get("status") != "retired":
+        del k["props"]["status"]      # and one that was followed stays followed under the kept one's name
     urls = {d.get("props", {}).get("url"), *d.get("props", {}).get("urls", [])} - {k["props"].get("url"), None}
     if urls:          # a merged Article's url stays: quotes copied from its text still ground (source_text)
         k["props"]["urls"] = sorted(set(k["props"].get("urls", [])) | urls)
