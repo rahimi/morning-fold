@@ -12,6 +12,9 @@ newest *.jsonl there (manifest.transcript_source: arg, session_id or newest). Su
 Prints the run manifest (models per role, harness and engine version, tokens, tool calls, compactions, failures, prompt hashes,
 and per sub-agent the ids of the learned rules its prompt carried: delivered means the rule's name, as graph.py brief
 gives it, is in the prompt verbatim (case and whitespace aside); a paraphrased rule is not counted).
+Its `commands` counts, per role, the engine tools run in Bash with their sub-command ("graph.py brief": 1): only names the
+engine itself has, never an argument, a path or a text. A tool started inside a quoted string or through a variable is not
+seen. The record is made before the run's last commit, so the steps after it (passages.py index, instance.py sync) are missing.
 --into merges it into that run log as "manifest" (a missing run log is not created) and, with reader.md's
 `run_telemetry: full` (default base), writes the trace to traces/<date>-<kind>.jsonl: one OpenTelemetry TracesData (OTLP/JSON) per line, one line per run (a re-run replaces
 its line), one span per agent: the editor's session is the root, each sub-agent a child of whoever started it.
@@ -36,6 +39,7 @@ Reads local files only and sends nothing. Never fails a run: on any problem it p
 """
 import collections
 import datetime
+import functools
 import glob
 import gzip
 import hashlib
@@ -61,9 +65,10 @@ def parse_line(line):
     The transcript format is internal to Claude Code and changes between versions: observed (2.1.x), not documented.
     Lines carry "version" (Claude Code's) and "timestamp". Assistant lines carry message.id, message.model (the model
     served), requestedModel, message.usage (input_tokens, cache_read_input_tokens, cache_creation_input_tokens,
-    output_tokens, output_tokens_details.thinking_tokens) and tool_use blocks; one message can span several lines with
-    the same id. User lines carry the prompt (string or text blocks) and tool_result blocks (is_error). A compaction is a
-    "system" line, subtype "compact_boundary", with compactMetadata {trigger, preTokens}."""
+    output_tokens, output_tokens_details.thinking_tokens) and tool_use blocks (a Bash call's input.command is its shell
+    text); one message can span several lines with the same id. User lines carry the prompt (string or text blocks) and
+    tool_result blocks (is_error). A compaction is a "system" line, subtype "compact_boundary", with compactMetadata
+    {trigger, preTokens}."""
     try:
         o = json.loads(line)
     except ValueError:
@@ -87,7 +92,8 @@ def parse_line(line):
                             "cache_write": n(u.get("cache_creation_input_tokens")),
                             "reasoning": n((u.get("output_tokens_details") or {}).get("thinking_tokens"))})
         out["requested"] = o.get("requestedModel")
-        out["tools"] = [(b.get("id"), b.get("name")) for b in blocks if b.get("type") == "tool_use"]
+        shell = lambda b: b["input"].get("command") if b.get("name") == "Bash" and isinstance(b.get("input"), dict) else None
+        out["tools"] = [(b.get("id"), b.get("name"), shell(b)) for b in blocks if b.get("type") == "tool_use"]
     elif t == "user" and isinstance(m, dict):
         c = m.get("content")
         out["text"] = c if isinstance(c, str) else "\n".join(b.get("text") or "" for b in blocks if b.get("type") == "text")
@@ -155,7 +161,7 @@ def read_agent(path, seen, since=None):
     """Sums one transcript file from `since` on; a message id already in `seen` is not counted again."""
     a = {"usage": {}, "calls": 0, "peak": 0, "tools": collections.Counter(), "errors": collections.Counter(),
          "tool_ids": {}, "served": set(), "requested": None, "start": None, "end": None, "prompt": None,
-         "compacts": [], "version": None, "before": 0}
+         "shell": [], "compacts": [], "version": None, "before": 0}
     with open(path, encoding="utf-8", errors="replace") as f:
         for p in map(parse_line, f):
             if p is None:
@@ -173,10 +179,11 @@ def read_agent(path, seen, since=None):
                 a["prompt"] = p["text"]
             for tid in p.get("errors", []):
                 a["errors"][a["tool_ids"].get(tid, "unknown")] += 1
-            for tid, name in p.get("tools", []):
+            for tid, name, shell in p.get("tools", []):
                 if tid not in a["tool_ids"]:
                     a["tool_ids"][tid] = name
                     a["tools"][name] += 1
+                    a["shell"] += [shell] if isinstance(shell, str) else []
             a["requested"] = a["requested"] or p.get("requested")
             if "call" not in p or p["call"][0] and p["call"][0] in seen:      # no id: the line is its own message
                 continue
@@ -195,6 +202,61 @@ def rules_in(prompt, rules):
     """The ids of the learned rules a prompt carries: each pasted with its name as graph.py brief gives it."""
     flat = " ".join((prompt or "").split()).lower()
     return sorted(i for i, name in rules.items() if name and " ".join(name.split()).lower() in flat)
+
+
+WORD = r"""(?:\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\s;|&()`'"\\<>])+"""        # a shell word, quoted parts included
+SHELL = re.compile(rf"""[^\S\n]+|\#[^\n]*|\d*(?:&>>?|[<>]{{1,3}}[&|]?)[^\S\n]*(?:{WORD})?        # blanks, a comment, a redirection
+                        |(?P<end>[;\n|&()`]+)|(?P<word>{WORD})|.""", re.X | re.S)
+HEREDOC = re.compile(r"(?<!<)<<-?[ \t]*['\"\\]?([A-Za-z_][\w.-]*)")
+# what may stand before a tool's path when the tool is run: a keyword, a variable, a wrapper, python or a shell, their options
+LEAD = re.compile(r"[A-Za-z_]\w*=.*|if|then|elif|else|while|until|do|!|\{|time|env|nohup|exec|nice|timeout|xargs|\{\}"
+                  r"|-(?![cm]?$).*|[\d.]+[smhd]?|(?:.*/)?(?:python[\d.]*|bash|sh|zsh)", re.S)
+
+
+@functools.lru_cache(None)
+def engine_tools():
+    """{tool: its sub-commands}, as the tools name them: the usage lines in their text and their cmd_ functions."""
+    d, tools = os.path.join(paths.ENGINE, "tools"), {}
+    for f in os.listdir(d):
+        if f.endswith((".py", ".sh")):
+            text = open(os.path.join(d, f), encoding="utf-8").read()
+            found = re.findall(rf"tools/{re.escape(f)} ([a-z][a-z-]*)(?![\w/.-])|^def cmd_(\w+)", text, re.M)
+            tools[f] = {(usage or cmd).replace("_", "-") for usage, cmd in found}
+    return tools
+
+
+def commands(text):
+    """The engine tools a shell text runs, each as "<tool> <sub-command>", or "<tool>" when the word there is none of its
+    sub-commands. Only what stands where a command stands: not a tool named in an argument, a quoted string or a heredoc."""
+    lines, kept, until, found, words = text.split("\n"), [], [], [], []
+    ends = {x.lstrip("\t") for x in lines}
+    for line in lines:
+        if until:                   # inside a heredoc
+            until = until[line.lstrip("\t") == until[0]:]
+        else:
+            kept.append(line)
+            until = [x for x in HEREDOC.findall(line) if x in ends]
+    for m in SHELL.finditer("\n".join(kept).replace("\\\n", "") + "\n"):
+        if m["word"]:
+            words.append(re.sub(r"""\\(.)|['"]""", r"\1", m["word"], flags=re.S))
+        elif m["end"]:
+            i = next((i for i, w in enumerate(words) if not LEAD.fullmatch(w)), None)
+            folder, _, tool = ("" if i is None else words[i]).rpartition("/")
+            if tool in engine_tools() and os.path.basename(folder) in ("tools", ".", ""):
+                subs, rest = engine_tools()[tool], words[i + 1:i + 7]
+                while rest and rest[0].startswith("-"):      # an option before the sub-command, and its value (--as reporter)
+                    rest = rest[1 if rest[1:] and (rest[1] in subs or rest[1].startswith("-")) else 2:]
+                found.append(f"{tool} {rest[0]}" if rest and rest[0] in subs else tool)
+            words = []
+    return found
+
+
+def ran(agents):
+    """{role: {"graph.py brief": times}} over the run's agents."""
+    roles = collections.defaultdict(collections.Counter)
+    for a in agents:
+        roles[a["role"]].update(c for text in a["shell"] for c in commands(text))
+    return {r: dict(sorted(n.items())) for r, n in roles.items()}
 
 
 def sha(text):
@@ -255,7 +317,7 @@ def manifest(s, eng, since=None):
             "start": main["start"], "end": main["end"],
             "tokens": {**{k: total.get(k) for k in TOKENS}, "input_excludes_cache": True,
                        "messages": sum(a["calls"] for a in s["agents"])},
-            "roles": roles, "subagents": len(s["agents"]) - 1, "compactions": compactions(s, since),
+            "roles": roles, "commands": soft(ran, s["agents"]), "subagents": len(s["agents"]) - 1, "compactions": compactions(s, since),
             "rules": {a["id"]: {"description": a["description"], "rules": a["rules"]} for a in s["agents"][1:]},
             "failures": {"tool_errors": dict(tool_errors),
                          "unfinished_agents": [a["description"] or a["id"] for a in s["agents"][1:] if a["finished"] is False],

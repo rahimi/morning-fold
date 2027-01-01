@@ -18,6 +18,14 @@ def call(mid, inp, out, read=0, model="model-a"):
         "output_tokens": out, "output_tokens_details": {"thinking_tokens": 1}}}}
 
 
+def bash(mid, *commands):
+    """An assistant line with a Bash call for each command (its input as given when it is no text)."""
+    c = call(mid, 1, 1)
+    c["message"]["content"] = [{"type": "tool_use", "id": f"{mid}-{k}", "name": "Bash", "input": {"command": x} if isinstance(x, str) else x}
+                               for k, x in enumerate(commands)]
+    return c
+
+
 def attrs(span):
     return {a["key"]: next(iter(a["value"].values())) for a in span["attributes"]}
 
@@ -188,6 +196,56 @@ class Usage(unittest.TestCase):
         open(os.path.join(self.home, "graph", "nodes.jsonl"), "w").write("{broken\n")
         m = self.usage("--transcript", FIXTURE)
         self.assertEqual((m["ok"], [r["rules"] for r in m["rules"].values()]), (True, [None, None]))
+
+    def commands(self, *shell):
+        self.write(self.path, [bash("m1", *shell)])
+        m = self.usage()
+        self.assertTrue(m["ok"], m)
+        return m["commands"]["editor"]
+
+    def test_the_engines_tools_are_counted_per_role_with_their_sub_command(self):
+        g = "python3 engine/tools/graph.py "
+        self.write(self.path, [
+            bash("m1", f"{g}seed && mkdir -p .work && {g}brief --out .work/brief.json | tail -3", f"{g}brief --page 2 2>&1"),
+            bash("m2", f"for u in a b; do\n  python3 engine/tools/fetch.py article $u > o.txt; done  # don't {g}audit\n"
+                       "cd engine; timeout 600 python3 tools/usage.py --into runs/x.json \\\n  ; bash tools/session_start.sh")])
+        sub = os.path.join(self.d, "session-1", "subagents")
+        self.write(os.path.join(sub, "agent-r.jsonl"), [bash("s1", f"FOLD_ROLE=reporter {g}upsert a.json", f"{g}--as reporter upsert b.json")])
+        json.dump({"agentType": "t", "description": "reporter: batch 1"}, open(os.path.join(sub, "agent-r.meta.json"), "w"))
+        self.assertEqual(self.usage()["commands"], {
+            "editor": {"fetch.py article": 1, "graph.py brief": 2, "graph.py seed": 1, "session_start.sh": 1, "usage.py": 1},
+            "reporter": {"graph.py upsert": 2}})
+
+    def test_every_tools_own_sub_commands_are_known(self):
+        ran = ["backfill.py status", "drift.py week", "evals.py gate", "fetch.py hand-in", "graph.py dossier", "instance.py sync",
+               "passages.py index", "replay.py prepare", "site.py template", "speak.py synth", "widget.py data"]
+        self.assertEqual(self.commands(*(f"python3 engine/tools/{c} x" for c in ran)), dict.fromkeys(ran, 1))
+
+    def test_only_a_tool_that_runs_counts(self):
+        g = "python3 engine/tools/graph.py audit"
+        self.assertEqual(self.commands(
+            f'echo "{g}"; echo \'{g}\'', f'git commit -m "one\n{g}\n"', f"cat > a.md <<'EOF'\n{g}\n\"it's\nEOF\ncat <<A <<-B\n{g}\nA\n{g}\n\tB\n",
+            f'git commit -m "$(cat <<\'EOF\'\nsay "\n{g}\n" now\nEOF\n)"', "grep -n brief engine/tools/graph.py", "python3 - engine/tools/graph.py",
+            "python3 elsewhere/graph.py audit", "python3 engine/tools/harrow.py audit", f"# {g}"), {})
+
+    def test_no_argument_path_address_or_text_reaches_the_record(self):
+        self.full()
+        log, g = self.log(), "python3 engine/tools/graph.py"
+        secrets = ("quillmark-merger", "private/harrow", "tarrow.example.com", "heredoc-pellwick", "subword")
+        self.write(self.path, [{**bash("m1", f'{g} search "quillmark-merger"', f"{g} subword", f"{g} quillmark-merger brief",
+                                      "python3 private/harrow/engine/tools/graph.py stats --k private/harrow",
+                                      "python3 engine/tools/fetch.py article https://tarrow.example.com/a?q=quillmark-merger",
+                                      f"{g} upsert - <<'EOF'\nheredoc-pellwick\nEOF"), "timestamp": "2030-01-07T05:10:00Z"}])
+        self.usage("--transcript", self.path, "--into", log)
+        kept = open(log).read() + open(os.path.join(self.home, "traces", "2030-01-07-issue.jsonl")).read()
+        self.assertEqual(json.loads(open(log).read())["manifest"]["commands"]["editor"],
+                         {"fetch.py article": 1, "graph.py": 2, "graph.py search": 1, "graph.py stats": 1, "graph.py upsert": 1})
+        self.assertEqual([s for s in secrets if s in kept], [])
+
+    def test_a_broken_command_costs_the_record_nothing(self):
+        g = "python3 engine/tools/graph.py "
+        self.assertEqual(self.commands(None, [], {}, {"command": 7}, {"command": None}, "", "'", g + 'search "open', "<<", g + "stats\0"),
+                         {"graph.py": 1, "graph.py search": 1})
 
     def test_a_malformed_line_is_skipped(self):
         self.write(self.path, ['{"type": "assistant", "mess', "[1, 2]", call("msg_1", 4, 4)])
