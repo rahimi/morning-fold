@@ -13,7 +13,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: engine tests (stdlib, no models, no network)
+      - name: what the tests import (no models)
+        run: python -m pip install -q numpy requests
+      - name: engine tests (no models, no network)
         run: python -m unittest discover tests
       - name: relay tests
         run: cd relay && node --test
