@@ -121,7 +121,7 @@ Nothing goes to the engine's maintainer unless you turn it on: `engine_feedback`
 
 Your paper runs the engine's latest release tag, never `main`. The Saturday run installs a new release, tests it with the new tools and returns to the previous one if that fails; then it tells you what changed ([`CHANGELOG.md`](CHANGELOG.md)). The `engine_updates` setting: `auto` (the default), `rc` to take release candidates too, `off` for none. To roll back, revert the commit that moved the engine; the update then skips that release ([`SETUP.md`](SETUP.md), "Later: engine updates").
 
-Latest release: 0.5.0 (the iPhone and iPad widget, the mf look). Before it, 0.4.0: the audio edition, one-tap answers, reactions, the theses board that shows what moved.
+Latest release: 0.6.0 (a record of what each run cost and who wrote what, fixed checks before the desk check, a past day can be replayed, no web page can give the paper a standing rule). Before it, 0.5.0: the iPhone and iPad widget, the mf look.
 
 ## Contributing
 
