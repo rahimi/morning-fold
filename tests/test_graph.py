@@ -105,6 +105,20 @@ class Graph(unittest.TestCase):
         r = ls("--k", "3")
         self.assertEqual((len(json.loads(r.stdout)), r.stderr), (3, "3 of 8 shown, --k 8 for all\n"))
         self.assertEqual(ls("--k", "8").stderr, "")
+        # an event that began earlier and runs into the span is in it; one that ended before is not
+        add_nodes(home, [{"id": f"event:{k}", "type": "Event", "name": k, "props": {"date": "2031-05-09", "end_date": e, "kind": "listed"}}
+                         for k, e in {"running": "2031-05-13", "over": "2031-05-11"}.items()])
+        self.assertEqual(names("--from", "2031-05-12", "--to", "2031-05-18"), ["month", "running", "early", "mid", "late"])
+        # dated only to the year: in a span of years, not in one of days, and then it is said
+        add_nodes(home, [{"id": f"event:y{y}", "type": "Event", "name": y, "props": {"date": y, "kind": "listed"}} for y in ("2031", "2032")])
+        r = ls("--from", "2031-05-12", "--to", "2031-05-18")
+        self.assertEqual((len(json.loads(r.stdout)), r.stderr), (5, "1 left out: dated only to the year\n"))
+        self.assertEqual(ls("--from", "2031-05").stderr, "2 left out: dated only to the year\n")
+        r = ls("--from", "2031", "--to", "2031")
+        self.assertEqual((len(json.loads(r.stdout)), r.stderr), (10, ""))
+        for bad in ("2031-5-12", "12.05.2031", "2031-13", "20310512", "May", ""):
+            for bound in ("--from", "--to"):
+                self.assertIn(bound, json.loads(ls(bound, bad).stdout)["error"], bad)
 
 
 def upsert(test, home, data, role=None):
