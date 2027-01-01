@@ -12,6 +12,9 @@ What each engine release changes in a reader's paper, newest first. Instances ta
 - **A normal day reads about 25 to 35 articles** (before: 30 to 60).
 - The run's record now counts which of the engine's tools each role used (their names, never what was searched or read) and keeps the second draft when the desk check ran twice.
 
+### Instance changes
+- Only for a paper with its own `site/desk_snippet.html`: its reply box stays silent until you replace the `send.addEventListener('click', …)` block there with the one in `engine/site/desk_snippet.html` and run `python3 engine/tools/sync_snippets.py --instance`. Without that file there is nothing to change.
+
 ## 0.6.2
 
 ### What changes in your paper
