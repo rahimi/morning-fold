@@ -26,7 +26,7 @@ drift check (only with reader.md's run_telemetry: full), the reader's labels (da
 and the calibration questions asked and answered in 28 days. `letter` lists what the reader should act on (a cost jump
 with its cause, a canary, an article that addressed the AI, a tier suggestion from an evaluation in
 data/tier_suggestion.json, calibration questions nobody answers); `relay` the content-free notes for the engine (a
-failed transcript adapter, drift that starts with an engine release and persisted; a role outside RUN.md's is "other"). Both empty: nothing to say. --into puts the block
+failed transcript adapter, drift that starts with an engine release and persisted; a role the run's instructions don't name is "other"). Both empty: nothing to say. --into puts the block
 into that run log as "evaluation" (a missing run log is not created).
 
 Reads local files only and sends nothing. Prints JSON.
@@ -47,7 +47,7 @@ K, H, BASELINE = 1.0, 6.0, 20
 WINDOW = 7              # runs after an engine, harness or prompt change whose alarms are attributed to it
 MIN_EVENTS = 10         # a count feature is charted only when its baseline runs hold this many events
 COUNTS = ("refusals", "fixes_per_item", "objections_per_item", "compactions", "tool_errors", "alarms")
-ROLES = ("editor", "reporter", "desk-check", "rival-read", "run")     # RUN.md's roles; any other is "other" outside
+ROLES = ("editor", "reporter", "desk-check", "rival-read", "run")     # the instructions' roles; any other is "other" outside
 FLOOR = {"tokens_in": 0.05, "tokens_out": 0.05, "refusals": 0.25, "compactions": 0.25, "tool_errors": 0.25,
          "alarms": 0.25}        # the smallest sd a chart assumes (a constant baseline would make any change infinite)
 PRICE = {"input": 1, "cache_write": 1.25, "cache_read": 0.1, "output": 5}      # relative to an input token

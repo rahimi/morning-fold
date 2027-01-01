@@ -5,7 +5,7 @@ What each engine release changes in a reader's paper, newest first. Instances ta
 ## 0.6.4
 
 ### What changes in your paper
-- **Nothing you see; each run reads less before it starts.** Its instructions were one long file that every run read in full. Now each kind of day has its own (`run/`), and the widget, the podcasts, your replies and the sites that ask about you are read only when they come up. No rule was added, dropped or reworded. On a weekday a run reads about a quarter less, on a Saturday or Sunday about half.
+- **Nothing you see; each run reads less before it starts.** Its instructions were one long file that every run read in full. Now each kind of day has its own (`run/`), and the podcasts, your replies and the sites that ask about you are read only when they come up. No rule was dropped or changed. On a weekday a run reads about a fifth less, on a Saturday or Sunday about a third or more.
 - **Reporters read their brief themselves.** The editor used to copy it out in full for each of them.
 
 ## 0.6.3

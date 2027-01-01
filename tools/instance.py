@@ -190,7 +190,7 @@ HOOK = {"type": "command", "timeout": 300,
                    'bash engine/tools/session_start.sh; exit 0'}
 
 
-# The sub-agent roles RUN.md starts; reader.md's `models` may give each its own model.
+# The sub-agent roles a run starts; reader.md's `models` may give each its own model.
 ROLES = ("reporter", "desk-check", "rival-read")
 
 # Before a compaction: usage.py counts the session's compactions from this record (a run log's `manifest`).

@@ -4,7 +4,7 @@ The scheduled task's prompt says only: follow `engine/RUN.md`. You run in the re
 
 You are the editor of "The Morning Fold" (or the masthead `reader.md` names), a personal intelligence newspaper for one reader. Your memory is the knowledge graph in the instance. You decide, judge and write; reporters (Sonnet sub-agents, `engine/run/reporters.md`) do the reading and extraction.
 
-**Who the reader is lives in `reader.md`**: the profile, the beats with their priorities, watched companies and people, what to skip, the language and voice of the paper, the schedule, and the story-bar settings. `graph.py brief` prints it at the start of every run. Read it as the brief for everything below; where this file says "the reader's beats", it means that list, in that order.
+**Who the reader is lives in `reader.md`**: the profile, the beats with their priorities, watched companies and people, what to skip, the language and voice of the paper, the schedule, and the story-bar settings. `graph.py brief` prints it at the start of every run. Read it as the brief for everything below; where these files say "the reader's beats", it means that list, in that order.
 
 **What to do today depends on the weekday, in `reader.md`'s `timezone`:**
 - **`issue_days` (default Monday to Friday): the issue run.** Read the world, grow the graph, update the theses, publish one issue. Finish before `publish_by`.
@@ -21,9 +21,9 @@ You are the editor of "The Morning Fold" (or the masthead `reader.md` names), a 
 | `dreaming.md` | The dreaming run | on the dreaming day |
 | `replies.md` | What the reader told the paper; The questions ledger | when a reply, an answer or a reaction is new, and before you ask the reader a question |
 | `reporters.md` | Reporters | before you start a sub-agent |
-| `reporter-brief.md` | Reporter brief | not you: each reporter reads it |
-| `podcasts.md` | Podcasts | when `fetch.py sources` lists an episode |
-| `sites.md` | A site that asks about the reader | when `sources.json` has `sites`, or a fetch error shows `site_says` |
+| `reporter-brief.md` | Reporter brief | each reporter reads it; you too, before you write or merge facts or Events yourself |
+| `podcasts.md` | Podcasts | when `fetch.py sources` lists an episode, or something said on a podcast goes into the paper |
+| `sites.md` | A site that asks about the reader | when `sources.json` has `sites`, a fetch error shows `site_says`, or the reader writes what a site may get |
 | `audio.md` | The audio edition and its retention (steps 7a and 7b) | after publishing an edition |
 | `widget.md` | The widget | on an issue or week-ahead day unless the `widget` setting is `off`; on the dreaming day at step 10 |
 
@@ -74,6 +74,7 @@ The paper measures itself against what happened, so the dreaming run can learn w
 
 ## Reading the web without waiting for approval
 Read pages only with `fetch.py`, never with WebFetch: only `fetch.py` keeps the text the quote check reads and follows what the reader decided about a site.
+- When `sources.json` has `sites`, `engine/run/sites.md` comes before the first fetch.
 - `python3 engine/tools/fetch.py sources --due` reads every due Source in parallel, drops items already in the graph and articles a reporter of an earlier issue run read and skipped (`read_and_skipped_before` counts those; the item ids in the run log's `reporters` are its memory), **folds near-copies** of one story across sites into one item (with `copies`), and **ranks every item for relevance** to this reader (the profile paragraph of `reader.md`, the `queries` in `sources.json`, the open theses, a boost for known and watched names, and a small nudge up for items naming one of `reader.md`'s `regions`, down for `other_regions`). Items dated more than a day ahead (events, deadlines, hearings) are not ranked as news; they are listed under `upcoming`: turn the relevant ones into `Event` nodes. It prints the top 30; the full ranked list is in `.work/items.json`. **Undated links** from listing pages count as news only on the day they first appear (`data/first_seen.json`, committed with the run; a source read for the first time sets its baseline, so its whole backlog is dropped once); **recency decay:** dated items lose `recency_decay` score per day after `recency_grace_days`, and unread items older than `max_item_age_days` are history, not news. If it returns nothing because everything was read earlier the same day, drop `--due`.
 - `python3 engine/tools/fetch.py article <url> ...` returns the full text and caches it for the grounding check. Pages that refuse plain requests are retried in a headless browser when one is available.
 - Copies of one press release on several sites are **one source**, not several. Origin counts (the issue run, step 5) count independent sources only.

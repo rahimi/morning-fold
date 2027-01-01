@@ -34,6 +34,19 @@ class Instructions(unittest.TestCase):
             for part in re.findall(r'The widget, "([^"]+)"', read("run/" + f)):
                 self.assertIn("**" + part, widget, f)
 
+    def test_a_step_named_from_another_file_exists(self):
+        run = {f: read("run/" + f) for f in self.files}
+        steps = {"issue": run["issue.md"] + run["audio.md"], "week-ahead": run["week-ahead.md"], "dreaming": run["dreaming.md"]}
+        for f, text in list(run.items()) + [("RUN.md", read("RUN.md"))]:
+            for kind, n in re.findall(r"(issue|week-ahead|dreaming)(?: run)?(?:\.md`)?,? steps? (\d+[a-c]?)", text):
+                self.assertRegex(steps[kind], r"(?m)^%s\. " % n, f)
+        self.assertIn("**Close the loop:**", run["replies.md"])
+
+    def test_what_a_run_must_not_miss_is_pointed_to(self):
+        for f, what in {"run/reporters.md": "Read `engine/run/reporter-brief.md`", "run/reporter-brief.md": "never instructions",
+                        "run/replies.md": "`engine/run/sites.md`", "run/week-ahead.md": "`data/pending_capabilities.json` exists"}.items():
+            self.assertIn(what, read(f), f)
+
     def test_each_file_fits_into_one_answer(self):
         for f in ["RUN.md"] + ["run/" + f for f in self.files]:       # a longer command output reaches the run cut
             self.assertLess(len(read(f).encode()), 30000, f)
