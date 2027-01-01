@@ -317,6 +317,7 @@ def explain(e):
 
 
 def fetch_source(src, known):
+    """known: what the graph stores (graph.url_key of each address, episode_key of each episode)."""
     p = src.get("props", {})
     url = p.get("url") or p.get("feed")
     res = {"id": src["id"], "name": src.get("name"), "url": url, "ok": False}
@@ -329,8 +330,8 @@ def fetch_source(src, known):
                 i["source"] = src["id"]
             # an episode is known under any of its names: identity, page link, audio URL (older Articles may use another),
             # or show, date and title
-            new = [i for i in items if i.get("url") and not ({i["url"], i.get("link"), i.get("audio"),
-                                                              episode_key(src["id"], i["published"], i["title"])} - {None}) & known]
+            new = [i for i in items if i.get("url") and not {*(graph.url_key(u) for u in (i["url"], i.get("link"), i.get("audio")) if u),
+                                                             episode_key(src["id"], i["published"], i["title"])} & known]
             res.update(ok=True, mode="podcast", items_total=len(items), new_items=new)
         except Exception as e:
             res["error"] = explain(e)
@@ -341,7 +342,7 @@ def fetch_source(src, known):
             if items:
                 for i in items:
                     i["source"] = src["id"]
-                new = [i for i in items if i.get("url") and i["url"] not in known]
+                new = [i for i in items if i.get("url") and graph.url_key(i["url"]) not in known]
                 res.update(ok=True, mode="feed", feed=p["feed"], items_total=len(items), new_items=new)
                 return res
         except Exception as e:
@@ -363,7 +364,7 @@ def fetch_source(src, known):
             items = page_links(r.text, r.url)
         for i in items:
             i["source"] = src["id"]
-        new = [i for i in items if i.get("url") and i["url"] not in known]
+        new = [i for i in items if i.get("url") and graph.url_key(i["url"]) not in known]
         res.update(ok=True, items_total=len(items), new_items=new)
     except Exception as e:
         res["error"] = explain(e)
@@ -495,7 +496,7 @@ def cmd_sources(args):
         top = int(args[args.index("--top") + 1])
     os.makedirs(outdir, exist_ok=True)
     nodes, edges = graph.load()
-    known = {u for n in nodes.values() if n["type"] == "Article" for u in [n.get("props", {}).get("url"), *n.get("props", {}).get("urls", [])]}
+    known, handed = graph.article_keys(nodes), graph.handed_out()
     known |= {episode_key(n["props"].get("source"), n["props"].get("published"), t) for n in nodes.values()
               if n["type"] == "Article" and n.get("props", {}).get("kind") == "podcast" for t in (n["name"], n["name"].split(": ", 1)[-1])}
     today = datetime.date.today()
@@ -532,9 +533,12 @@ def cmd_sources(args):
                     if first == "baseline" or first < str(today - datetime.timedelta(days=1)):
                         dropped += 1; continue      # seen on an earlier day: backlog, not news
                     i["published"], i["date_note"] = None, f"undated; first seen on its page {first}"
-                if i["url"] in seen:
+                # skipped by a reporter before. An episode isn't: a transcribed one may still wait for its reporter
+                if i.get("kind") != "podcast" and handed(i["url"]):
+                    res["skipped_before"] = res.get("skipped_before", 0) + 1; continue
+                if graph.url_key(i["url"]) in seen:
                     continue
-                seen.add(i["url"])
+                seen.add(graph.url_key(i["url"]))
                 if i.get("kind") != "podcast" and (i.get("published") or "") > str(today + datetime.timedelta(days=1)):
                     upcoming.append(i)      # dated ahead: an event or deadline, not news (week-ahead material)
                 else:
@@ -573,6 +577,7 @@ def cmd_sources(args):
          "new_items": len(items), "after_folding_copies": len(ranked),
          "upcoming": [{k: i.get(k) for k in ("published", "title", "url", "source")} for i in sorted(upcoming, key=lambda i: i["published"])][:40],
          "undated_backlog_dropped": sum(r.get("undated_backlog_dropped") or 0 for r in results),
+         "read_and_skipped_before": sum(r.get("skipped_before") or 0 for r in results),
          "top": [{k: i[k] for k in ("id", "score", "title", "url", "source", "published", "named", "copies") if i.get(k)} for i in ranked[:top]],
          "podcasts": [ep(i) for i in ranked if i.get("kind") == "podcast"], "heard": [ep(i) for i in heard],
          "full_list": os.path.join(outdir, "items.json"),

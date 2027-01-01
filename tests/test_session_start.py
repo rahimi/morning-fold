@@ -116,6 +116,7 @@ class StaleEngine(unittest.TestCase):
         self.git(self.d, "init", "-q", up)
         self.old = self.commit(up, "old")
         self.git(self.d, "init", "-q", self.home)
+        pathlib.Path(self.home, "reader.md").touch()
         self.git(self.home, "submodule", "--quiet", "add", up, "engine")
         self.new = self.commit(up, "new")
         self.git(self.home + "/engine", "fetch", "-q")
@@ -155,6 +156,26 @@ class StaleEngine(unittest.TestCase):
     def test_a_missing_engine_is_checked_out_whatever_the_source(self):
         self.git(self.home, "submodule", "--quiet", "deinit", "-f", "engine")
         self.assertEqual(self.start('{"source":"resume"}'), (self.new, "new"))
+
+    def test_with_a_second_repository_attached_it_finds_the_paper_below(self):
+        pathlib.Path(self.d, "up", "examples", "instance").mkdir(parents=True)
+        pathlib.Path(self.d, "up", "examples", "instance", "reader.md").touch()       # the engine's own example is none
+        self.assertEqual(self.start('{"source":"startup"}', CLAUDE_PROJECT_DIR=self.d), (self.new, "new"))
+
+    def test_two_papers_side_by_side_are_left_alone(self):
+        pathlib.Path(self.d, "other").mkdir()
+        pathlib.Path(self.d, "other", "reader.md").touch()
+        self.assertEqual(self.start('{"source":"startup"}', CLAUDE_PROJECT_DIR=self.d), (self.old, False))
+
+    def test_the_script_stays_in_the_paper_it_was_started_in(self):
+        os.makedirs(os.path.join(self.d, "bin"))
+        for tool in ("python3", "nohup"):           # nothing is installed or fetched here
+            p = pathlib.Path(self.d, "bin", tool)
+            p.write_text("#!/bin/sh\nexit 0\n"), p.chmod(0o755)
+        subprocess.run(["bash", os.path.join(ENGINE, "tools", "session_start.sh")], cwd=self.home, capture_output=True, timeout=60, env={
+            **HOOK_ENV, "CLAUDE_CODE_REMOTE": "true", "CLAUDE_PROJECT_DIR": self.d, "PATH": os.path.join(self.d, "bin") + ":" + os.environ["PATH"]})
+        self.assertTrue(os.path.exists(os.path.join(self.home, ".work", "session_start.log")))
+        self.assertFalse(os.path.exists(os.path.join(self.d, ".work")))
 
     def test_outside_the_cloud_nothing_moves(self):
         self.assertEqual(self.start('{"source":"startup"}', CLAUDE_CODE_REMOTE=""), (self.old, False))

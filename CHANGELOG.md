@@ -2,6 +2,17 @@
 
 What each engine release changes in a reader's paper, newest first. Instances take the latest release tag (`reader.md`'s `engine_updates`); the dreaming run installs it and tells the reader the first section below. "Instance changes" lists what an instance must change by hand or by the run before the release works; most releases have none.
 
+## 0.6.1
+
+### What changes in your paper
+- **An article a reporter read and skipped no longer comes back the next day.** Nothing remembered a skipped article, so it was listed, ranked and sometimes read again until it was three weeks old. `fetch.py sources` now drops a link that an earlier issue run handed to a reporter and whose text was read (`read_and_skipped_before` says how many), also when that link only redirects to the article; `graph.py seen` answers the same way. Still listed: a page that returned no text, an article only looked up on a weekend, and podcast episodes, since a transcribed one may still wait for its reporter.
+- **A stored article under a second address is no longer new.** A trailing slash, `www.`, `http` instead of `https`, a jump to the comments or tracking parameters (`utm_source` and the like) made it look like another article.
+- **A cloud session with a second repository attached starts properly.** With the engine attached next to the paper (as SETUP.md suggests when the engine can't be cloned), the session hook looked for the paper one folder too high and did nothing. It now finds the paper in the folder below.
+- **A cloud session without a branch works on `main`.** `instance.py sync` left such a session (a "detached HEAD") as it was and didn't say so. It now moves to `main` as it does from a session branch. In both cases, when the local `main` has commits of its own, the two are joined first (from a session branch they were dropped); what can't be joined stays as it is and is named. In the middle of a merge or rebase it changes nothing.
+
+### Instance changes
+- **The session hook:** run `python3 engine/tools/instance.py hook` and commit `.claude/settings.json` together with the engine update.
+
 ## 0.6.0
 
 ### What changes in your paper

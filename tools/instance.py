@@ -179,9 +179,13 @@ def cmd_init(args):
 # compaction: there only a missing engine is checked out, so a migration in progress (engine moved, not yet committed)
 # is never reset. 300 s is the cached setup's own limit; RUN.md re-runs
 # session_start.sh when a cloud session has no result from it.
+# A session with a second repository attached (the engine) starts in the folder that holds both: the paper is then the one
+# subfolder with a reader.md.
 PREFIX = '[ "$CLAUDE_CODE_REMOTE" = "true" ] || exit 0;'
+TO_PAPER = ('cd "$CLAUDE_PROJECT_DIR" 2>/dev/null || exit 0; '
+            '[ -e reader.md ] || { set -- */reader.md; [ $# = 1 ] && cd "${1%/*}" 2>/dev/null || exit 0; }; ')
 HOOK = {"type": "command", "timeout": 300,
-        "command": PREFIX + ' cd "$CLAUDE_PROJECT_DIR" || exit 0; '
+        "command": PREFIX + " " + TO_PAPER +
                    'if grep -q \'"source": *"startup"\' || [ ! -e engine/.git ]; then git submodule update --init -q engine; fi; '
                    'bash engine/tools/session_start.sh; exit 0'}
 
@@ -191,7 +195,7 @@ ROLES = ("reporter", "desk-check", "rival-read")
 
 # Before a compaction: usage.py counts the session's compactions from this record (a run log's `manifest`).
 COMPACT_HOOK = {"type": "command", "timeout": 10,
-                "command": 'cd "$CLAUDE_PROJECT_DIR" 2>/dev/null && python3 engine/tools/usage.py --compacted >/dev/null 2>&1; exit 0'}
+                "command": TO_PAPER + 'python3 engine/tools/usage.py --compacted >/dev/null 2>&1; exit 0'}
 HOOKS = {"SessionStart": HOOK, "PreCompact": COMPACT_HOOK}
 
 
@@ -753,11 +757,11 @@ def endpoints(ref, res):
     res.setdefault("dangling_endpoints", []).extend(lost) if lost else None
 
 
-def merge(ref, res):
+def merge(ref, res, nxt=None):
     """Merge one ref into HEAD: known conflicts are resolved, any other aborts this merge only. True when merged."""
     g = lambda *a: git("-C", paths.HOME, *a)
     b = ref.split("/", 1)[1]
-    nxt = f"git merge {ref}, resolve, git commit; or drop it: git push origin --delete {b}"
+    nxt = nxt or f"git merge {ref}, resolve, git commit; or drop it: git push origin --delete {b}"
     started = g("merge", "-q", "--no-commit", ref) is not None
     if g("rev-parse", "-q", "--verify", "MERGE_HEAD") is None:     # a fast-forward, or the merge never started
         return started or res["conflicts"].append({"branch": ref, "paths": ["(merge did not start)"], "next": nxt})
@@ -811,10 +815,46 @@ def cmd_sync(args):
                                       "refs/remotes/origin/") or "").split() if r.startswith("origin/") and r != "origin/HEAD"]
     has = lambda ref: g("merge-base", "--is-ancestor", ref, "HEAD") is not None
     session = lambda b, digit="": re.fullmatch(r"(claude/[\w.-]+|%s)-%s[a-z0-9]{6}" % (re.escape(main), digit), b)
-    if cur and cur != main and session(cur):     # a cloud session branch: work on main, so no branch is left behind
-        if g("checkout", "-q", "-B", main) is not None:
+    engine0 = g("rev-parse", "HEAD:engine")
+
+    def engine_follows():
+        if g("rev-parse", "HEAD:engine") != engine0:
+            res["engine_changed"] = True
+            if os.path.exists(os.path.join(paths.HOME, "engine", ".git")):
+                g("submodule", "update", "-q", "--init", "engine")   # else the next `git add -A` puts the old pointer back
+
+    def deepen():
+        if g("rev-parse", "--is-shallow-repository") == "true":
+            res["unshallowed"] = g("fetch", "-q", "--unshallow", "origin") is not None
+
+    move, leave = None, cur == "" or cur not in (None, main) and session(cur)
+    busy = [f for f in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "BISECT_LOG")
+            if os.path.exists(os.path.join(paths.HOME, g("rev-parse", "--git-path", f) or f))]
+    if busy and leave:      # a switch would end it half-way
+        report({**res, "conflicts": [{"branch": cur or None, "paths": [f"(git is in the middle of something: {busy[0]})"],
+                                      "next": "finish or abort it (git status says how), then sync again"}]})
+    if leave:      # a cloud session branch, or a detached HEAD: work on main, so no branch is left behind, and main keeps every commit
+        deepen()       # a shallow clone can't tell which side is ahead
+        mine = "refs/heads/" + main
+        if g("rev-parse", "-q", "--verify", mine) is None or has(mine):
+            move = ["-B", main]
+        elif g("merge-base", "--is-ancestor", "HEAD", mine) is not None:
+            move = [main]
+        elif g("status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all"):
+            res["conflicts"].append({"branch": main, "paths": [f"({main} has commits this HEAD lacks, and the working tree has changes: commit first)"]})
+        else:          # both have commits of their own: join them here first
+            import graph
+            with graph.locked():
+                if merge(mine, res, f"git merge {main}, resolve, git commit, then sync again"):
+                    move = ["-B", main]
+    if move:
+        r = subprocess.run(["git", "-C", paths.HOME, "checkout", "-q", *move], capture_output=True, text=True)
+        if r.returncode and not cur:
+            res["conflicts"].append({"branch": main, "paths": [f"(HEAD stays on no branch: {(r.stderr.strip().splitlines() or ['?'])[0][:200]})"]})
+        if not r.returncode:
             g("branch", "-q", "--set-upstream-to", "origin/" + main)
-            res["switched"] = {"from": cur, "to": main}
+            res["switched"] = {"from": cur or "(detached)", "to": main}
+            engine_follows()
             cur = main
             hook = os.path.join(paths.HOME, g("rev-parse", "--git-path", "hooks/pre-push") or ".git/hooks/pre-push")
             if not os.path.exists(hook) or "morning-fold" in open(hook, encoding="utf-8", errors="replace").read():
@@ -832,9 +872,7 @@ def cmd_sync(args):
                 res["switched"]["guard"] = "pre-push refuses session branches"
 
     def pull():
-        engine0 = g("rev-parse", "HEAD:engine")
-        if g("rev-parse", "--is-shallow-repository") == "true":
-            res["unshallowed"] = g("fetch", "-q", "--unshallow", "origin") is not None
+        deepen()
         if g("fetch", "-q", "--prune", "origin", "+refs/heads/*:refs/remotes/origin/*") is None:
             res["conflicts"].append({"branch": None, "paths": ["(fetch failed)"]})
         import graph
@@ -853,10 +891,7 @@ def cmd_sync(args):
                     res["skipped"].append({"branch": ref, "why": why})     # never merged: the reader's own
                 elif merge(ref, res):
                     res["merged"].append(ref)
-        if g("rev-parse", "HEAD:engine") != engine0:
-            res["engine_changed"] = True
-            if os.path.exists(os.path.join(paths.HOME, "engine", ".git")):
-                g("submodule", "update", "-q", "--init", "engine")   # else the next `git add -A` puts the old pointer back
+        engine_follows()
 
     try:
         pull()

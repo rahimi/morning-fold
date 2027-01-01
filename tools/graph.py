@@ -10,7 +10,8 @@ All paths are the reader's instance (see tools/paths.py: HOME), never the engine
 
 Every command prints JSON. Run `python3 tools/graph.py help` for usage.
 """
-import sys, os, json, re, hashlib, unicodedata, datetime, collections
+import sys, os, json, re, hashlib, unicodedata, datetime, collections, glob
+from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paths  # noqa: E402
@@ -509,6 +510,41 @@ def item_id(url):
     return hashlib.sha1(url.encode()).hexdigest()[:12]
 
 
+_TRACKING = re.compile(r"(utm_\w+|fbclid|gclid|dclid|msclkid|mc_[ce]id)=", re.I)
+_ON_PAGE = re.compile(r"comments?|respond|comment-\d+|:~:.*", re.I)      # any other fragment may be the entry: release-notes#June_2
+
+
+def url_key(url):
+    """For comparing two addresses, never for reading or storing one: without what differs between two links to one
+    page (scheme, "www.", the host's case, a trailing slash, tracking parameters, a jump to the comments)."""
+    try:
+        s = urlsplit(url)
+    except ValueError:
+        return url
+    q = "&".join(x for x in s.query.split("&") if not _TRACKING.match(x))
+    return s.netloc.lower().removeprefix("www.") + s.path.rstrip("/") + (q and "?" + q) \
+        + ("" if _ON_PAGE.fullmatch(s.fragment) else s.fragment and "#" + s.fragment)
+
+
+def article_keys(nodes):
+    """The url_key of every address a stored Article has."""
+    return {url_key(u) for n in nodes.values() if n["type"] == "Article"
+            for u in [n.get("props", {}).get("url"), *n.get("props", {}).get("urls", [])] if u}
+
+
+def handed_out():
+    """A test for addresses: an earlier issue run gave this one to a reporter (its run log's `reporters`) and the text was
+    read (it is in the archive, under the address asked for). Stored or skipped, it has had its chance. Not so: an
+    article that could not be read, one looked up on another day for a date, and the work of a run that broke off."""
+    ids = set()
+    for f in glob.glob(os.path.join(ROOT, "runs", "*-issue*.json")):
+        try:
+            ids.update(re.findall(r"\b[0-9a-f]{12}\b", json.dumps(json.load(open(f, encoding="utf-8")).get("reporters"))))
+        except (OSError, ValueError, AttributeError):
+            pass
+    return lambda url: item_id(url) in ids and os.path.exists(archive_path(url))
+
+
 def log_refusal(nodes, e):
     """A quote the grounding check refused, appended to <work>/refusals.jsonl with the item it concerns (null when the
     source has no URL): the run's record joins it to the reporter batch and the story; it never fails a write."""
@@ -905,10 +941,9 @@ def cmd_changes(args):
 
 
 def cmd_seen(args):
-    """seen <url> [<url>...]  which article URLs are already in the graph."""
-    nodes, _ = load()
-    urls = {n.get("props", {}).get("url") for n in nodes.values() if n["type"] == "Article"}
-    out({u: (u in urls) for u in args})
+    """seen <url> [<url>...]  which addresses are done: stored as an Article, or read by a reporter of an earlier issue run."""
+    keys, handed = article_keys(load()[0]), handed_out()
+    out({u: url_key(u) in keys or handed(u) for u in args})
 
 
 def cmd_merge(args):
@@ -1660,7 +1695,7 @@ def cmd_help(args):
         "score": "track record: Brier scores of resolved theses; early-signal log (hit rate, lead days, open signals to check)",
         "list --type T [--where k=v]": "all nodes of a type",
         "changes --since YYYY-MM-DD": "what was added or changed",
-        "seen <url>...": "which article URLs are already stored",
+        "seen <url>...": "which addresses are done: stored as an Article, or read by a reporter of an earlier issue run",
         "upsert [file.json]": "add/update {nodes:[], edges:[]} (stdin if no file); embeds automatically",
         "--as reporter|editor (any write command; FOLD_ROLE)": "the writer's role, the editor without one: a reporter writes facts about the world, never Rule, Reader, Thesis, Question, Story, Issue or Signal nodes, never changes a known Source",
         "merge <keep> <drop>": "resolve duplicates",
