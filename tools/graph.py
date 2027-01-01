@@ -974,7 +974,8 @@ def cmd_merge(args):
         return out({"error": "need two different existing nodes"})
     k, d = nodes[keep], nodes.pop(drop)
     k["aliases"] = sorted(set(k.get("aliases", [])) | set(d.get("aliases", [])) | {d.get("name", "")} - {k["name"], ""})
-    k.setdefault("props", {}).update({x: y for x, y in d.get("props", {}).items() if x not in k["props"]})
+    k.setdefault("props", {}).update({x: y for x, y in d.get("props", {}).items() if x not in k["props"]
+                                      and not (x == "status" and k["type"] == "Rule")})      # a retired rule never retires the kept one
     urls = {d.get("props", {}).get("url"), *d.get("props", {}).get("urls", [])} - {k["props"].get("url"), None}
     if urls:          # a merged Article's url stays: quotes copied from its text still ground (source_text)
         k["props"]["urls"] = sorted(set(k["props"].get("urls", [])) | urls)

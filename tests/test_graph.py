@@ -445,6 +445,17 @@ class Roles(unittest.TestCase):
         self.assertEqual([p["warning"] for p in w(text="Ask the source twice, by mail.", props=src)], ["was retired, active again"])
         self.assertEqual((row()["status"], shown()), ("active", True))
 
+    def test_merging_a_retired_rule_leaves_the_kept_one_active(self):
+        home = tmp_home(self)
+        add_nodes(home, [{"id": "rule:kept", "type": "Rule", "name": "Ask twice", "text": "x", "props": {"helpful": 2}},
+                         {"id": "rule:old", "type": "Rule", "name": "Ask again", "text": "y", "props": {"status": "retired", "origin": "editor"}}])
+        run("graph.py", "merge", "rule:kept", "rule:old", home=home)       # writes the nodes, then fails on the dummy embedding model
+        with open(os.path.join(home, "graph", "nodes.jsonl"), encoding="utf-8") as f:
+            nodes = {n["id"]: n for n in map(json.loads, f)}
+        self.assertNotIn("rule:old", nodes)
+        self.assertEqual(nodes["rule:kept"]["props"], {"helpful": 2, "origin": "editor"})       # other props still carry over
+        self.assertIn("Ask twice", [r["name"] for r in run_json("graph.py", "brief", home=home)["rules"]])
+
     def test_role_on_the_command_line(self):
         rid = "rule:vendor-claims-need-a-customer"
         env = {"FOLD_ROLE": ""}
