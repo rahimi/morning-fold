@@ -6,14 +6,11 @@ What each engine release changes in a reader's paper, newest first. Instances ta
 
 ### What changes in your paper
 - **Each run reads its whole start-up view, with every learned rule in full.** In a grown paper that view was longer than a run gets to see at once, and a rule was cut after 200 characters. Now it comes page by page. A learned rule still goes before the engine's method, but it can't lift a protection: what is private, and what needs your yes.
-- **The reply box tells you again whether your line was sent.** It had gone silent, also when sending failed.
+- **The reply box tells you again whether your line was sent.** It had gone silent, also when sending failed. If your paper has its own `site/desk_snippet.html`, it stays silent until the `send.addEventListener('click', …)` block there is replaced with the one in `engine/site/desk_snippet.html` and `python3 engine/tools/sync_snippets.py --instance` has run.
 - **The Saturday upkeep starts with what matters to you.** It first checks the weakly supported facts behind printed stories and open theses, and rewrites the summaries of the 20 companies, people and projects with the most news that week. It no longer deletes facts because they look unimportant, and a rule it retires is kept but no longer followed.
 - **The week ahead sees all its dates.** A long list of events was cut without a word; the run now asks for the days it needs and is told when a list is cut.
 - **A normal day reads about 25 to 35 articles** (before: 30 to 60).
 - The run's record now counts which of the engine's tools each role used (their names, never what was searched or read) and keeps the second draft when the desk check ran twice.
-
-### Instance changes
-- Only for a paper with its own `site/desk_snippet.html`: its reply box stays silent until you replace the `send.addEventListener('click', …)` block there with the one in `engine/site/desk_snippet.html` and run `python3 engine/tools/sync_snippets.py --instance`. Without that file there is nothing to change.
 
 ## 0.6.2
 
