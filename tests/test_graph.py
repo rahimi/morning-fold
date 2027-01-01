@@ -430,6 +430,21 @@ class Roles(unittest.TestCase):
                                                   "dst": th}]})
         self.assertEqual(self.errors(res), [])                                         # the editor links theses
 
+    def test_a_retired_rule_written_anew_is_active_again(self):
+        home = tmp_home(self)
+        w = lambda **n: upsert(self, home, {"nodes": [{"type": "Rule", "name": "Ask twice", **n}]})["problems"]
+        src = {"source": "engine:0.6.3"}
+        row = lambda: next(r for r in run_json("graph.py", "audit", home=home)["rules"] if r["name"] == "Ask twice")
+        shown = lambda: "Ask twice" in [r["name"] for r in run_json("graph.py", "brief", home=home)["rules"]]
+        w(text="Ask the source twice.", props=src)
+        self.assertEqual((row()["status"], shown()), ("active", True))
+        w(text="Ask the source twice.", props={**src, "status": "retired"})
+        self.assertEqual((row()["status"], shown()), ("retired", False))
+        self.assertEqual(w(props={**src, "helpful": 1}), [])                       # no text: a count, not the rule anew
+        self.assertEqual(row()["status"], "retired")
+        self.assertEqual([p["warning"] for p in w(text="Ask the source twice, by mail.", props=src)], ["was retired, active again"])
+        self.assertEqual((row()["status"], shown()), ("active", True))
+
     def test_role_on_the_command_line(self):
         rid = "rule:vendor-claims-need-a-customer"
         env = {"FOLD_ROLE": ""}

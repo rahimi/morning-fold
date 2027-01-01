@@ -612,6 +612,10 @@ def upsert(data):
             cur["aliases"] = sorted(set(cur.get("aliases", [])) | set(n["aliases"]) - {cur["name"]})
         if n.get("props"):
             cur.setdefault("props", {}).update(n["props"])
+        if cur["type"] == "Rule" and n.get("text") and "status" not in (n.get("props") or {}) \
+                and cur.get("props", {}).get("status") == "retired":
+            del cur["props"]["status"]      # a retired rule written anew counts again
+            problems.append({"node": nid, "warning": "was retired, active again"})
         if n.get("sources"):
             cur["sources"] = sorted(set(cur.get("sources", [])) | set(n["sources"]))
         if new and cur["type"] == "Source":     # a source a reporter cites is not one the reader chose: never read it
@@ -1535,7 +1539,8 @@ def cmd_audit(args):
                  "failures": n.get("props", {}).get("failures"), "stories": n.get("props", {}).get("stories", 0),
                  "articles": read[n["id"]]}
                 for n in nodes.values() if n["type"] == "Source"]
-    rules = [{"id": n["id"], "name": n["name"], "text": n.get("text"), "created": n.get("created")}
+    rules = [{"id": n["id"], "name": n["name"], "text": n.get("text"), "created": n.get("created"),
+              "status": n.get("props", {}).get("status", "active")}
              for n in nodes.values() if n["type"] == "Rule"]
     # a list longer than its cap keeps its first half (in its own order; for duplicates and group pairs, the most likely)
     # and fills the rest with the next slice of the remainder each week, so items a pass leaves open don't hide the rest
@@ -1807,7 +1812,7 @@ def cmd_help(args):
         "reindex": "rebuild the vector cache; --new: embed only what is missing or changed",
         "seed [--sync] [--no-embed]": "add Source nodes from sources.json and Thesis nodes from theses.json that the graph lacks; --sync also updates existing sources' url, feed, kind, group, lang, cadence, status from the file (counters stay)"},
         "node_shapes": {
-            "Rule": "name = the lesson in a few words, text = the rule and why, props {origin, source: reply:<doc id>|answer:<doc id>|runs/<date>-<kind>.json|engine:<version> (required on every Rule write; never an article), helpful, harmful, status: retired (kept, but left out of brief)}",
+            "Rule": "name = the lesson in a few words, text = the rule and why, props {origin, source: reply:<doc id>|answer:<doc id>|runs/<date>-<kind>.json|engine:<version> (required on every Rule write; never an article), helpful, harmful, status: retired (kept, but left out of brief; a write with text and no status makes it active again)}",
             "Thesis": "name, text = claim, props {claim, probability, resolves, status: open|resolved_true|resolved_false|withdrawn, origin: reader|editor, history: [{date, probability, why}]}",
             "Signal": "name = the claim, text = what was seen where, props {published, kind, status: open|confirmed|refuted, confirmed_on, confirmed_by, last_checked}",
             "Source": "props {url, feed, kind, group, lang, cadence, status, last_read, failures, failed_on, stories} (fetch.py sources sets last_read, failures, failed_on; audit counts its articles of the last 30 days)",
