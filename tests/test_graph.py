@@ -61,6 +61,35 @@ class Graph(unittest.TestCase):
         self.assertEqual([(a["qid"], a["acted"]) for a in b["recent_answers"]], [("done", "audio stays on")])
         self.assertEqual(b["reactions_30d"], {"by_kicker": {"People moves": {"more": 1}}, "by_entity": {"Tallyfern": {"more": 1}}})
 
+    def test_audit_puts_what_the_paper_leans_on_first_and_names_the_weeks_entities(self):
+        home = tmp_home(self)
+        d = lambda k: (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=k)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        art = lambda i: {"id": f"article:{i}", "type": "Article", "name": i}
+        weak = lambda i, src, **f: {"id": i, "src": "company:tallyfern", "rel": "USES", "dst": "company:halcyon-mutual", "created": d(30),
+                                    "confidence": 0.5, "source": f"article:{src}", **f}
+        add_nodes(home, [
+            *map(art, ("printed", "open", "closed", "other")), {"id": "story:s", "type": "Story", "name": "S"},
+            {"id": "thesis:open", "type": "Thesis", "name": "Open", "props": {"probability": 0.5}},
+            {"id": "thesis:closed", "type": "Thesis", "name": "Closed", "props": {"status": "resolved_true"}},
+            *({"id": f"company:c{k}", "type": "Company", "name": f"Quillmark {k}", "text": "t"} for k in range(25)),
+        ], [*(weak(f"e:a{k:02}", "other") for k in range(70)),
+            weak("e:b-closed", "closed"), weak("e:c-printed", "printed"), weak("e:d-thesis", "open"),
+            weak("e:e-also", "other", also=[{"source": "article:printed"}]),
+            {"id": "e:cites", "src": "story:s", "rel": "CITES", "dst": "article:printed"},
+            {"id": "e:for", "src": "article:open", "rel": "EVIDENCE_FOR", "dst": "thesis:open"},
+            {"id": "e:against", "src": "article:closed", "rel": "EVIDENCE_AGAINST", "dst": "thesis:closed"},
+            # this week: company k has k new facts; older, backfilled and bookkeeping edges count for none
+            *({"id": f"e:n{k}-{j}", "src": f"company:c{k}", "rel": "LAUNCHED", "dst": "article:other", "created": d(2)}
+              for k in range(25) for j in range(k)),
+            *({"id": f"e:o{j}", "src": "company:c0", "rel": "LAUNCHED", "dst": "article:other", "created": d(9)} for j in range(40)),
+            *({"id": f"e:h{j}", "src": "company:c0", "rel": "LAUNCHED", "dst": "article:other", "created": d(2), "backfill": True} for j in range(40)),
+            *({"id": f"e:m{j}", "src": "story:s", "rel": "ABOUT", "dst": "company:c0", "created": d(2)} for j in range(40))])
+        audit = run_json("graph.py", "audit", home=home)
+        ids = [f["id"] for f in audit["verify_weak_facts"]]
+        mine = [i for i in ids if i != "e:ba6ab58b1e7af40a"]          # the example's own, first too: its story is printed
+        self.assertEqual((mine[:4], audit["weak_count"]), (["e:c-printed", "e:d-thesis", "e:e-also", "e:a00"], 75))
+        self.assertEqual([(e["id"], e["new_facts"]) for e in audit["most_new_facts"]], [(f"company:c{k}", k) for k in range(24, 4, -1)])
+
     def test_list_filters_and_sorts_by_date_and_says_when_it_is_cut(self):
         home = tmp_home(self)
         dates = {"late": "2031-05-18", "mid": "2031-05-14", "early": "2031-05-12", "before": "2031-05-11", "after": "2031-05-19",

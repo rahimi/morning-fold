@@ -1457,6 +1457,14 @@ def cmd_audit(args):
     weak = [edge_view(e, nodes) for e in edges.values()
             if e["rel"] not in ("FROM", "CITES", "CONTAINS", "ABOUT", "PREFERS")
             and not e.get("verified") and (float(e.get("confidence") or 1) < 0.8 or e.get("grounded") == "unchecked")]
+    # first those the paper leans on: their source is an article a printed story cites or an open thesis's evidence rests on
+    is_ = lambda i, t: nodes.get(i, {}).get("type") == t
+    used = {e["dst"] for e in edges.values() if e["rel"] == "CITES" and is_(e["src"], "Story")}
+    for e in edges.values():
+        if e["rel"] in ("EVIDENCE_FOR", "EVIDENCE_AGAINST") and is_(e["dst"], "Thesis") \
+                and nodes[e["dst"]].get("props", {}).get("status", "open") == "open":
+            used |= {x for x in (e["src"], e.get("source")) if is_(x, "Article")}
+    weak.sort(key=lambda f: not used & {x.get("source") for x in [f, *edges[f["id"]].get("also", [])]})
     # duplicate candidates among entities (strict name similarity), most similar first; group pairs: one organisation's
     # name is part of the other's ("Acme" and "Acme Re": a brand and its group, rarely one entity), most facts first. A pair joined by any
     # fact (PARENT_OF) or by NOT_SAME_AS (checked in an earlier pass: two entities) is known to be two
@@ -1502,6 +1510,12 @@ def cmd_audit(args):
     orphans = [brief(n) for n in nodes.values() if n["type"] in ACTOR_TYPES + ("Topic",)
                and not any(n["id"] in (e["src"], e["dst"]) for e in edges.values())]
     thin = [brief(n) for n in ents if not n.get("text")]
+    # whose summaries to rewrite: the entities with the most facts about the world written in the last seven days
+    week_ago = str(today - datetime.timedelta(days=7))
+    new = collections.Counter(x for e in edges.values() if (e.get("created") or "")[:10] >= week_ago and not e.get("backfill")
+                              and e["rel"] not in PAPER_RELS | {"EVIDENCE_FOR", "EVIDENCE_AGAINST", "SUPPORTS"}
+                              for x in (e["src"], e["dst"]) if nodes.get(x, {}).get("type") in ACTOR_TYPES)
+    gained = [brief(nodes[i], {"new_facts": c}) for i, c in new.most_common(20)]
     # facts whose source (or an `also` source) names a node id that no longer exists, e.g. an Article merged away
     dangling = [edge_view(e, nodes) for e in edges.values() if any(
         s and re.match(r"[a-z]+:(?!//)", str(s)) and s not in nodes for s in [e.get("source")] + [a.get("source") for a in e.get("also", [])])]
@@ -1533,7 +1547,7 @@ def cmd_audit(args):
                              f"\"current_on\": \"{today}\"}}]}}; audit skips it for 183 days",
          "conflicts": window("conflicts", conflicts, 20),
          "supersession_candidates": window("supersession_candidates", superseded, 40), "orphans": window("orphans", orphans, 40),
-         "entities_without_summary": window("entities_without_summary", thin, 60),
+         "entities_without_summary": window("entities_without_summary", thin, 60), "most_new_facts": gained,
          "dangling_sources": window("dangling_sources", dangling, 40), "dangling_count": len(dangling),
          "rule_breaks": window("rule_breaks", rule_breaks(nodes, edges), 40), "capped": capped,
          "sources": src_fail, "rules": rules})
@@ -1762,7 +1776,7 @@ def cmd_help(args):
         "brief [--out FILE] [--page N]": "START HERE: start-up view (reader, rules, open questions, recent answers, open theses, what was printed, reactions, facts since last issue, key entities); alone as JSON; --out writes the JSON to FILE and prints it as text, in pages that each name the next",
         "dossier <id|name>... [--days 90] [--q \"archive question\"] [--no-passages]": "before writing a story: its entities' recent and older facts with outlets, conflicts, invalidations, linked theses, earlier stories, signals, archive passages",
         "patterns [--days 14] [--min 3] [--all]": "story candidates from the memory: entities with several new facts from >= 2 independent outlets, not printed in the last 7 days",
-        "audit": "work list for the Saturday dreaming pass (weak facts, duplicates, group pairs, stale roles, conflicts, orphans)",
+        "audit": "work list for the Saturday dreaming pass (weak facts, those behind printed stories and open theses first; duplicates, group pairs, stale roles, conflicts, orphans, the 20 entities with the most new facts of the week)",
         "stats": "counts by node type and relation",
         "search \"text\" [--type T] [--k N] [--edges]": "find by meaning and name; --edges includes facts",
         "get <id|name>": "a node with its facts",
