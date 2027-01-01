@@ -8,9 +8,9 @@ cache missing or behind the records brings it up to date first. Needs: pip insta
 
 All paths are the reader's instance (see tools/paths.py: HOME), never the engine checkout.
 
-Every command prints JSON. Run `python3 tools/graph.py help` for usage.
+Every command prints JSON (`brief --out` and `--page`: text). Run `python3 tools/graph.py help` for usage.
 """
-import sys, os, json, re, hashlib, unicodedata, datetime, collections, glob
+import sys, os, json, re, hashlib, unicodedata, datetime, collections, glob, shlex
 from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1020,8 +1020,72 @@ def published(e, nodes):
     return (a or e.get("valid_from") or "")[:10]
 
 
+PAGE = 25_000       # characters a page of brief's text holds: a Bash answer over about 30,000 comes back as a short preview
+
+
+def brief_lines(b):
+    """brief's data as text, a section per key in the order a run needs them, each item on a line of its own (a rule's or
+    reader.md's text keeps its line breaks)."""
+    row = lambda *xs: "- " + " · ".join(" ".join(str(x).split()) for x in xs if x not in (None, "", [], {}))
+    listed = lambda xs: ", ".join(map(str, xs)) if isinstance(xs, list) else xs
+    lines = []
+
+    def section(name, rows):
+        lines.extend(["", f"=== {name} ===", *rows])
+    last, rd = b["last_issue"], b["reader"]
+    settings = rd.get("settings") or {"beats": rd.get("beats")}
+    lines += [f"today {b['today']} · last issue: " + (f"{last['date']} (number {last['number'] or '?'})" if last else "none yet"),
+              "ids, notes and every other field: the JSON (brief alone, or brief --out FILE)"]
+    section("reader" + (f": {rd['file']}" if rd.get("file") else ""),
+            [row(f"{k}: {json.dumps(v, ensure_ascii=False)}") for k, v in settings.items() if v is not None] + ["", *(rd.get("text") or "").strip().split("\n")])
+    section(f"rules ({len(b['rules'])})", [x for r in b["rules"] for x in
+            f"- {r['name']}: {r['why']} (helpful {r['helpful']}, harmful {r['harmful']})".split("\n")])
+    section(f"open_questions ({len(b['open_questions'])})", [
+        row(q["id"], q["question"], q["status"], q.get("repeat") and ("weekly, due" if q["due"] else "weekly, not due"),
+            q["options"] and f"options: {listed(q['options'])}", q["asked"] and f"asked: {listed(q['asked'])}", q["why"])
+        for q in b["open_questions"]])
+    section(f"recent_answers ({len(b['recent_answers'])})", [
+        row(a["qid"], a["question"], a["answer"], a["answered_on"], a["acted"] and f"acted: {a['acted']}") for a in b["recent_answers"]])
+    section(f"open_theses ({len(b['open_theses'])})", [
+        row(t["name"], f"p {t['p']}" + (f" (before: {t['prev']})" if t["prev"] is not None else ""),
+            t["resolves"] and f"resolves {t['resolves']}", t["last_why"]) for t in b["open_theses"]])
+    section("printed_last_7_days", [x for ed in b["printed_last_7_days"] for x in
+            [" ".join(filter(None, (ed["date"], ed["edition"]))) + ":", *map(row, ed["stories"]),
+             *(row("in brief", a) for a in ed.get("also_noted", []))]])
+    section("reactions_30d", [row(by[3:], k, listed([f"{v} {n}" for v, n in c.items()]))        # by_kicker, by_entity
+                              for by, ks in b["reactions_30d"].items() for k, c in ks.items()])
+    facts, n = b["facts_since_last_issue"], b["facts_since_count"]
+    section(f"facts_since_last_issue ({n})", [
+        row(f.get("valid_from") or f.get("observed"), f["fact"], f.get("confidence"), f.get("source"), f.get("quote") and f'"{f["quote"]}"')
+        for f in facts] + ([f"{len(facts)} of {n} shown, the latest by date; {n - len(facts)} more: graph.py changes --since "
+                            f"{last['date'] if last else b['today']}"] if n > len(facts) else []))
+    section("most_connected", [row(w["name"], w["type"], f"{w['facts']} facts") for w in b["most_connected"]])
+    section("sources", [row(listed([f"{n} {s}" for s, n in b["sources"].items()])),
+                        row(listed([f"{n} {k}" for k, n in b["graph"].items()]) + " in the graph")])
+    return lines
+
+
+def brief_pages(lines, call):
+    """The lines in pages of at most PAGE characters, each but the last ending with the command for the next. Split only
+    between lines; a line longer than a page is split at a space."""
+    foot = lambda n, of: f"\n--- page {n} of {of}" + (f", next: {call} --page {n + 1}" if n < of else ", the last")
+    room, pages = PAGE - len(foot(998, 999)) - 1, [""]
+    for line in lines:
+        while line is not None:
+            cut = len(line) if len(line) < room else line.rfind(" ", 1, room) if " " in line[1:room] else room - 1
+            part, line = line[:cut], line[cut:] or None
+            if len(pages[-1]) + len(part) + 1 > room:
+                pages.append("")
+            pages[-1] += part + "\n"
+    return [p + foot(i, len(pages)) for i, p in enumerate(pages, 1)]
+
+
 def cmd_brief(args):
-    """The small start-up layer: everything a run should know first, in one compact view."""
+    """brief [--out FILE] [--page N]  what a run should know first. Alone: JSON. --out: the JSON goes to FILE and the same as
+    text to stdout, in pages; --page N prints page N of that text."""
+    opt = {k: (args[args.index(k) + 1:] or [""])[0] for k in ("--out", "--page") if k in args}
+    if opt.get("--out", "x")[:2] in ("", "--") or not opt.get("--page", "1").isdecimal():
+        return out({"error": "usage: brief [--out FILE] [--page N]"})
     nodes, edges = load()
     today = now()[:10]
     issues = sorted((n for n in nodes.values() if n["type"] == "Issue"),
@@ -1029,13 +1093,15 @@ def cmd_brief(args):
     last = issues[-1] if issues else None
     since = (last or {}).get("props", {}).get("date") or (last or {}).get("created", "")[:10] or today
     theses = [n for n in nodes.values() if n["type"] == "Thesis" and n.get("props", {}).get("status", "open") == "open"]
+    clip = lambda s, n: s if len(s) <= n else s[:n - 1] + "…"      # a cut text says that it is cut
     def tline(t):
         p = t.get("props", {}); h = p.get("history", [])
         prev = h[-2]["probability"] if len(h) > 1 else None
         return {"id": t["id"], "name": t["name"], "p": p.get("probability"), "prev": prev,
-                "resolves": p.get("resolves"), "last_why": (h[-1].get("why", "")[:160] if h else "")}
-    rules = [{"name": r["name"], "why": (r.get("text") or "")[:200], "helpful": r.get("props", {}).get("helpful", 0),
-              "harmful": r.get("props", {}).get("harmful", 0)} for r in nodes.values() if r["type"] == "Rule"]
+                "resolves": p.get("resolves"), "last_why": clip(h[-1].get("why", ""), 160) if h else ""}
+    rules = [{"name": r["name"], "why": r.get("text") or "", "helpful": r.get("props", {}).get("helpful", 0),
+              "harmful": r.get("props", {}).get("harmful", 0)} for r in nodes.values()
+             if r["type"] == "Rule" and r.get("props", {}).get("status") != "retired"]
     recent = [edge_view(e, nodes) for e in edges.values()
               if live(e) and (e.get("created") or "") >= since
               and (not e.get("backfill") or published(e, nodes) >= since)
@@ -1068,13 +1134,13 @@ def cmd_brief(args):
             also = [also]
         also = list(also) + list(iss.get("in_brief") or [])
         if also:
-            ed["also_noted"] = [a if isinstance(a, str) else (a.get("headline") or a.get("text") or "")[:160] for a in also]
+            ed["also_noted"] = [a if isinstance(a, str) else clip(a.get("headline") or a.get("text") or "", 160) for a in also]
         printed.append(ed)
     month_ago = (datetime.date.fromisoformat(today) - datetime.timedelta(days=30)).isoformat()
     def qline(q):     # asked twice without an answer: unanswered, never asked again (RUN.md, the questions ledger)
         p = q.get("props", {})
         st = "unanswered" if len(p.get("asked", [])) >= 2 else "open"
-        line = {"id": q["id"], "qid": p.get("qid"), "question": q["name"], "why": (q.get("text") or "")[:200],
+        line = {"id": q["id"], "qid": p.get("qid"), "question": q["name"], "why": clip(q.get("text") or "", 200),
                 "options": p.get("options"), "asked": p.get("asked", []), "status": st}
         if p.get("repeat") == "weekly":     # asked again each week until answered: open, due 7 days after it was last asked
             line.update(status="open", repeat="weekly", due=max((a for a in p.get("asked") or [] if isinstance(a, str)), default="") <= week_ago)
@@ -1089,7 +1155,7 @@ def cmd_brief(args):
         for key, bucket in [(st["props"].get("kicker"), "by_kicker")] + [(a, "by_entity") for a in about]:
             if key:
                 reactions[bucket][key].update({k: v for k, v in r.items() if k in ("more", "less", "off") and v})
-    out({"today": today, "last_issue": last and {"number": last.get("props", {}).get("number"), "date": since},
+    b = {"today": today, "last_issue": last and {"number": last.get("props", {}).get("number"), "date": since},
          "reader": ({"file": rd["path"], "settings": rd["meta"], "text": rd["text"]} if rd["path"]
                     else {"text": reader_node.get("text"), "beats": reader_node.get("props", {}).get("beats")}),
          "printed_last_7_days": printed,
@@ -1102,7 +1168,14 @@ def cmd_brief(args):
          "reactions_30d": {b: {k: dict(c) for k, c in v.items()} for b, v in reactions.items()},
          "facts_since_last_issue": recent[:40], "facts_since_count": len(recent),
          "most_connected": watched, "sources": dict(src),
-         "graph": {"nodes": len(nodes), "edges": len(edges)}})
+         "graph": {"nodes": len(nodes), "edges": len(edges)}}
+    if not opt:
+        return out(b)
+    if "--out" in opt:
+        with open(opt["--out"], "w", encoding="utf-8") as f:
+            f.write(json.dumps(b, ensure_ascii=False, indent=1) + "\n")
+    pages, n = brief_pages(brief_lines(b), f"python3 {shlex.quote(sys.argv[0])} brief"), int(opt.get("--page", 1))
+    print(pages[n - 1]) if 0 < n <= len(pages) else out({"error": f"no page {n}: the brief has {len(pages)}"})
 
 
 # ---------------------------------------------------------------- story work: dossier and patterns
@@ -1678,7 +1751,7 @@ def cmd_seed(args):
 
 def cmd_help(args):
     out({"commands": {
-        "brief": "START HERE: compact start-up view (reader, rules, open theses, open questions, recent answers, reactions, facts since last issue, key entities)",
+        "brief [--out FILE] [--page N]": "START HERE: start-up view (reader, rules, open questions, recent answers, open theses, what was printed, reactions, facts since last issue, key entities); alone as JSON; --out writes the JSON to FILE and prints it as text, in pages that each name the next",
         "dossier <id|name>... [--days 90] [--q \"archive question\"] [--no-passages]": "before writing a story: its entities' recent and older facts with outlets, conflicts, invalidations, linked theses, earlier stories, signals, archive passages",
         "patterns [--days 14] [--min 3] [--all]": "story candidates from the memory: entities with several new facts from >= 2 independent outlets, not printed in the last 7 days",
         "audit": "work list for the Saturday dreaming pass (weak facts, duplicates, group pairs, stale roles, conflicts, orphans)",
