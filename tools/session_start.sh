@@ -4,8 +4,7 @@
 # Installs what this engine needs and the environment's cached setup lacks, and writes .work/session_start.json
 # for the run log; output goes to .work/session_start.log. Always exits 0: a failure is recorded, never blocking.
 [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || exit 0
-# The hook starts it in the paper; CLAUDE_PROJECT_DIR is the folder above when a second repository is attached.
-[ -e reader.md ] || cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
+cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
 mkdir -p .work || exit 0
 exec >.work/session_start.log 2>&1
 py() { python3 -c "import sys; sys.path.insert(0, 'engine/tools'); $1"; }

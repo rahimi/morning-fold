@@ -31,3 +31,4 @@ examples/instance/traces/
 # Relay deployment: keys and wrangler state never belong in this public repository.
 *.pem
 .wrangler/
+/.fetch/

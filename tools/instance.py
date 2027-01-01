@@ -37,6 +37,8 @@
       commit out again and exits 1 with the failures. When instance_changes are listed it stops after the
       checkout with needs_migration: make those changes in the instance, then run update --verify, which
       self-tests and on a failure returns to the previous commit (undo your changes then: git checkout -- <files>).
+      An engine that came as a download (no git checkout) is fetched with git first; when git can't, it stays as it is
+      and the answer has "downloaded" and the reason.
       It never commits: on success, commit the engine pointer and the changes as "Engine <current> → <target>".
       A release whose pointer commit the instance reverted (git revert, any subject, its message keeping git's
       "This reverts commit" line) is never taken again, nor one the quality gate failed (data/gate.json, evals.py gate) until a newer release exists.
@@ -80,8 +82,10 @@ import datetime
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -179,13 +183,9 @@ def cmd_init(args):
 # compaction: there only a missing engine is checked out, so a migration in progress (engine moved, not yet committed)
 # is never reset. 300 s is the cached setup's own limit; RUN.md re-runs
 # session_start.sh when a cloud session has no result from it.
-# A session with a second repository attached (the engine) starts in the folder that holds both: the paper is then the one
-# subfolder with a reader.md.
 PREFIX = '[ "$CLAUDE_CODE_REMOTE" = "true" ] || exit 0;'
-TO_PAPER = ('cd "$CLAUDE_PROJECT_DIR" 2>/dev/null || exit 0; '
-            '[ -e reader.md ] || { set -- */reader.md; [ $# = 1 ] && cd "${1%/*}" 2>/dev/null || exit 0; }; ')
 HOOK = {"type": "command", "timeout": 300,
-        "command": PREFIX + " " + TO_PAPER +
+        "command": PREFIX + ' cd "$CLAUDE_PROJECT_DIR" || exit 0; '
                    'if grep -q \'"source": *"startup"\' || [ ! -e engine/.git ]; then git submodule update --init -q engine; fi; '
                    'bash engine/tools/session_start.sh; exit 0'}
 
@@ -195,7 +195,7 @@ ROLES = ("reporter", "desk-check", "rival-read")
 
 # Before a compaction: usage.py counts the session's compactions from this record (a run log's `manifest`).
 COMPACT_HOOK = {"type": "command", "timeout": 10,
-                "command": TO_PAPER + 'python3 engine/tools/usage.py --compacted >/dev/null 2>&1; exit 0'}
+                "command": 'cd "$CLAUDE_PROJECT_DIR" 2>/dev/null && python3 engine/tools/usage.py --compacted >/dev/null 2>&1; exit 0'}
 HOOKS = {"SessionStart": HOOK, "PreCompact": COMPACT_HOOK}
 
 
@@ -548,6 +548,8 @@ def version(tag):
 
 
 def git(*a):
+    if a[0] != "-C" and not os.path.exists(os.path.join(paths.ENGINE, ".git")):
+        return None       # an unpacked archive: git would answer for the repository around it, the paper
     r = subprocess.run(["git", "-C", paths.ENGINE, *a], capture_output=True, text=True)
     return r.stdout.strip() if r.returncode == 0 else None
 
@@ -600,17 +602,58 @@ def reverted():
     return {t for p in ptrs if p for t in (git("tag", "--points-at", p) or "").split()}
 
 
+FETCH_TIMEOUT = 60      # seconds for each git step, so that a hanging git ends before the run's tool call does
+
+
+def fetch_engine():
+    """An engine unpacked from an archive (RUN.md's fallback) becomes a git checkout of the commit the paper records, so
+    that it can be updated. Its files stay where they are: a finished clone beside them only hands over its .git, and
+    only files that differ from that commit are rewritten (`status` refreshes the index, so `reset` skips the rest).
+    Returns None, or why not."""
+    rec = (git("-C", paths.HOME, "ls-files", "-s", "engine") or "").split()
+    git("-C", paths.HOME, "submodule", "init", "engine")
+    url, side = git("-C", paths.HOME, "config", "submodule.engine.url"), os.path.join(paths.ENGINE, ".fetch")
+    if not url or rec[:1] != ["160000"] or os.path.realpath(paths.ENGINE) != os.path.realpath(os.path.join(paths.HOME, "engine")):
+        return f"{paths.ENGINE} is no git checkout, and the paper records no engine submodule to fetch"
+    shutil.rmtree(side, ignore_errors=True)
+    try:
+        on_engine = ["--git-dir", os.path.join(side, ".git"), "--work-tree", paths.ENGINE]
+        for step in (["clone", "-q", url, side], ["-C", side, "checkout", "-q", "--detach", rec[1]],
+                     [*on_engine, "status", "--porcelain"], [*on_engine, "reset", "-q", "--hard"]):
+            with tempfile.TemporaryFile("w+") as err:       # no pipe: a helper git leaves behind would keep it open
+                code = subprocess.run(["git", *step], stdin=subprocess.DEVNULL, stdout=err, stderr=err, timeout=FETCH_TIMEOUT,
+                                      env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}).returncode
+                err.seek(0)
+                said = err.read().strip()
+            if code:
+                why = next((x for x in said.splitlines() if x.startswith("fatal:")), said)[:400]
+                break
+        else:
+            os.rename(os.path.join(side, ".git"), os.path.join(paths.ENGINE, ".git"))
+            return None
+    except subprocess.TimeoutExpired:
+        why = f"git did not finish within {FETCH_TIMEOUT} s"
+    except OSError as e:
+        why = str(e)
+    finally:
+        shutil.rmtree(side, ignore_errors=True)
+    return "the engine is a download, and git can't fetch it, so it can't be updated: " + (why or "git gave no reason")
+
+
 def cmd_update(args):
     if paths.REPLAY:      # a replay copy's engine is a throwaway copy, never updated
         report({"update": False, "reason": "replay: the engine is not updated in a replay copy"}, 1)
+    channel = paths.cfg("engine_updates")
     if git("rev-parse", "HEAD") is None:
-        report({"update": False, "reason": f"{paths.ENGINE} is not a git checkout (an unpacked archive?)"})
+        if channel == "off":
+            report({"update": False, "reason": "engine_updates is off"})
+        if why := "the engine is a download: a plain `update` fetches it with git first" if args else fetch_engine():
+            report({"update": False, "downloaded": True, "reason": why}, int("--verify" in args))
     if "--verify" in args:
         prev = git("rev-parse", "HEAD@{1}")
         if not prev:
             report({"ok": False, "reason": "no previous engine checkout to verify against"}, 1)
         self_test(prev, {"current": git("describe", "--tags", "--always", prev), "target": git("describe", "--tags", "--always")})
-    channel = paths.cfg("engine_updates")
     if channel != "off" and git("fetch", "-q", "--tags", "--force", "origin") is None:
         report({"update": False, "reason": "could not fetch the engine's tags from origin"})
     head = git("rev-parse", "HEAD")

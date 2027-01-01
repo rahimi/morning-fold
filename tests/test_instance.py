@@ -2,8 +2,11 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
+import time
 import unittest
 
 from common import ENGINE, copy_engine, run, tmp_home
@@ -212,6 +215,98 @@ class Update(unittest.TestCase):
         self.assertEqual(target(), "v9.2.0")                                    # the reverted release is skipped
         g(home, "revert", "--no-edit", "HEAD")
         self.assertEqual(target(), "v9.3.0")                                    # a reverted revert no longer counts
+
+    def downloaded(self):
+        """A paper whose engine is v9.1.0 unpacked from an archive; its origin also has v9.2.0."""
+        home, up = tmp_home(self), tempfile.mkdtemp(prefix="fold-test-")
+        self.addCleanup(shutil.rmtree, up, True)
+        origin, eng = os.path.join(up, "origin"), os.path.join(home, "engine")
+        copy_engine(origin)
+        shutil.rmtree(os.path.join(origin, "tests"), ignore_errors=True)          # the self-test would run this file again
+        g = lambda repo, *a: subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", *a],
+                                            capture_output=True, text=True, check=True).stdout.strip()
+        g(origin, "init", "-q"), g(origin, "add", "-A")
+        for tag in ("v9.1.0", "v9.2.0"):
+            g(origin, "commit", "-q", "--allow-empty", "-m", tag), g(origin, "tag", tag)
+        with open(os.path.join(home, ".gitmodules"), "w") as f:
+            f.write(f'[submodule "engine"]\n\tpath = engine\n\turl = {origin}\n')
+        os.makedirs(os.path.join(home, "model"), exist_ok=True)
+        open(os.path.join(home, "model", "e5-small-int8.onnx"), "w").close()       # the self-test only looks whether it is there
+        g(home, "init", "-q"), g(home, "add", "-A")
+        g(home, "update-index", "--add", "--cacheinfo", f"160000,{g(origin, 'rev-parse', 'v9.1.0')},engine")
+        g(home, "commit", "-q", "-m", "Instance")
+        g(origin, "archive", "-o", os.path.join(up, "e.tar"), "v9.1.0")
+        os.makedirs(eng, exist_ok=True), shutil.unpack_archive(os.path.join(up, "e.tar"), eng)
+
+        def update(*a, **env):
+            r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import instance; "
+                                "instance.FETCH_TIMEOUT = 2 if 'HANG' in instance.os.environ else 60; instance.cmd_update(sys.argv[2:])",
+                                os.path.join(eng, "tools"), *a], cwd=home, capture_output=True, text=True,
+                               env={**os.environ, "MORNING_FOLD_HOME": home, **env})
+            return r.returncode, json.loads(r.stdout)
+        return home, origin, eng, g, update
+
+    def test_a_downloaded_engine_goes_back_to_git_and_is_updated(self):
+        home, _, eng, g, update = self.downloaded()
+        code, r = update()
+        self.assertEqual((code, r["current"], r["target"], r.get("ok")), (0, "v9.1.0", "v9.2.0", True), r)
+        self.assertEqual(g(eng, "describe", "--tags", "--exact-match"), "v9.2.0")
+        self.assertEqual((g(home, "status", "--porcelain"), g(eng, "status", "--porcelain")), ("M engine", ""))
+        self.assertFalse(os.path.exists(os.path.join(eng, ".fetch")))
+        g(home, "submodule", "update", "engine")                                    # how RUN.md rolls an update back
+        self.assertEqual(g(eng, "describe", "--tags", "--exact-match"), "v9.1.0")
+
+    def test_a_downloaded_engine_git_cannot_fetch_stays_and_says_why(self):
+        home, origin, eng, g, update = self.downloaded()
+        os.rename(origin, origin + "-gone")
+        head, files = g(home, "rev-parse", "HEAD"), sorted(os.listdir(eng))
+        for _ in range(2):                                                          # each week anew
+            code, r = update()
+            self.assertEqual((code, r["update"], r.get("downloaded")), (0, False, True))
+            self.assertRegex(r["reason"], "fatal: .*does not exist")
+            self.assertEqual([f for f in sorted(os.listdir(eng)) if f != "__pycache__"], files)
+        os.rename(origin + "-gone", origin)
+        self.assertEqual(update()[1].get("ok"), True)                               # and is taken as soon as git can
+        self.assertEqual(g(home, "rev-parse", "HEAD"), head)
+
+    def test_a_download_that_is_not_the_recorded_commit_is_put_right(self):
+        home, _, eng, g, update = self.downloaded()
+        same = os.stat(os.path.join(eng, "tools", "graph.py")).st_ino
+        os.remove(os.path.join(eng, "RUN.md"))
+        with open(os.path.join(eng, "SETUP.md"), "a") as f:
+            f.write("another version")
+        self.assertEqual(update()[1].get("ok"), True)
+        self.assertEqual((g(eng, "describe", "--tags", "--exact-match"), g(eng, "status", "--porcelain")), ("v9.2.0", ""))
+        self.assertEqual(os.stat(os.path.join(eng, "tools", "graph.py")).st_ino, same)          # what matches is not touched
+
+    def test_a_hanging_git_never_costs_the_paper_its_engine(self):
+        home, _, eng, g, update = self.downloaded()
+        os.makedirs(os.path.join(home, "bin"))
+        with open(os.path.join(home, "bin", "git"), "w") as f:                      # hangs on a clone, with a helper that lives on
+            f.write(f'#!/bin/sh\n[ "$1" = clone ] || exec {shutil.which("git")} "$@"\nls "{eng}/tools/instance.py" >> "{home}/during"\nsleep 20 &\nwait\n')
+        os.chmod(os.path.join(home, "bin", "git"), 0o755)
+        began = time.monotonic()
+        code, r = update(HANG="1", PATH=os.path.join(home, "bin") + ":" + os.environ["PATH"])
+        self.assertLess(time.monotonic() - began, 15)
+        self.assertEqual((code, r.get("downloaded")), (0, True))
+        self.assertIn("did not finish", r["reason"])
+        self.assertIn("instance.py", open(os.path.join(home, "during")).read())     # in place while git was at it, not only after
+        self.assertEqual(update()[1].get("ok"), True)
+
+    def test_updates_switched_off_leave_a_downloaded_engine_as_it_is(self):
+        home, _, eng, _, update = self.downloaded()
+        set_keys(home, engine_updates="off")
+        self.assertEqual(update(), (0, {"update": False, "reason": "engine_updates is off"}))
+        self.assertFalse(os.path.exists(os.path.join(eng, ".git")))
+
+    def test_check_and_verify_leave_a_downloaded_engine_and_the_paper_alone(self):
+        home, _, eng, g, update = self.downloaded()
+        g(home, "commit", "-q", "--allow-empty", "-m", "later")
+        head = g(home, "rev-parse", "HEAD")
+        for flag, code in (("--check", 0), ("--verify", 1)):
+            got, r = update(flag)
+            self.assertEqual((got, r.get("downloaded"), os.path.exists(os.path.join(eng, ".git"))), (code, True, False))
+        self.assertEqual(g(home, "rev-parse", "HEAD"), head)                        # git's answer for the paper is not the engine's
 
     def test_none_is_no_instance_change(self):
         import sys

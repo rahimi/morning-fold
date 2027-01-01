@@ -7,11 +7,9 @@ What each engine release changes in a reader's paper, newest first. Instances ta
 ### What changes in your paper
 - **An article a reporter read and skipped no longer comes back the next day.** Nothing remembered a skipped article, so it was listed, ranked and sometimes read again until it was three weeks old. `fetch.py sources` now drops a link that an earlier issue run handed to a reporter and whose text was read (`read_and_skipped_before` says how many), also when that link only redirects to the article; `graph.py seen` answers the same way. Still listed: a page that returned no text, an article only looked up on a weekend, and podcast episodes, since a transcribed one may still wait for its reporter.
 - **A stored article under a second address is no longer new.** A trailing slash, `www.`, `http` instead of `https`, a jump to the comments or tracking parameters (`utm_source` and the like) made it look like another article.
-- **A cloud session with a second repository attached starts properly.** With the engine attached next to the paper (as SETUP.md suggests when the engine can't be cloned), the session hook looked for the paper one folder too high and did nothing. It now finds the paper in the folder below.
+- **If your scheduled task has the engine attached as a second repository, remove it there.** SETUP.md suggested that for an engine git can't fetch. But such a session starts in the folder above both, the paper's session hook doesn't run, and every run has to do its work by hand. The paper's repository alone is enough: the engine is public, and when git can't fetch it, the run downloads it.
+- **A downloaded engine finds its way back to git.** `instance.py update` said "up to date" for it without comparing versions, so such a paper would have stayed on its version. It now fetches the engine with git first and then updates as usual. Only when git can't reach the engine at all does the paper stay on its version, and the run says why.
 - **A cloud session without a branch works on `main`.** `instance.py sync` left such a session (a "detached HEAD") as it was and didn't say so. It now moves to `main` as it does from a session branch. In both cases, when the local `main` has commits of its own, the two are joined first (from a session branch they were dropped); what can't be joined stays as it is and is named. In the middle of a merge or rebase it changes nothing.
-
-### Instance changes
-- **The session hook:** run `python3 engine/tools/instance.py hook` and commit `.claude/settings.json` together with the engine update.
 
 ## 0.6.0
 
