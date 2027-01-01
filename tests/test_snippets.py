@@ -1,7 +1,10 @@
-"""sync_snippets.py: the templates carry the snippets verbatim, syncing is idempotent, an old override gets the player."""
+"""sync_snippets.py: the templates carry the snippets verbatim, syncing is idempotent, an old override gets the player,
+the reply box says what became of a reply."""
+import json
 import os
 import re
 import shutil
+import subprocess
 import unittest
 
 from common import ENGINE, run, tmp_home
@@ -72,6 +75,54 @@ class Snippets(unittest.TestCase):
             self.assertIn(f"the {mark} markers are broken", r.stderr)
             self.assertEqual(open(week, encoding="utf-8").read(), broken)
             self.assertEqual(open(issue, encoding="utf-8").read(), before)
+
+
+# Just enough of a page for the snippet's script: the reply box, the owner, and a database whose `add` waits for the test.
+PAGE = """
+const el = () => ({ childElementCount: 0, textContent: '', value: '', on: {}, style: {}, setAttribute() {}, append() {}, replaceChildren() {},
+  querySelector: () => el(), addEventListener(k, f) { this.on[k] = f; } });
+const ids = { 'reply': el(), 'reply-text': el(), 'reply-send': el(), 'reply-status': el(), 'reply-log': el() };
+let settle, sent = [];
+const col = { add: d => { sent.push(d); return new Promise((ok, no) => { settle = { ok, no }; }); },
+  orderBy: () => col, limit: () => col, onSnapshot: f => f({ metadata: {}, docs: [] }) };
+globalThis.window = globalThis;
+globalThis.document = { readyState: 'complete', getElementById: i => ids[i] || null, createElement: el, querySelectorAll: () => [],
+  querySelector: q => ({ content: { 'meta[name="fold:edition"]': '2030-01-07', 'meta[name="fold:lang"]': LANG }[q] || '' }) };
+globalThis.claude = { use: async n => n === 'db' ? { collection: () => col } : { isOwner: async () => true } };
+const tick = () => new Promise(r => setTimeout(r, 5));
+(async () => {
+  SCRIPT
+  await tick();
+  const text = ids['reply-text'], send = ids['reply-send'], said = [];
+  for (const end of ['no', 'ok']) {
+    text.value = ' More on glass claims ';
+    send.on.click(); await tick(); said.push(ids['reply-status'].textContent);
+    settle[end](new Error('offline')); await tick();
+    said.push(ids['reply-status'].textContent, text.value, send.disabled);
+  }
+  console.log(JSON.stringify({ sent, said }));
+  process.exit(0);
+})();
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node")
+class ReplyBox(unittest.TestCase):
+    def test_sending_a_reply_says_how_it_went(self):
+        script = re.search(r"<script>\n(.*?)</script>", body("desk_snippet.html"), re.S).group(1)
+        shown = {}
+        for lang in ("en", "de"):
+            js = PAGE.replace("LANG", json.dumps(lang)).replace("SCRIPT", script)
+            r = subprocess.run(["node", "-"], input=js, capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            got = json.loads(r.stdout)
+            sending, failed, kept, off, again, done, left, _ = got["said"]
+            self.assertEqual([(d["text"], d["edition"], d["status"]) for d in got["sent"]], [("More on glass claims", "2030-01-07", "new")] * 2)
+            self.assertEqual((kept, off, left), (" More on glass claims ", False, ""))       # a failed reply stays and can be sent again
+            shown[lang] = (sending, failed, done)
+            self.assertTrue(all(isinstance(x, str) and x for x in shown[lang]), shown)       # never an empty line
+            self.assertEqual((len(set(shown[lang])), again), (3, sending))
+        self.assertFalse(set(shown["en"]) & set(shown["de"]), shown)                          # in the paper's language
 
 
 class OldReplySnippet(unittest.TestCase):

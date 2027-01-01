@@ -226,10 +226,10 @@ ul.ask li{display:flex;flex-direction:column;gap:6px}
     const col=db.collection('replies');
     text.addEventListener('input',()=>{ send.disabled=!text.value.trim(); });
     send.addEventListener('click',async()=>{
-      const t=text.value.trim(); if(!t) return;
+      const line=text.value.trim(); if(!line) return;      // never `t`: that is the string table the status lines come from
       send.disabled=true; status.textContent=t.sending;
       try{
-        await within(col.add({edition, text:t, sent_at:new Date().toISOString(), status:'new'}));
+        await within(col.add({edition, text:line, sent_at:new Date().toISOString(), status:'new'}));
         text.value=''; status.textContent=t.sent;
       }catch(e){ status.textContent=t.failed; send.disabled=false; }
     });
