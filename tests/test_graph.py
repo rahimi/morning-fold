@@ -61,6 +61,22 @@ class Graph(unittest.TestCase):
         self.assertEqual([(a["qid"], a["acted"]) for a in b["recent_answers"]], [("done", "audio stays on")])
         self.assertEqual(b["reactions_30d"], {"by_kicker": {"People moves": {"more": 1}}, "by_entity": {"Tallyfern": {"more": 1}}})
 
+    def test_list_filters_and_sorts_by_date_and_says_when_it_is_cut(self):
+        home = tmp_home(self)
+        dates = {"late": "2031-05-18", "mid": "2031-05-14", "early": "2031-05-12", "before": "2031-05-11", "after": "2031-05-19",
+                 "month": "2031-05", "next": "2031-06", "none": None}
+        add_nodes(home, [{"id": f"event:{k}", "type": "Event", "name": k, "props": {"date": d, "kind": "listed"} if d else {"kind": "listed"}}
+                         for k, d in dates.items()])
+        ls = lambda *a: run("graph.py", "list", "--type", "Event", "--where", "kind=listed", *a, home=home, check=True)
+        names = lambda *a: [n["name"] for n in json.loads(ls(*a).stdout)]
+        self.assertEqual(names("--from", "2031-05-12", "--to", "2031-05-18"), ["month", "early", "mid", "late"])
+        self.assertEqual(names("--from", "2031-05-19"), ["month", "after", "next"])
+        self.assertEqual(names("--to", "2031-05"), ["month", "before", "early", "mid", "late", "after"])
+        self.assertEqual(names(), ["month", "before", "early", "mid", "late", "after", "next", "none"])
+        r = ls("--k", "3")
+        self.assertEqual((len(json.loads(r.stdout)), r.stderr), (3, "3 of 8 shown, --k 8 for all\n"))
+        self.assertEqual(ls("--k", "8").stderr, "")
+
 
 def upsert(test, home, data, role=None):
     """graph.upsert in a subprocess, with the embedding step stubbed out (the test model is a dummy file); role sets

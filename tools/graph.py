@@ -908,21 +908,29 @@ def cmd_timeline(args):
 
 
 def cmd_list(args):
-    """list --type T [--where key=value] [--k 200]"""
-    typ, where, k = None, {}, 200
+    """list --type T [--where key=value] [--from D] [--to D] [--k 200]  nodes by props.date, then those without one.
+    --from/--to keep only dated nodes, both days included; a date known to the month counts for every day in it."""
+    typ, where, k, frm, to = None, {}, 200, "", ""
     it = iter(args)
     for a in it:
         if a == "--type": typ = next(it)
         elif a == "--where": kk, vv = next(it).split("=", 1); where[kk] = vv
         elif a == "--k": k = int(next(it))
+        elif a == "--from": frm = next(it)
+        elif a == "--to": to = next(it)
     nodes, _ = load()
     res = []
     for n in nodes.values():
         if typ and n["type"] != typ: continue
         p = n.get("props", {})
         if any(str(p.get(kk)) != vv for kk, vv in where.items()): continue
+        d = str(p.get("date") or "")
+        if (frm or to) and not d or d < frm[:len(d)] or to and d[:len(to)] > to: continue
         res.append({"id": n["id"], "name": n.get("name"), "props": p})
+    res.sort(key=lambda r: str(r["props"].get("date") or "9999"))
     out(res[:k])
+    if len(res) > k:
+        print(f"{k} of {len(res)} shown, --k {len(res)} for all", file=sys.stderr)
 
 
 def cmd_changes(args):
@@ -1766,7 +1774,7 @@ def cmd_help(args):
         "watchlist": "every watched entity (reader.md watch, props.watched) with aliases, last name search, a ready query",
         "searched <id|name> [--date D] [--hits N]": "record the weekly name search on the entity",
         "score": "track record: Brier scores of resolved theses; early-signal log (hit rate, lead days, open signals to check)",
-        "list --type T [--where k=v]": "all nodes of a type",
+        "list --type T [--where k=v] [--from D] [--to D] [--k 200]": "nodes of a type, by props.date when they have one; --from/--to: only those dated in these days; a list cut at --k says so on stderr",
         "changes --since YYYY-MM-DD": "what was added or changed",
         "seen <url>...": "which addresses are done: stored as an Article, or read by a reporter of an earlier issue run",
         "upsert [file.json]": "add/update {nodes:[], edges:[]} (stdin if no file); embeds automatically",
