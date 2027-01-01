@@ -1028,7 +1028,7 @@ def published(e, nodes):
     return (a or e.get("valid_from") or "")[:10]
 
 
-PAGE = 25_000       # characters a page of brief's text holds: a Bash answer over about 30,000 comes back as a short preview
+PAGE = 25_000       # bytes (UTF-8) a page of brief's text holds: a Bash answer over 30,000 comes back as a short preview
 
 
 def brief_lines(b):
@@ -1049,7 +1049,7 @@ def brief_lines(b):
     section(f"rules ({len(b['rules'])})", [x for r in b["rules"] for x in
             f"- {r['name']}: {r['why']} (helpful {r['helpful']}, harmful {r['harmful']})".split("\n")])
     section(f"open_questions ({len(b['open_questions'])})", [
-        row(q["id"], q["question"], q["status"], q.get("repeat") and ("weekly, due" if q["due"] else "weekly, not due"),
+        row(q["id"], q["qid"] and f"qid {q['qid']}", q["question"], q["status"], q.get("repeat") and ("weekly, due" if q["due"] else "weekly, not due"),
             q["options"] and f"options: {listed(q['options'])}", q["asked"] and f"asked: {listed(q['asked'])}", q["why"])
         for q in b["open_questions"]])
     section(f"recent_answers ({len(b['recent_answers'])})", [
@@ -1065,8 +1065,7 @@ def brief_lines(b):
     facts, n = b["facts_since_last_issue"], b["facts_since_count"]
     section(f"facts_since_last_issue ({n})", [
         row(f.get("valid_from") or f.get("observed"), f["fact"], f.get("confidence"), f.get("source"), f.get("quote") and f'"{f["quote"]}"')
-        for f in facts] + ([f"{len(facts)} of {n} shown, the latest by date; {n - len(facts)} more: graph.py changes --since "
-                            f"{last['date'] if last else b['today']}"] if n > len(facts) else []))
+        for f in facts] + ([f"{len(facts)} of {n} shown, the latest by date; {n - len(facts)} more"] if n > len(facts) else []))
     section("most_connected", [row(w["name"], w["type"], f"{w['facts']} facts") for w in b["most_connected"]])
     section("sources", [row(listed([f"{n} {s}" for s, n in b["sources"].items()])),
                         row(listed([f"{n} {k}" for k, n in b["graph"].items()]) + " in the graph")])
@@ -1074,15 +1073,17 @@ def brief_lines(b):
 
 
 def brief_pages(lines, call):
-    """The lines in pages of at most PAGE characters, each but the last ending with the command for the next. Split only
+    """The lines in pages of at most PAGE bytes, each but the last ending with the command for the next. Split only
     between lines; a line longer than a page is split at a space."""
+    size = lambda s: len(s.encode())
     foot = lambda n, of: f"\n--- page {n} of {of}" + (f", next: {call} --page {n + 1}" if n < of else ", the last")
-    room, pages = PAGE - len(foot(998, 999)) - 1, [""]
+    room, pages = PAGE - size(foot(998, 999)) - 1, [""]
     for line in lines:
         while line is not None:
-            cut = len(line) if len(line) < room else line.rfind(" ", 1, room) if " " in line[1:room] else room - 1
+            fits = line.encode()[:room - 1].decode(errors="ignore")         # whole characters only
+            cut = len(line) if fits == line else max(fits.rfind(" "), 0) or len(fits)
             part, line = line[:cut], line[cut:] or None
-            if len(pages[-1]) + len(part) + 1 > room:
+            if size(pages[-1]) + size(part) + 1 > room:
                 pages.append("")
             pages[-1] += part + "\n"
     return [p + foot(i, len(pages)) for i, p in enumerate(pages, 1)]

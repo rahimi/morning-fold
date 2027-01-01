@@ -9,7 +9,7 @@ import unittest
 from common import ENGINE, run, run_json, tmp_home
 from test_graph import add_nodes
 
-LIMIT = 25_000
+LIMIT = 25_000      # bytes: what a Bash answer is measured in
 KEYS = ["today", "last_issue", "reader", "printed_last_7_days", "rules", "open_theses", "open_questions", "recent_answers",
         "reactions_30d", "facts_since_last_issue", "facts_since_count", "most_connected", "sources", "graph"]
 
@@ -56,7 +56,7 @@ class Brief(unittest.TestCase):
         self.big()
         pages = self.pages()
         self.assertGreater(len(pages), 3)
-        self.assertLessEqual(max(map(len, pages)), LIMIT)
+        self.assertLessEqual(max(len(p.encode()) for p in pages), LIMIT)
         self.assertTrue(pages[-1].splitlines()[-1].endswith(f"page {len(pages)} of {len(pages)}, the last"))
         lines = [x for p in pages for x in p.splitlines()[:-2]]         # without the foot and the blank line before it
         for name, text in self.rules.items():
@@ -66,7 +66,24 @@ class Brief(unittest.TestCase):
         self.assertEqual((len(facts), len(set(facts))), (40, 40))
         for part in (day(0), "Harrow Mutual 120", "0.7", "article:harrow", 'said it signed x'):       # one line per fact
             self.assertIn(part, facts[0])
-        self.assertTrue(any("40 of 120 shown" in x and "80 more" in x and day(1) in x for x in lines))
+        self.assertTrue(any("40 of 120 shown" in x and x.endswith("80 more") for x in lines))
+
+    def test_the_limit_counts_bytes_and_cuts_between_characters(self):
+        rules = {f"Урок {k}": "проверяй цифру по отчёту " * 20 + f"конец {k}" for k in range(40)}         # two bytes a letter
+        solid = "保険" * 9000                                                                             # one line, no space, 54,000 bytes
+        add_nodes(self.home, [{"id": f"rule:ru{k}", "type": "Rule", "name": n, "text": t} for k, (n, t) in enumerate(rules.items())])
+        with open(os.path.join(self.home, "reader.md"), "a", encoding="utf-8") as f:
+            f.write("\n" + solid + "\n")
+        pages = self.pages()
+        self.assertLessEqual(max(len(p.encode()) for p in pages), LIMIT)
+        lines = [x for p in pages for x in p.splitlines()[:-2]]
+        self.assertEqual(sum(x.startswith(f"- {n}: {t} (") for x in lines for n, t in rules.items()), 40)
+        self.assertEqual("".join(x for x in lines if x.startswith("保") or x.startswith("険")), solid)
+
+    def test_an_open_question_shows_its_qid(self):
+        add_nodes(self.home, [{"id": "question:shorter-issue", "type": "Question", "name": "Shorter?", "props": {"qid": "q-len-7"}}])
+        line = next(x for p in self.pages() for x in p.splitlines() if x.startswith("- question:shorter-issue"))
+        self.assertIn(" qid q-len-7 ", line)
 
     def test_the_sections_come_in_the_order_a_run_needs_them(self):
         heads = [x.split()[1].rstrip(":") for p in self.pages() for x in p.splitlines() if x.startswith("=== ")]
